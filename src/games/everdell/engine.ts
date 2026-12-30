@@ -1,421 +1,789 @@
 import { createSeededRng, shuffleArray } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import { RESOURCE_LIST } from './assets';
+import { canAnswer, isKnownChoice, managementPoints, questionOf, whyNotAnswer } from './choices';
 import {
   BASIC_EVENTS,
   BASIC_LOCATIONS,
   EVERDELL_CARDS,
   EVERDELL_CARD_MAP,
   FOREST_LOCATIONS,
-  FOREST_LOC_MAP,
-  JOURNEY_SLOTS,
   SPECIAL_EVENTS,
   SPECIAL_EVENT_MAP,
 } from './data';
+import {
+  bagWords,
+  cardsWord,
+  cityCardAt,
+  defOf,
+  emptyBag,
+  findFreeOccupationCard,
+  foolTargets,
+  freePlayBlocked,
+  goodsWord,
+  greenGoods,
+  HAND_LIMIT,
+  handRoom,
+  hasCardInCity,
+  isLegalPayment,
+  isPairedHarvester,
+  nameOf,
+  payWays,
+  placeBlocked,
+  placeCopied,
+  placeId,
+  placeKey,
+  placeName,
+  playBlocked,
+  pointsWord,
+  scoreEverdellGame,
+  takersOfGoods,
+  totalResources,
+  waysToPlay,
+  workersComingHome,
+} from './rules';
 import type {
   BasicEventId,
   CityCard,
   EverdellAction,
+  EverdellAnswer,
   EverdellCardDef,
+  EverdellLogEntry,
   EverdellPlayer,
-  EverdellScoreBreakdown,
   EverdellSeatConfig,
   EverdellState,
-  RangerSpotRef,
-  Resource,
+  EverdellStep,
+  PayPlan,
+  PendingChoice,
+  PlaceRef,
   ResourceBag,
   Season,
 } from './types';
 
-export const HAND_LIMIT = 8;
-export const CITY_LIMIT = 15;
+export * from './rules';
+export { RESOURCE_LIST };
 
-export function emptyBag(): ResourceBag {
-  return { twig: 0, resin: 0, pebble: 0, berry: 0 };
+const NEXT_SEASON: Record<Season, Season> = { winter: 'spring', spring: 'summer', summer: 'autumn', autumn: 'finished', finished: 'finished' };
+const WORKERS: Record<Season, number> = { winter: 2, spring: 3, summer: 4, autumn: 6, finished: 6 };
+/** Cards that ask for something come after those that bring something. */
+const GREEN_ORDER = ['storehouse', 'harvester', 'fairgrounds', 'teacher', 'chip-sweep', 'miner-mole', 'peddler', 'woodcarver', 'monk', 'doctor'];
+
+/** One action: the table it changes, who does it, and what is told about it. */
+interface Doing {
+  state: EverdellState;
+  me: EverdellPlayer;
+  said?: EverdellLogEntry;
+  drew?: number;
 }
 
-export function totalResources(bag: ResourceBag): number {
-  return bag.twig + bag.resin + bag.pebble + bag.berry;
+// --- Telling -----------------------------------------------------------------
+
+function pushLog(state: EverdellState, playerId: string, playerName: string, text: string, about?: string): EverdellLogEntry {
+  const entry = { id: state.nextLogId++, turn: state.turn, playerId, playerName, text, ...(about ? { about } : {}) };
+  state.log.push(entry);
+  return entry;
 }
 
-export function citySpacesUsed(city: CityCard[]): number {
-  let used = 0;
-  let harvesters = 0;
-  let gatherers = 0;
-  for (const c of city) {
-    const def = EVERDELL_CARD_MAP[c.defId];
-    if (!def || def.doesNotTakeSpace) continue;
-    if (c.defId === 'harvester') harvesters += 1;
-    else if (c.defId === 'gatherer') gatherers += 1;
-    else used += 1;
-  }
-  // Harvester + Gatherer may share a single space per pair!
-  used += Math.max(harvesters, gatherers);
-  return used;
+/** All that one action does is told in one sentence. */
+function tell(d: Doing, text: string, about?: string): void {
+  if (d.said) d.said.text += `|${text}`;
+  else d.said = pushLog(d.state, d.me.id, d.me.name, text, about);
 }
 
-export function hasCardInCity(player: EverdellPlayer, defId: string): boolean {
-  return player.city.some((c) => c.defId === defId);
+const nameTag = (p: EverdellPlayer) => `{${p.id}}`;
+const cardNames = (ids: string[]) => listNames(ids.map((id) => `the ${nameOf(id)}`));
+
+// --- Goods and cards ---------------------------------------------------------
+
+function add(bag: ResourceBag, goods: Partial<ResourceBag>, sign = 1): void {
+  for (const r of RESOURCE_LIST) bag[r] += sign * (goods[r] ?? 0);
 }
 
-export function findFreeOccupationCard(player: EverdellPlayer, def: EverdellCardDef): CityCard | null {
-  if (def.kind !== 'critter') return null;
-  // Ever Tree grants 1 free Critter of any kind
-  const everTree = player.city.find((c) => c.defId === 'ever-tree' && !c.occupied);
-  // Prefer specific paired Construction first
-  const paired = player.city.find((c) => {
-    if (c.occupied) return false;
-    const cd = EVERDELL_CARD_MAP[c.defId];
-    if (!cd || cd.kind !== 'construction') return false;
-    return cd.pairedWith?.includes(def.id) ?? false;
-  });
-  return paired ?? everTree ?? null;
+function gain(d: Doing, goods: Partial<ResourceBag>, points = 0, where = ''): void {
+  add(d.me.resources, goods);
+  d.me.vpTokens += points;
+  const got = [...RESOURCE_LIST.filter((r) => goods[r]).map((r) => goodsWord(r, goods[r]!)), ...(points ? [pointsWord(points)] : [])];
+  if (got.length) tell(d, `got ${listNames(got)}${where}`);
 }
 
-export function canAfford(bag: ResourceBag, cost: ResourceBag, discountAny = 0, discountBerries = 0): boolean {
-  if (bag.berry + discountBerries < cost.berry && discountAny === 0) return false;
-  const deficitTwig = Math.max(0, cost.twig - bag.twig);
-  const deficitResin = Math.max(0, cost.resin - bag.resin);
-  const deficitPebble = Math.max(0, cost.pebble - bag.pebble);
-  const deficitBerry = Math.max(0, cost.berry - Math.min(cost.berry, bag.berry + discountBerries));
-  return deficitTwig + deficitResin + deficitPebble + deficitBerry <= discountAny;
-}
-
-/** Exact Judge rule: replace 1 resource in a card's cost with 1 of any other type. */
-export function getLegalJudgeSwaps(
-  res: ResourceBag,
-  cost: ResourceBag,
-  discountAny = 0,
-  discountBerry = 0
-): Array<{ give: Resource; for: Resource }> {
-  const out: Array<{ give: Resource; for: Resource }> = [];
-  for (const forRes of RESOURCE_LIST) {
-    if (cost[forRes] <= 0) continue;
-    for (const giveRes of RESOURCE_LIST) {
-      if (giveRes === forRes || res[giveRes] <= 0) continue;
-      const adjusted: ResourceBag = {
-        ...cost,
-        [forRes]: cost[forRes] - 1,
-        [giveRes]: cost[giveRes] + 1,
-      };
-      if (canAfford(res, adjusted, discountAny, discountBerry)) {
-        out.push({ give: giveRes, for: forRes });
-      }
-    }
-  }
-  return out;
-}
-
-/** All non-permanent deployed workers belonging to `playerId` (legal sources for Ranger). */
-export function getPlacedWorkerSpots(state: EverdellState, playerId: string): RangerSpotRef[] {
-  const out: RangerSpotRef[] = [];
-  for (const loc of BASIC_LOCATIONS) {
-    if ((state.basicWorkers[loc.id] ?? []).includes(playerId)) {
-      out.push({ zone: 'basic', id: loc.id });
-    }
-  }
-  for (const fid of state.forestIds) {
-    if ((state.forestWorkers[fid] ?? []).includes(playerId)) {
-      out.push({ zone: 'forest', id: fid });
-    }
-  }
-  for (const pl of state.players) {
-    for (const c of pl.city) {
-      const def = EVERDELL_CARD_MAP[c.defId];
-      if (!def?.permanentWorker && c.workers.includes(playerId)) {
-        out.push({ zone: 'city', ownerId: pl.id, cardUid: c.uid });
-      }
-    }
-  }
-  return out;
-}
-
-export function canPlayCard(
-  state: EverdellState,
-  player: EverdellPlayer,
-  source: 'hand' | 'meadow',
-  index: number
-): { ok: boolean; reason?: string; freeVia?: string; discountAny?: number } {
-  const defId = source === 'hand' ? player.hand[index] : state.meadow[index];
-  if (!defId) return { ok: false, reason: 'Empty slot' };
-  const def = EVERDELL_CARD_MAP[defId];
-  if (!def) return { ok: false, reason: 'Unknown card' };
-  if (def.unique && def.id !== 'fool' && hasCardInCity(player, def.id)) {
-    return { ok: false, reason: `Unique: already have ${def.name}` };
-  }
-  if (def.id === 'fool') {
-    const oppHasRoom = state.players.some((p) => p.id !== player.id && citySpacesUsed(p.city) < CITY_LIMIT && !hasCardInCity(p, 'fool'));
-    if (!oppHasRoom) return { ok: false, reason: 'No opponent city has room for Fool' };
-  } else if (!def.doesNotTakeSpace) {
-    const canShare =
-      (def.id === 'harvester' && player.city.filter((c) => c.defId === 'harvester').length < player.city.filter((c) => c.defId === 'gatherer').length) ||
-      (def.id === 'gatherer' && player.city.filter((c) => c.defId === 'gatherer').length < player.city.filter((c) => c.defId === 'harvester').length);
-    if (!canShare && citySpacesUsed(player.city) >= CITY_LIMIT) {
-      return { ok: false, reason: 'City is full (15/15)' };
-    }
-  }
-  const freeCard = findFreeOccupationCard(player, def);
-  if (freeCard && def.id !== 'fool') {
-    return { ok: true, freeVia: EVERDELL_CARD_MAP[freeCard.defId]?.name };
-  }
-  const hasCrane = def.kind === 'construction' && hasCardInCity(player, 'crane');
-  const hasInnkeeper = def.kind === 'critter' && hasCardInCity(player, 'innkeeper');
-  const hasJudge = hasCardInCity(player, 'judge');
-  const discAny = hasCrane ? 3 : 0;
-  const discBerry = hasInnkeeper ? 3 : 0;
-  if (canAfford(player.resources, def.cost, discAny, discBerry)) {
-    return { ok: true };
-  }
-  if (hasJudge && getLegalJudgeSwaps(player.resources, def.cost, discAny, discBerry).length > 0) {
-    return { ok: true };
-  }
-  return { ok: false, reason: 'Not enough resources' };
-}
-
-export function canClaimBasicEvent(player: EverdellPlayer, eventId: BasicEventId): boolean {
-  const countCat = (cat: string) => player.city.filter((c) => EVERDELL_CARD_MAP[c.defId]?.category === cat).length;
-  if (eventId === 'harvest') return countCat('green') >= 4;
-  if (eventId === 'cartographers') return countCat('tan') >= 3;
-  if (eventId === 'tour') return countCat('red') >= 3;
-  if (eventId === 'monument') return countCat('blue') >= 3;
-  return false;
-}
-
-export function canClaimSpecialEvent(player: EverdellPlayer, eventId: string): boolean {
-  switch (eventId) {
-    case 'e-14900': {
-      return (['tan', 'green', 'red', 'blue', 'purple'] as const).every(
-        (cat) => player.city.filter((c) => EVERDELL_CARD_MAP[c.defId]?.category === cat).length >= 2
-      );
-    }
-    case 'e-14901': return hasCardInCity(player, 'judge') && hasCardInCity(player, 'queen');
-    case 'e-14902': return hasCardInCity(player, 'cemetery') && hasCardInCity(player, 'shepherd');
-    case 'e-14903': return hasCardInCity(player, 'lookout') && hasCardInCity(player, 'miner-mole');
-    case 'e-14904': return hasCardInCity(player, 'monk') && hasCardInCity(player, 'dungeon');
-    case 'e-14906': return hasCardInCity(player, 'woodcarver') && hasCardInCity(player, 'chapel');
-    case 'e-14907': return hasCardInCity(player, 'courthouse') && hasCardInCity(player, 'ranger');
-    case 'e-14908': return hasCardInCity(player, 'shopkeeper') && hasCardInCity(player, 'post-office');
-    case 'e-14909': return hasCardInCity(player, 'historian') && hasCardInCity(player, 'ruins');
-    case 'e-14910': return hasCardInCity(player, 'chip-sweep') && hasCardInCity(player, 'clock-tower');
-    case 'e-14911': return hasCardInCity(player, 'undertaker') && hasCardInCity(player, 'barge-toad') && player.resources.berry >= 2;
-    case 'e-14912': return hasCardInCity(player, 'peddler') && hasCardInCity(player, 'general-store');
-    case 'e-14913': return hasCardInCity(player, 'inn') && hasCardInCity(player, 'bard');
-    case 'e-14914': return hasCardInCity(player, 'teacher') && hasCardInCity(player, 'university');
-    case 'e-14915': return hasCardInCity(player, 'monastery') && hasCardInCity(player, 'wanderer');
-    case 'e-43000': return hasCardInCity(player, 'doctor') && hasCardInCity(player, 'postal-pigeon');
-    default: return false;
-  }
-}
-
-function pushLog(state: EverdellState, playerId: string, playerName: string, text: string): void {
-  state.log.push({ id: state.nextLogId++, turn: state.turn, playerId, playerName, text });
-}
-
-function drawCards(state: EverdellState, player: EverdellPlayer, count: number): number {
-  let drawn = 0;
-  for (let i = 0; i < count; i++) {
-    if (player.hand.length >= HAND_LIMIT) break;
-    if (state.deck.length === 0) {
-      if (state.discard.length === 0) break;
-      const rng = createSeededRng((state.seed + state.nextLogId * 313 + state.turn * 19) | 0).next;
-      state.deck = shuffleArray(state.discard, rng);
+/** Cards from the pile. When it runs out, the discarded ones are shuffled. */
+function takeCards(state: EverdellState, count: number): string[] {
+  const cards: string[] = [];
+  while (cards.length < count) {
+    if (!state.deck.length) {
+      if (!state.discard.length) break;
+      state.deck = shuffleArray(state.discard, createSeededRng((state.seed + state.nextLogId * 313 + state.turn * 19) | 0).next);
       state.discard = [];
     }
-    const cid = state.deck.pop();
-    if (cid) {
-      player.hand.push(cid);
-      drawn += 1;
-    }
+    cards.push(state.deck.pop()!);
   }
-  return drawn;
+  return cards;
+}
+
+function draw(d: Doing, count: number): void {
+  const cards = takeCards(d.state, Math.min(count, handRoom(d.me)));
+  d.me.hand.push(...cards);
+  if (cards.length === count) tell(d, `drew ${cardsWord(count)}`);
+  else if (d.drew && cards.length === 0 && !handRoom(d.me)) tell(d, `had no room for ${count === 1 ? 'the extra card' : `the ${cardsWord(count)} more`}`);
+  else if (d.drew && !handRoom(d.me)) tell(d, `drew only ${cardsWord(cards.length)} more (the hand is full)`);
+  else tell(d, `drew ${cards.length ? `only ${cardsWord(cards.length)}` : 'no card'}${handRoom(d.me) ? '' : ' (the hand is full)'}`);
+  d.drew = (d.drew ?? 0) + cards.length;
 }
 
 function refillMeadow(state: EverdellState): void {
-  for (let i = 0; i < 8; i++) {
-    if (state.meadow[i] === null) {
-      if (state.deck.length === 0 && state.discard.length > 0) {
-        const rng = createSeededRng((state.seed + state.nextLogId * 97 + i) | 0).next;
-        state.deck = shuffleArray(state.discard, rng);
-        state.discard = [];
+  for (let i = 0; i < 8; i++) state.meadow[i] ??= takeCards(state, 1)[0] ?? null;
+}
+
+const indexOf = (key: string) => Number(key.slice(1));
+
+function takeFromHand(d: Doing, keys: string[]): string[] {
+  const at = keys.map(indexOf);
+  const cards = at.map((i) => d.me.hand[i]);
+  d.me.hand = d.me.hand.filter((_, i) => !at.includes(i));
+  return cards;
+}
+
+/** New cards come at once. */
+function takeFromMeadow(state: EverdellState, keys: string[]): string[] {
+  const cards = keys.map((key) => state.meadow[indexOf(key)]!);
+  for (const key of keys) state.meadow[indexOf(key)] = null;
+  refillMeadow(state);
+  return cards;
+}
+
+function discardFromHand(d: Doing, keys: string[]): number {
+  d.state.discard.push(...takeFromHand(d, keys));
+  if (keys.length) tell(d, `discarded ${cardsWord(keys.length)}`);
+  return keys.length;
+}
+
+/** Without a taker it goes to the discard pile. */
+function giveCards(d: Doing, to: EverdellPlayer | undefined, cards: string[]): void {
+  const taken = to ? cards.slice(0, handRoom(to)) : [];
+  to?.hand.push(...taken);
+  d.state.discard.push(...cards.slice(taken.length));
+  tell(d, taken.length ? `gave ${nameTag(to!)} ${cardsWord(taken.length)}` : `discarded ${cardsWord(cards.length)}`);
+}
+
+/** A card leaves the city. Permanent workers are lost or move into the University; temporary workers wait on Ruins/University/the event until next season. */
+function leaveCity(d: Doing, uid: string, onto?: { card?: CityCard; eventId?: string; permanentMoves?: boolean }): CityCard {
+  const card = d.me.city.find((c) => c.uid === uid)!;
+  d.me.city = d.me.city.filter((c) => c !== card);
+  d.state.discard.push(...(card.tucked ?? []));
+  const isPermanent = Boolean(defOf(card)?.permanentWorker);
+  const staying = isPermanent ? [...card.workers, ...(card.stays ?? [])] : (card.stays ?? []);
+  const returning = [...(isPermanent ? [] : card.workers), ...(card.resting ?? [])];
+  if (staying.length && onto?.permanentMoves && onto.card) onto.card.stays = [...(onto.card.stays ?? []), ...staying];
+  else if (staying.length) d.me.lostWorkers = (d.me.lostWorkers ?? 0) + staying.length;
+  if (returning.length) {
+    if (onto?.card) onto.card.resting = [...(onto.card.resting ?? []), ...returning];
+    else if (onto?.eventId) {
+      const before = d.state.eventResting?.[onto.eventId] ?? [];
+      d.state.eventResting = { ...d.state.eventResting, [onto.eventId]: [...before, ...returning] };
+    } else {
+      for (const id of returning) {
+        const owner = d.state.players.find((p) => p.id === id);
+        if (owner && owner.season !== 'finished') owner.availableWorkers += 1;
       }
-      state.meadow[i] = state.deck.pop() ?? null;
+    }
+  }
+  return card;
+}
+
+// --- Steps -------------------------------------------------------------------
+
+/** Happens next, before everything that waits already. */
+const next = (d: Doing, ...steps: EverdellStep[]): void => {
+  d.state.steps = [...steps, ...(d.state.steps ?? [])];
+};
+
+type Asked = PendingChoice extends infer Q ? (Q extends PendingChoice ? Omit<Q, 'playerId'> : never) : never;
+const ask = (d: Doing, q: Asked): void => next(d, { playerId: d.me.id, ...q } as PendingChoice);
+
+/** Does what still has to happen, up to the next question or the next player. */
+function settle(d: Doing): void {
+  const { state } = d;
+  while (!state.pending) {
+    const step = state.steps?.shift();
+    if (!step) return endTurn(state);
+    switch (step.kind) {
+      case 'green': green(d, step.defId, state.players.find((p) => p.id === step.ownerId)!, step.uid, step.chained); break;
+      case 'after-play': afterPlay(d, EVERDELL_CARD_MAP[step.defId]); break;
+      case 'draw': draw(d, step.count); break;
+      case 'new-season': newSeason(d); break;
+      case 'refill-hand':
+        if (d.me.hand.length) state.pending = step;
+        else draw(d, HAND_LIMIT);
+        break;
+      case 'cemetery-pile':
+        if (state.deck.length && state.discard.length) state.pending = step;
+        else reveal(d, state.deck.length ? 'deck' : 'discard');
+        break;
+      default:
+        if (!isKnownChoice(step)) break;
+        // Cards that were turned over are shown, even if none of them can be played.
+        if (step.kind === 'free-play-revealed' || canAnswer(questionOf(state, step))) state.pending = step;
     }
   }
 }
 
-function payCost(player: EverdellPlayer, cost: ResourceBag, discountAny = 0, discountBerries = 0): void {
-  let anyLeft = discountAny;
-  const payRes = (k: Resource, extraDisc = 0) => {
-    const need = Math.max(0, cost[k] - extraDisc);
-    const take = Math.min(player.resources[k], need);
-    player.resources[k] -= take;
-    const rem = need - take;
-    if (rem > 0) anyLeft = Math.max(0, anyLeft - rem);
-  };
-  payRes('twig');
-  payRes('resin');
-  payRes('pebble');
-  payRes('berry', discountBerries);
-}
-
-function activateSingleGreen(
-  state: EverdellState,
-  player: EverdellPlayer,
-  card: CityCard,
-  inWave = false
-): void {
-  switch (card.defId) {
-    case 'farm': player.resources.berry += 1; break;
-    case 'twig-barge': player.resources.twig += 2; break;
-    case 'resin-refinery': player.resources.resin += 1; break;
-    case 'mine': player.resources.pebble += 1; break;
-    case 'general-store':
-      player.resources.berry += hasCardInCity(player, 'farm') ? 2 : 1;
-      break;
-    case 'storehouse':
-      player.resources.twig += 3;
-      break;
-    case 'barge-toad':
-      player.resources.twig += player.city.filter((c) => c.defId === 'farm').length * 2;
-      break;
-    case 'peddler':
-      state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Peddler: gain 1 resource of your choice' };
-      break;
-    case 'harvester':
-      if (hasCardInCity(player, 'farm')) {
-        state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Harvester: gain 1 resource of your choice' };
-      }
-      break;
-    case 'woodcarver': {
-      const maxAmt = Math.min(3, player.resources.twig);
-      if (maxAmt > 0 && !inWave) {
-        state.pending = {
-          kind: 'spend-for-vp',
-          playerId: player.id,
-          resource: 'twig',
-          maxAmount: maxAmt,
-          vpPerUnit: 1,
-          reason: `Woodcarver: spend up to ${maxAmt} Twig${maxAmt === 1 ? '' : 's'} for 1 VP each`,
-        };
-      }
-      break;
-    }
-    case 'monk': {
-      const maxAmt = Math.min(2, player.resources.berry);
-      if (maxAmt > 0 && !inWave) {
-        state.pending = {
-          kind: 'spend-for-vp',
-          playerId: player.id,
-          resource: 'berry',
-          maxAmount: maxAmt,
-          vpPerUnit: 2,
-          giveToOpponent: true,
-          reason: `Monk: give up to ${maxAmt} Berr${maxAmt === 1 ? 'y' : 'ies'} to an opponent for 2 VP each`,
-        };
-      }
-      break;
-    }
-    case 'doctor': {
-      const maxAmt = Math.min(3, player.resources.berry);
-      if (maxAmt > 0 && !inWave) {
-        state.pending = {
-          kind: 'spend-for-vp',
-          playerId: player.id,
-          resource: 'berry',
-          maxAmount: maxAmt,
-          vpPerUnit: 1,
-          reason: `Doctor: spend up to ${maxAmt} Berr${maxAmt === 1 ? 'y' : 'ies'} for 1 VP each`,
-        };
-      }
-      break;
-    }
-    case 'teacher': {
-      drawCards(state, player, 1);
-      const other = state.players.find((p) => p.id !== player.id);
-      if (other) drawCards(state, other, 1);
-      break;
-    }
-    case 'chip-sweep': {
-      const hasOtherGreen = player.city.some(
-        (c) => c.uid !== card.uid && EVERDELL_CARD_MAP[c.defId]?.category === 'green' && c.defId !== 'chip-sweep'
-      );
-      if (hasOtherGreen && !inWave) {
-        state.pending = {
-          kind: 'copy-green',
-          playerId: player.id,
-          ownerId: player.id,
-          excludeUid: card.uid,
-          excludeDefId: 'chip-sweep',
-          reason: 'Chip Sweep: choose one of your Green Production cards to activate',
-        };
-      }
-      break;
-    }
-    case 'miner-mole': {
-      const hasOppGreen = state.players
-        .filter((p) => p.id !== player.id)
-        .some((p) => p.city.some((c) => EVERDELL_CARD_MAP[c.defId]?.category === 'green' && c.defId !== 'miner-mole'));
-      if (hasOppGreen && !inWave) {
-        state.pending = {
-          kind: 'copy-green',
-          playerId: player.id,
-          ownerId: 'any',
-          excludeDefId: 'miner-mole',
-          reason: 'Miner Mole: choose an opponent Green Production card to copy',
-        };
-      }
-      break;
-    }
-    default: break;
-  }
-}
-
-function activateAllGreen(state: EverdellState, player: EverdellPlayer): void {
-  // Deterministic safe activation order (simple resource producers first, no recursive pending overwrite)
-  for (const c of player.city) {
-    const def = EVERDELL_CARD_MAP[c.defId];
-    if (def?.category !== 'green') continue;
-    if (c.defId === 'peddler' || c.defId === 'harvester') {
-      if (c.defId === 'harvester' && !hasCardInCity(player, 'farm')) continue;
-      // Grant most-needed resource automatically for multi-card production wave, or single pending if empty
-      player.resources.berry += 1;
-      continue;
-    }
-    activateSingleGreen(state, player, c, true);
-  }
-}
-
-function advanceActivePlayer(state: EverdellState): void {
-  if (state.players.every((p) => p.season === 'finished')) {
-    state.phase = 'finished';
-    state.pending = null;
-    const scores = scoreEverdellGame(state);
-    state.scores = scores;
-    const top = Math.max(...scores.map((s) => s.total));
-    const tied1 = scores.filter((s) => s.total === top);
-    const topEv = Math.max(...tied1.map((s) => s.eventsCount));
-    const tied2 = tied1.filter((s) => s.eventsCount === topEv);
-    const topRes = Math.max(...tied2.map((s) => s.leftoverResources));
-    state.winners = tied2.filter((s) => s.leftoverResources === topRes).map((s) => s.playerId);
-    const winNames = state.winners.map((id) => state.players.find((p) => p.id === id)?.name ?? id).join(' & ');
-    state.lastEvent = {
-      id: state.nextEventId++,
-      kind: 'game-over',
-      title: 'Autumn Ends in Everdell!',
-      summary: `${winNames} won with ${top} points!`,
-    };
-    pushLog(state, 'system', 'End', `Game over — ${winNames} win${state.winners.length === 1 ? 's' : ''} with ${top} VP!`);
+function endTurn(state: EverdellState): void {
+  const { players, activePlayerIndex: before } = state;
+  if (players.every((p) => p.season === 'finished')) return finish(state);
+  for (let i = 1; i <= players.length; i++) {
+    const index = (before + i) % players.length;
+    if (players[index].season === 'finished') continue;
+    if (index <= before) state.turn += 1;
+    state.activePlayerIndex = index;
     return;
   }
-  const n = state.players.length;
-  for (let step = 1; step <= n; step++) {
-    const idx = (state.activePlayerIndex + step) % n;
-    if (state.players[idx].season !== 'finished') {
-      state.activePlayerIndex = idx;
-      if (idx === 0) state.turn += 1;
+}
+
+function finish(state: EverdellState): void {
+  state.phase = 'finished';
+  const scores = scoreEverdellGame(state);
+  const best = (list: typeof scores, by: 'total' | 'eventsCount' | 'leftoverResources') => {
+    const top = Math.max(...list.map((s) => s[by]));
+    return list.filter((s) => s[by] === top);
+  };
+  state.scores = scores;
+  state.winners = best(best(best(scores, 'total'), 'eventsCount'), 'leftoverResources').map((s) => s.playerId);
+  const text = `${listNames(state.winners.map((id) => `{${id}}`))} won with ${pointsWord(Math.max(...scores.map((s) => s.total)))}`;
+  state.lastEvent = { id: state.nextEventId++, kind: 'game-over', title: 'The year is over', summary: text };
+  pushLog(state, 'system', '', `The year is over. ${text}`);
+}
+
+// --- Green cards and seasons -------------------------------------------------
+
+/** One green card works. Its text talks about the city of `owner`. */
+function green(d: Doing, defId: string, owner: EverdellPlayer, uid?: string, chained?: boolean): void {
+  const { me, state } = d;
+  const goods = greenGoods(owner, defId);
+  if (goods) return gain(d, goods);
+  switch (defId) {
+    case 'harvester':
+      if (isPairedHarvester(owner, uid)) ask(d, { kind: 'choose-any-resource', by: defId, remaining: 1 });
       return;
+    case 'storehouse':
+      return ask(d, {
+        kind: 'one-of', by: defId, onUid: uid,
+        options: [{ resource: 'twig', count: 3 }, { resource: 'resin', count: 2 }, { resource: 'pebble', count: 1 }, { resource: 'berry', count: 2 }],
+      });
+    case 'fairgrounds': return draw(d, 2);
+    case 'teacher': {
+      const cards = takeCards(state, Math.min(2, handRoom(me)));
+      if (cards.length === 2) return ask(d, { kind: 'teacher', by: defId, cards });
+      me.hand.push(...cards);
+      return tell(d, cards.length ? 'drew only 1 card (the hand is full)' : 'drew no card (the hand is full)');
+    }
+    case 'peddler': return ask(d, { kind: 'swap-goods', by: defId });
+    case 'woodcarver': return ask(d, { kind: 'spend-for-vp', by: defId, resource: 'twig', maxAmount: 3, vpPerUnit: 1 });
+    case 'doctor': return ask(d, { kind: 'spend-for-vp', by: defId, resource: 'berry', maxAmount: 3, vpPerUnit: 1 });
+    case 'monk': return ask(d, { kind: 'spend-for-vp', by: defId, resource: 'berry', maxAmount: 2, vpPerUnit: 2, giveToOpponent: true });
+    case 'chip-sweep': return ask(d, { kind: 'copy-green', by: defId, ownerId: owner.id, excludeUid: uid, excludeDefId: defId, chained });
+    case 'miner-mole': return ask(d, { kind: 'copy-green', by: defId, ownerId: 'any', exceptId: owner === me ? undefined : owner.id, excludeDefId: defId, chained });
+  }
+}
+
+/** Every green card works. Returns what came in at once. */
+function production(d: Doing): string {
+  const { me } = d;
+  const goods = emptyBag();
+  const others: { defId: string; uid: string }[] = [];
+  for (const { defId, uid } of me.city) {
+    if (EVERDELL_CARD_MAP[defId]?.category !== 'green') continue;
+    const simple = greenGoods(me, defId);
+    if (simple) add(goods, simple);
+    else others.push({ defId, uid });
+  }
+  gain(d, goods, 0, ' from the green cards');
+  others.sort((a, b) => GREEN_ORDER.indexOf(a.defId) - GREEN_ORDER.indexOf(b.defId));
+  next(d, ...others.map((c): EverdellStep => ({ kind: 'green', playerId: me.id, ownerId: me.id, ...c })));
+  return bagWords(goods);
+}
+
+function newSeason(d: Doing): void {
+  const { state, me } = d;
+  const others = (ids: string[]) => ids.filter((id) => id !== me.id);
+  for (const places of [state.basicWorkers, state.forestWorkers]) {
+    for (const id of Object.keys(places)) places[id] = others(places[id]);
+  }
+  for (const card of state.players.flatMap((p) => p.city)) {
+    if (!defOf(card)?.permanentWorker) card.workers = others(card.workers);
+    if (card.resting?.length) card.resting = others(card.resting);
+  }
+  for (const id of Object.keys(state.eventWorkers ?? {})) if (state.eventWorkers![id] === me.id) delete state.eventWorkers![id];
+  for (const id of Object.keys(state.eventResting ?? {})) {
+    const left = others(state.eventResting![id]);
+    if (left.length) state.eventResting![id] = left;
+    else delete state.eventResting![id];
+  }
+  state.newest = null;
+
+  const more = WORKERS[NEXT_SEASON[me.season]] - WORKERS[me.season];
+  me.season = NEXT_SEASON[me.season];
+  me.totalWorkers = WORKERS[me.season];
+  me.availableWorkers = workersComingHome(state, me, me.totalWorkers);
+  tell(d, `started ${me.season}`);
+  const got = [`${more} more ${more === 1 ? 'worker' : 'workers'}.`];
+  if (me.season === 'summer') {
+    const room = Math.min(2, handRoom(me));
+    got.push(room ? `Up to ${cardsWord(room)} from the Meadow.` : 'No cards from the Meadow: the hand is full.');
+    ask(d, { kind: 'summer-meadow', remaining: 2 });
+  } else {
+    const paid = production(d);
+    if (paid) got.push(`${paid} from the green cards.`);
+    if (me.season === 'autumn') got.push('And the Journey is open.');
+  }
+  state.lastEvent = { id: state.nextEventId++, kind: 'season', title: `${me.season[0].toUpperCase()}${me.season.slice(1)}`, summary: got.join(' '), image: SEASON_IMAGE, playerId: me.id };
+}
+const SEASON_IMAGE = '/assets/everdell/ever-tree-meeples.webp';
+
+function prepareSeason(d: Doing): void {
+  const { me } = d;
+  if (me.season === 'autumn') {
+    // Whoever has finished leaves the workers where they are.
+    me.season = 'finished';
+    me.availableWorkers = 0;
+    return tell(d, 'finished the year');
+  }
+  if (me.availableWorkers > 0) throw new Error('First place all your workers.');
+  next(d, { kind: 'new-season', playerId: me.id });
+  if (me.city.some((c) => c.defId === 'clock-tower' && c.vpTokens > 0)) ask(d, { kind: 'copy-place', by: 'clock-tower', source: 'clock-tower' });
+}
+
+// --- Workers -----------------------------------------------------------------
+
+function placeWorker(d: Doing, place: PlaceRef, movedFrom?: string): void {
+  const { state, me } = d;
+  const why = placeBlocked(state, me, place);
+  if (why) throw new Error(why);
+  me.availableWorkers -= 1;
+  state.newest = { at: placeKey(place), from: movedFrom ?? `home:${me.id}` };
+  const went = movedFrom ? 'moved a worker' : 'sent a worker';
+  switch (place.zone) {
+    case 'basic':
+      state.basicWorkers[place.id] = [...(state.basicWorkers[place.id] ?? []), me.id];
+      tell(d, `${went} to ${placeName(state, place)}`, place.id);
+      return useBasic(d, place.id);
+    case 'forest':
+      state.forestWorkers[place.id] = [...(state.forestWorkers[place.id] ?? []), me.id];
+      tell(d, `${went} to ${placeName(state, place)}`, place.id);
+      return useForest(d, place.id);
+    case 'journey': {
+      const points = Number(place.id);
+      state.journeyWorkers[points] = [...(state.journeyWorkers[points] ?? []), me.id];
+      me.journeySlots.push(points);
+      tell(d, `${went} on a Journey for ${pointsWord(points)}`);
+      return ask(d, { kind: 'journey-discard', targetVp: points, remaining: points });
+    }
+    case 'event':
+      state.eventWorkers = { ...state.eventWorkers, [place.id]: me.id };
+      return reachEvent(d, place.id);
+    case 'city': {
+      const { owner, card } = cityCardAt(state, place)!;
+      card.workers.push(me.id);
+      if (owner !== me) owner.vpTokens += 1;
+      tell(d, `${went} to ${owner === me ? placeName(state, place) : `{${owner.id}'s} ${nameOf(card.defId)} (1 point for ${nameTag(owner)})`}`, card.defId);
+      return useRedCard(d, card);
     }
   }
 }
+
+function useBasic(d: Doing, id: string): void {
+  const { reward: { cards, vp, ...goods }, haven } = BASIC_LOCATIONS.find((l) => l.id === id)!;
+  if (haven) return ask(d, { kind: 'haven-discard', by: id, discarded: 0 });
+  gain(d, goods, vp);
+  if (cards) draw(d, cards);
+}
+
+function useForest(d: Doing, id: string): void {
+  switch (id) {
+    case 'f-15000': draw(d, 2); return ask(d, { kind: 'choose-any-resource', by: id, remaining: 1 });
+    case 'f-15001': return gain(d, { resin: 2, twig: 1 });
+    case 'f-15002': gain(d, { berry: 2 }); return draw(d, 1);
+    case 'f-15003': return ask(d, { kind: 'choose-any-resource', by: id, remaining: 2 });
+    case 'f-15004': return ask(d, { kind: 'summer-meadow', by: id, remaining: 2 });
+    case 'f-15005': next(d, { kind: 'draw', playerId: d.me.id, count: 1 }); return ask(d, { kind: 'copy-place', by: id, source: 'forest' });
+    case 'f-15006': return gain(d, { berry: 3 });
+    case 'f-15007': return ask(d, { kind: 'discard-draw', by: id, maxDiscard: HAND_LIMIT, drawPer: 2 });
+    case 'f-15008': return ask(d, { kind: 'discard-for-any', by: id, maxDiscard: 3 });
+    case 'f-15009': return gain(d, { twig: 1, resin: 1, berry: 1 });
+    case 'f-15010': gain(d, { pebble: 1 }); return draw(d, 3);
+  }
+}
+
+function useRedCard(d: Doing, card: CityCard): void {
+  const by = card.defId;
+  switch (by) {
+    case 'storehouse': {
+      const goods = card.resources;
+      card.resources = emptyBag();
+      return gain(d, goods);
+    }
+    case 'chapel':
+      card.vpTokens += 1;
+      tell(d, 'put 1 point on it');
+      return draw(d, 2 * card.vpTokens);
+    case 'inn': return ask(d, { kind: 'play-offer', by, source: 'inn', off: 3 });
+    case 'queen': return ask(d, { kind: 'play-offer', by, source: 'queen', off: 0 });
+    case 'post-office': ask(d, { kind: 'refill-hand', by }); return ask(d, { kind: 'gift-cards', by });
+    case 'lookout': return ask(d, { kind: 'copy-place', by, source: 'lookout' });
+    case 'monastery': return ask(d, { kind: 'monastery', by });
+    case 'cemetery': return ask(d, { kind: 'cemetery-pile', by });
+    case 'university': return ask(d, { kind: 'university', by, excludeUid: card.uid });
+  }
+}
+
+function reveal(d: Doing, pile: 'deck' | 'discard'): void {
+  const cards = pile === 'deck' ? takeCards(d.state, 4) : d.state.discard.splice(-4);
+  tell(d, `turned over ${cardsWord(cards.length)}`);
+  ask(d, { kind: 'free-play-revealed', by: 'cemetery', cards, maxCost: 99, source: 'cemetery' });
+}
+
+/** Takes one of the player's workers off a place, for the Ranger and for "A Well Run City". */
+function takeWorker(d: Doing, place: PlaceRef): void {
+  const { state, me } = d;
+  const without = (ids: string[]) => ids.filter((_, i) => i !== ids.indexOf(me.id));
+  if (place.zone === 'basic') state.basicWorkers[place.id] = without(state.basicWorkers[place.id]);
+  if (place.zone === 'forest') state.forestWorkers[place.id] = without(state.forestWorkers[place.id]);
+  if (place.zone === 'event') delete state.eventWorkers![place.id];
+  const card = cityCardAt(state, place)?.card;
+  if (card) card.workers = without(card.workers);
+  me.availableWorkers += 1;
+}
+
+// --- Events ------------------------------------------------------------------
+
+/** Points for what was laid on an event. */
+function layOn(d: Doing, id: string, points: number): void {
+  d.me.eventPoints = { ...d.me.eventPoints, [id]: (d.me.eventPoints?.[id] ?? 0) + points };
+}
+
+function reachEvent(d: Doing, id: string): void {
+  const { state, me } = d;
+  const basic = BASIC_EVENTS.find((e) => e.id === id);
+  const { name, image } = basic ?? SPECIAL_EVENT_MAP[id];
+  tell(d, `reached the event “${name}”${basic ? ` for ${pointsWord(basic.vp)}` : ''}`, id);
+  state.lastEvent = {
+    id: state.nextEventId++, kind: 'event', title: name, image, playerId: me.id,
+    summary: basic ? `${basic.requires}: ${pointsWord(basic.vp)}.` : SPECIAL_EVENT_MAP[id].text,
+  };
+  if (basic) {
+    state.basicEventOwners[id as BasicEventId] = me.id;
+    me.achievedBasicEvents.push(id as BasicEventId);
+    return;
+  }
+  state.specialEventOwners[id] = me.id;
+  me.achievedSpecialEvents.push(id);
+  switch (id) {
+    case 'e-14901': production(d); return;
+    case 'e-14906': {
+      const count = me.city.find((c) => c.defId === 'chapel')!.vpTokens;
+      if (!count) return;
+      draw(d, count);
+      return ask(d, { kind: 'choose-any-resource', by: id, remaining: count });
+    }
+    case 'e-14910': return ask(d, { kind: 'bring-back', by: id });
+    case 'e-14911':
+      me.resources.berry -= 2;
+      tell(d, 'paid 2 berries');
+      return ask(d, { kind: 'croak-wart', by: id });
+  }
+  const question: Record<string, Asked> = {
+    'e-14903': { kind: 'spend-for-vp', resource: 'twig', maxAmount: 3, vpPerUnit: 2 },
+    'e-14907': { kind: 'thieves' },
+    'e-14908': { kind: 'marketing', left: 3 },
+    'e-14909': { kind: 'scrolls', cards: [] },
+    'e-14912': { kind: 'management' },
+    'e-14913': { kind: 'spend-for-vp', resource: 'berry', maxAmount: 3, vpPerUnit: 2 },
+    'e-14914': { kind: 'scholars' },
+  };
+  const asked = question[id];
+  if (!asked) return;
+  layOn(d, id, 0);
+  if (asked.kind === 'scrolls') asked.cards = takeCards(state, 5);
+  ask(d, { ...asked, by: id } as Asked);
+}
+
+// --- Playing cards -----------------------------------------------------------
+
+const samePlan = (a: PayPlan, b: PayPlan): boolean =>
+  !a.payOccupied === !b.payOccupied && a.sacrificeUid === b.sacrificeUid && a.prisonerUid === b.prisonerUid &&
+  a.judgeSwap?.give === b.judgeSwap?.give && a.judgeSwap?.for === b.judgeSwap?.for;
+
+/** Pays, and says how. */
+function payFor(d: Doing, def: EverdellCardDef, plan: PayPlan, offer?: number): { paid: ResourceBag; how: string } {
+  const { me, state } = d;
+  const way = payWays(me, def, offer).find((w) => samePlan(w.plan, plan));
+  if (!way) throw new Error(waysToPlay(state, me, def, offer).reason ?? 'You cannot pay for it like that.');
+  const paid = plan.pay ?? way.pay;
+  if (!isLegalPayment(me.resources, way.cost, way.off, paid)) throw new Error('That is not the right price.');
+  add(me.resources, paid, -1);
+  const price = totalResources(paid) ? ` for ${bagWords(paid)}` : ' for free';
+  switch (way.via) {
+    case 'free':
+      findFreeOccupationCard(me, def)!.occupied = true;
+      return { paid, how: `${price} thanks to the ${nameOf(way.helper!)}` };
+    case 'judge': return { paid, how: `${price} thanks to the Judge` };
+    case 'dungeon': {
+      const dungeon = me.city.find((c) => c.defId === 'dungeon')!;
+      const prisoner = leaveCity(d, plan.prisonerUid!);
+      dungeon.tuckedCount += 1;
+      dungeon.tucked = [...(dungeon.tucked ?? []), prisoner.defId];
+      return { paid, how: `${price} (the ${nameOf(prisoner.defId)} went into the Dungeon)` };
+    }
+    case 'crane': case 'innkeeper':
+      state.discard.push(leaveCity(d, plan.sacrificeUid!).defId);
+      return { paid, how: `${price} (the ${nameOf(way.via)} left the city)` };
+    default: return { paid, how: price };
+  }
+}
+
+/** The card comes into play. `offer`: what is taken off its price, or that it is free. */
+function play(d: Doing, defId: string, from: string, plan: PayPlan, offer?: number | 'free'): void {
+  const { state, me } = d;
+  const def = EVERDELL_CARD_MAP[defId];
+  const why = offer === 'free' ? freePlayBlocked(state, me, def) : playBlocked(state, me, def);
+  if (why) throw new Error(why);
+  const chosen = state.players.find((p) => p.id === plan.targetOpponentId);
+  const { paid, how } = offer === 'free' ? { paid: emptyBag(), how: ' for free' } : payFor(d, def, plan, offer);
+  const card: CityCard = {
+    uid: `c${state.nextUid++}`, defId, occupied: false, resources: emptyBag(),
+    vpTokens: defId === 'clock-tower' ? 3 : 0, tuckedCount: 0, workers: [],
+  };
+  if (defId !== 'ruins') state.newest = { at: `card:${card.uid}`, from };
+  next(d, { kind: 'after-play', playerId: me.id, defId });
+
+  if (defId === 'fool') {
+    if (!chosen || !foolTargets(state, me.id).includes(chosen)) throw new Error('Choose who gets the Fool.');
+    chosen.city.push(card);
+    tell(d, `sent the Fool into {${chosen.id}'s} city${how}`, defId);
+    return tell(d, `cost ${nameTag(chosen)} 2 points`);
+  }
+  if (defId === 'ruins') {
+    tell(d, `played the ${def.name}${how}`, defId);
+    return ask(d, { kind: 'ruins-target', by: defId, excludeUid: card.uid, from });
+  }
+  me.city.push(card);
+  tell(d, `played the ${def.name}${how}`, defId);
+  if (def.category === 'green') return green(d, defId, me, card.uid);
+  switch (defId) {
+    case 'wanderer': return draw(d, 3);
+    case 'shepherd': {
+      const takers = takersOfGoods(state, me.id);
+      const taker = takers.length === 1 ? takers[0] : takers.find((p) => p === chosen);
+      if (totalResources(paid) && takers.length) {
+        if (!taker) throw new Error('Choose who gets the berries.');
+        add(taker.resources, paid);
+        tell(d, `paid ${totalResources(paid) === 1 ? 'it' : 'them'} to ${nameTag(taker)}`);
+      }
+      return gain(d, { berry: 3 }, me.city.find((c) => c.defId === 'chapel')?.vpTokens ?? 0);
+    }
+    case 'undertaker': return ask(d, { kind: 'undertaker', by: defId });
+    case 'ranger': return ask(d, { kind: 'ranger-move', by: defId });
+    case 'bard': return ask(d, { kind: 'discard-for-vp', by: defId, maxAmount: 5 });
+    case 'postal-pigeon': return ask(d, { kind: 'free-play-revealed', by: defId, cards: takeCards(state, 2), maxCost: 3, source: 'postal' });
+  }
+}
+
+/** Plays the card with this key, from the hand or from the Meadow. */
+function playFrom(d: Doing, key: string, plan: PayPlan, offer?: number | 'free'): void {
+  if (key[0] === 'h') play(d, takeFromHand(d, [key])[0], 'hand', plan, offer);
+  else play(d, takeFromMeadow(d.state, [key])[0], `meadow:${indexOf(key)}`, plan, offer);
+}
+
+/** "The played card and its effects resolve first, before any triggered events." */
+function afterPlay(d: Doing, def: EverdellCardDef): void {
+  const has = (id: string) => id !== def.id && hasCardInCity(d.me, id);
+  if (def.kind === 'critter' && has('shopkeeper')) gain(d, { berry: 1 }, 0, ' from the Shopkeeper');
+  if (has('historian')) draw(d, 1);
+  if (def.kind === 'construction' && has('courthouse')) {
+    ask(d, { kind: 'one-of', by: 'courthouse', options: [{ resource: 'twig', count: 1 }, { resource: 'resin', count: 1 }, { resource: 'pebble', count: 1 }] });
+  }
+}
+
+// --- Answers -----------------------------------------------------------------
+
+/** The answer has been checked against the question. An empty one takes nothing. */
+function answer(d: Doing, q: PendingChoice, a: EverdellAnswer): void {
+  const { state, me } = d;
+  const keys = a.cards ?? [];
+  const goods = a.goods ?? emptyBag();
+  const count = totalResources(goods);
+  const to = state.players.find((p) => p.id === a.to);
+  /** Goods leave the player: to somebody, or to the supply. */
+  const give = (what: ResourceBag, price: string) => {
+    add(me.resources, what, -1);
+    if (to) add(to.resources, what);
+    tell(d, `${to ? `gave ${nameTag(to)}` : 'gave back'} ${bagWords(what)}${price}`);
+  };
+
+  switch (q.kind) {
+    case 'choose-any-resource': return gain(d, goods);
+    case 'one-of': {
+      const { resource, count: n } = q.options.find((o) => o.resource === a.resource)!;
+      const store = me.city.find((c) => c.uid === q.onUid);
+      if (!store) return gain(d, { [resource]: n });
+      store.resources[resource] += n;
+      return tell(d, `put ${goodsWord(resource, n)} on the Storehouse`, 'storehouse');
+    }
+    case 'summer-meadow': {
+      if (!keys.length) return;
+      const cards = takeFromMeadow(state, keys);
+      me.hand.push(...cards);
+      tell(d, `took ${cardNames(cards)} from the Meadow`, cards[0]);
+      if (q.by === 'f-15004') ask(d, { kind: 'play-offer', by: q.by, source: 'forest', off: 1, cards });
+      return;
+    }
+    case 'haven-discard': {
+      const got = Math.floor((q.discarded + discardFromHand(d, keys)) / 2);
+      if (got) ask(d, { kind: 'choose-any-resource', by: 'haven', remaining: got });
+      return;
+    }
+    case 'journey-discard': discardFromHand(d, keys); return;
+    case 'discard-draw': {
+      const n = discardFromHand(d, keys);
+      if (n) draw(d, Math.min(n * q.drawPer, handRoom(me)));
+      return;
+    }
+    case 'discard-for-any': {
+      const n = discardFromHand(d, keys);
+      if (n) ask(d, { kind: 'choose-any-resource', by: q.by, remaining: n });
+      return;
+    }
+    case 'discard-for-vp': return gain(d, {}, discardFromHand(d, keys));
+    case 'scholars': {
+      const n = takeFromHand(d, keys).length;
+      layOn(d, q.by!, 2 * n);
+      if (n) tell(d, `laid down ${n} ${n === 1 ? 'animal' : 'animals'} for ${pointsWord(2 * n)}`);
+      return;
+    }
+    case 'gift-cards': return giveCards(d, to, takeFromHand(d, keys));
+    case 'refill-hand':
+      discardFromHand(d, keys);
+      if (handRoom(me)) draw(d, handRoom(me));
+      return;
+    case 'teacher': {
+      const kept = Number(keys[0]);
+      me.hand.push(q.cards[kept]);
+      tell(d, 'drew 1 card');
+      return giveCards(d, to, q.cards.filter((_, i) => i !== kept));
+    }
+    case 'scrolls': {
+      me.hand.push(...keys.map((key) => q.cards[Number(key)]));
+      const left = q.cards.length - keys.length;
+      layOn(d, q.by!, left);
+      return tell(d, `took ${keys.length ? cardsWord(keys.length) : 'no card'} and left ${left} for ${pointsWord(left)}`);
+    }
+    case 'undertaker': {
+      const cards = takeFromMeadow(state, keys);
+      state.discard.push(...cards);
+      tell(d, `discarded ${cardNames(cards)} from the Meadow`);
+      return ask(d, { kind: 'summer-meadow', by: q.by, remaining: 1 });
+    }
+    case 'cemetery-pile': return reveal(d, a.pile!);
+    case 'free-play-revealed': {
+      const at = keys.length ? Number(keys[0]) : -1;
+      state.discard.push(...q.cards.filter((_, i) => i !== at));
+      if (at >= 0) play(d, q.cards[at], 'deck', a.plan ?? {}, 'free');
+      return;
+    }
+    case 'play-offer': {
+      if (!keys.length) return;
+      return playFrom(d, keys[0], a.plan ?? {}, q.source === 'queen' ? 'free' : q.off);
+    }
+    case 'ruins-target': {
+      const existing = me.city.find((c) => c.uid === q.excludeUid);
+      const ruins: CityCard = existing ?? { uid: q.excludeUid ?? `c${state.nextUid++}`, defId: 'ruins', occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] };
+      const { defId } = leaveCity(d, keys[0], { card: ruins });
+      if (!existing) {
+        me.city.push(ruins);
+        if (q.from) state.newest = { at: `card:${ruins.uid}`, from: q.from };
+      }
+      state.discard.push(defId);
+      tell(d, `tore down the ${nameOf(defId)}`, defId);
+      gain(d, EVERDELL_CARD_MAP[defId].cost);
+      return draw(d, 2);
+    }
+    case 'university': {
+      const { defId } = leaveCity(d, keys[0], { card: me.city.find((c) => c.uid === q.excludeUid), permanentMoves: true });
+      state.discard.push(defId);
+      tell(d, `discarded the ${nameOf(defId)}`, defId);
+      gain(d, EVERDELL_CARD_MAP[defId].cost, 1);
+      return ask(d, { kind: 'choose-any-resource', by: q.by, remaining: 1 });
+    }
+    case 'thieves': {
+      const cards = keys.map((uid) => leaveCity(d, uid).defId);
+      layOn(d, q.by!, 3 * cards.length);
+      if (cards.length) tell(d, `laid down ${cardNames(cards)} for ${pointsWord(3 * cards.length)}`);
+      return;
+    }
+    case 'croak-wart': {
+      const cards = keys.map((uid) => leaveCity(d, uid, { eventId: q.by }).defId);
+      state.discard.push(...cards);
+      return tell(d, `discarded ${cardNames(cards)}`);
+    }
+    case 'copy-green': {
+      const owner = state.players.find((p) => p.city.some((c) => c.uid === keys[0]))!;
+      const { defId, uid } = owner.city.find((c) => c.uid === keys[0])!;
+      tell(d, `used ${owner === me ? 'the' : `{${owner.id}'s}`} ${nameOf(defId)}`, defId);
+      return green(d, defId, owner, uid, true);
+    }
+    case 'copy-place': {
+      if (!a.place) return;
+      if (q.source === 'clock-tower') {
+        me.city.find((c) => c.defId === 'clock-tower' && c.vpTokens > 0)!.vpTokens -= 1;
+        tell(d, `paid 1 point from the Clock Tower to use ${placeCopied(state, a.place)} once more`, 'clock-tower');
+      } else {
+        tell(d, `copied ${placeCopied(state, a.place)}`, placeId(state, a.place));
+      }
+      return a.place.zone === 'basic' ? useBasic(d, a.place.id) : useForest(d, placeId(state, a.place));
+    }
+    case 'ranger-move':
+      if (!a.from || !a.place) return;
+      takeWorker(d, a.from);
+      return placeWorker(d, a.place, placeKey(a.from));
+    case 'bring-back':
+      takeWorker(d, a.place!);
+      return tell(d, 'brought a worker home');
+    case 'spend-for-vp': {
+      const n = a.amount ?? 0;
+      if (!n) return;
+      const points = n * (q.vpPerUnit ?? 1);
+      const what = { ...emptyBag(), [q.resource]: n };
+      if (q.giveToOpponent) give(what, ` for ${pointsWord(points)}`);
+      else {
+        add(me.resources, what, -1);
+        tell(d, `${q.by && SPECIAL_EVENT_MAP[q.by] ? 'laid down' : 'paid'} ${bagWords(what)} for ${pointsWord(points)}`, q.by);
+      }
+      if (q.by && SPECIAL_EVENT_MAP[q.by]) layOn(d, q.by, points);
+      else me.vpTokens += points;
+      return;
+    }
+    case 'swap-goods':
+      if (!count) return;
+      give(goods, '');
+      return ask(d, { kind: 'choose-any-resource', by: q.by, remaining: count });
+    case 'monastery':
+      give(goods, ' for 4 points');
+      me.vpTokens += 4;
+      return;
+    case 'marketing':
+      if (!count) return;
+      give(goods, ` for ${pointsWord(2 * count)}`);
+      layOn(d, q.by!, 2 * count);
+      if (q.left > count) ask(d, { ...q, left: q.left - count });
+      return;
+    case 'management':
+      if (!count) return;
+      add(me.resources, goods, -1);
+      layOn(d, q.by!, managementPoints(goods));
+      return tell(d, `laid down ${bagWords(goods)} for ${pointsWord(managementPoints(goods))}`);
+  }
+}
+
+// --- The game ----------------------------------------------------------------
 
 export function createEverdellGame(seats: EverdellSeatConfig[], seed: number): EverdellState {
   if (seats.length < 2 || seats.length > 4) {
@@ -456,7 +824,6 @@ export function createEverdellGame(seats: EverdellSeatConfig[], seed: number): E
     };
   });
 
-  const meadow: (string | null)[] = Array(8).fill(null);
   const state: EverdellState = {
     seed,
     nextUid: 1,
@@ -467,7 +834,7 @@ export function createEverdellGame(seats: EverdellSeatConfig[], seed: number): E
     turn: 1,
     deck,
     discard: [],
-    meadow,
+    meadow: Array<string | null>(8).fill(null),
     forestIds,
     forestWorkers: Object.fromEntries(forestIds.map((id) => [id, []])),
     basicWorkers: Object.fromEntries(BASIC_LOCATIONS.map((b) => [b.id, []])),
@@ -483,630 +850,55 @@ export function createEverdellGame(seats: EverdellSeatConfig[], seed: number): E
     lastEvent: null,
   };
   refillMeadow(state);
-  pushLog(state, 'system', 'Setup', `Welcome to Everdell! Dealt ${seats.length} clans, ${forestCount} Forest Locations, 4 Special Events & 8 Meadow cards.`);
+  pushLog(state, 'system', '', `The cards are dealt. The first turn is for ${nameTag(players[0])}`);
   return state;
 }
 
 export function applyEverdellAction(prev: EverdellState, action: EverdellAction): EverdellState {
-  if (prev.phase !== 'playing') throw new Error('The game has already ended.');
+  if (prev.phase !== 'playing') throw new Error('The game is over.');
   const state: EverdellState = JSON.parse(JSON.stringify(prev));
-  const player = state.players[state.activePlayerIndex];
 
-  // Resolve active PendingChoice first
-  if (state.pending) {
-    const p = state.pending;
-    const owner = state.players.find((pl) => pl.id === p.playerId) ?? player;
-    if (action.type === 'resolve-skip') {
-      state.pending = null;
-      advanceActivePlayer(state);
-      return state;
-    }
-    if (p.kind === 'choose-any-resource' && action.type === 'resolve-any-resource') {
-      owner.resources[action.resource] += 1;
-      p.remaining -= 1;
-      pushLog(state, owner.id, owner.name, `gained 1 ${action.resource}.`);
-      if (p.remaining <= 0) {
-        state.pending = null;
-        advanceActivePlayer(state);
-      }
-      return state;
-    }
-    if (p.kind === 'summer-meadow' && action.type === 'resolve-summer-meadow') {
-      const cid = state.meadow[action.meadowIndex];
-      if (!cid) throw new Error('Empty Meadow slot.');
-      if (owner.hand.length < HAND_LIMIT) {
-        owner.hand.push(cid);
-        state.meadow[action.meadowIndex] = null;
-        refillMeadow(state);
-      }
-      p.remaining -= 1;
-      if (p.remaining <= 0 || owner.hand.length >= HAND_LIMIT) {
-        state.pending = null;
-        advanceActivePlayer(state);
-      }
-      return state;
-    }
-    if (p.kind === 'haven-discard' && action.type === 'resolve-discard-hand') {
-      const [cid] = owner.hand.splice(action.handIndex, 1);
-      if (cid) state.discard.push(cid);
-      p.discarded += 1;
-      if (p.discarded >= 2 || owner.hand.length === 0) {
-        const gained = Math.floor(p.discarded / 2);
-        if (gained > 0) {
-          state.pending = { kind: 'choose-any-resource', playerId: owner.id, remaining: gained, reason: `Haven: choose ${gained} resource${gained === 1 ? '' : 's'}` };
-        } else {
-          state.pending = null;
-          advanceActivePlayer(state);
-        }
-      }
-      return state;
-    }
-    if (p.kind === 'journey-discard' && action.type === 'resolve-discard-hand') {
-      const [cid] = owner.hand.splice(action.handIndex, 1);
-      if (cid) state.discard.push(cid);
-      p.remaining -= 1;
-      if (p.remaining <= 0 || owner.hand.length === 0) {
-        state.pending = null;
-        advanceActivePlayer(state);
-      }
-      return state;
-    }
-    if (p.kind === 'discard-draw' && action.type === 'resolve-discard-hand') {
-      const [cid] = owner.hand.splice(action.handIndex, 1);
-      if (cid) state.discard.push(cid);
-      drawCards(state, owner, p.drawPer);
-      p.maxDiscard -= 1;
-      if (p.maxDiscard <= 0 || owner.hand.length === 0) {
-        state.pending = null;
-        advanceActivePlayer(state);
-      }
-      return state;
-    }
-    if (p.kind === 'discard-for-any' && action.type === 'resolve-discard-hand') {
-      const [cid] = owner.hand.splice(action.handIndex, 1);
-      if (cid) state.discard.push(cid);
-      state.pending = { kind: 'choose-any-resource', playerId: owner.id, remaining: 1, reason: 'Forest Location: gain 1 resource for discarded card' };
-      return state;
-    }
-    if (p.kind === 'ranger-move' && action.type === 'resolve-ranger-move') {
-      const { from, to } = action;
-      const sameSpot =
-        from.zone === to.zone &&
-        ((from.zone === 'basic' && to.zone === 'basic' && from.id === to.id) ||
-          (from.zone === 'forest' && to.zone === 'forest' && from.id === to.id) ||
-          (from.zone === 'city' && to.zone === 'city' && from.ownerId === to.ownerId && from.cardUid === to.cardUid));
-      if (sameSpot) throw new Error('Move the worker to a different location.');
-
-      // Remove 1 non-permanent worker from `from`
-      if (from.zone === 'basic') {
-        const list = state.basicWorkers[from.id] ?? [];
-        const wi = list.indexOf(owner.id);
-        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
-        list.splice(wi, 1);
-      } else if (from.zone === 'forest') {
-        const list = state.forestWorkers[from.id] ?? [];
-        const wi = list.indexOf(owner.id);
-        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
-        list.splice(wi, 1);
-      } else {
-        const srcOwner = state.players.find((pl) => pl.id === from.ownerId);
-        const srcCard = srcOwner?.city.find((c) => c.uid === from.cardUid);
-        const srcDef = srcCard ? EVERDELL_CARD_MAP[srcCard.defId] : null;
-        if (!srcCard || srcDef?.permanentWorker) throw new Error('Cannot move a permanent worker.');
-        const wi = srcCard.workers.indexOf(owner.id);
-        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
-        srcCard.workers.splice(wi, 1);
-      }
-
-      // Place at `to` using normal placement rules (temporarily refunding 1 worker)
-      owner.availableWorkers += 1;
-      state.pending = null;
-      const savedIdx = state.activePlayerIndex;
-      const ownerIdx = state.players.findIndex((pl) => pl.id === owner.id);
-      if (ownerIdx >= 0) state.activePlayerIndex = ownerIdx;
-      const placeAction: EverdellAction =
-        to.zone === 'basic'
-          ? { type: 'place-basic', locationId: to.id }
-          : to.zone === 'forest'
-          ? { type: 'place-forest', forestId: to.id }
-          : { type: 'place-city-dest', ownerId: to.ownerId, cardUid: to.cardUid };
-      const after = applyEverdellAction(state, placeAction);
-      if (!after.pending && ownerIdx >= 0 && savedIdx !== ownerIdx) {
-        after.activePlayerIndex = savedIdx;
-      }
-      return after;
-    }
-    if (p.kind === 'spend-for-vp' && action.type === 'resolve-amount') {
-      const amt = Math.floor(action.amount);
-      if (amt < 0 || amt > p.maxAmount || amt > owner.resources[p.resource]) {
-        throw new Error(`Choose an amount between 0 and ${Math.min(p.maxAmount, owner.resources[p.resource])}.`);
-      }
-      if (amt > 0) {
-        const vpGain = amt * (p.vpPerUnit ?? 1);
-        owner.resources[p.resource] -= amt;
-        owner.vpTokens += vpGain;
-        if (p.giveToOpponent) {
-          const opp =
-            state.players.find((pl) => pl.id === action.targetOpponentId && pl.id !== owner.id) ??
-            state.players.find((pl) => pl.id !== owner.id);
-          if (opp) opp.resources[p.resource] += amt;
-          pushLog(state, owner.id, owner.name, `gave ${amt} ${p.resource}${amt === 1 ? '' : 's'} to ${opp?.name ?? 'an opponent'} for +${vpGain} VP.`);
-        } else {
-          pushLog(state, owner.id, owner.name, `spent ${amt} ${p.resource}${amt === 1 ? '' : 's'} for +${vpGain} VP.`);
-        }
-      } else {
-        pushLog(state, owner.id, owner.name, `declined to spend ${p.resource}.`);
-      }
-      state.pending = null;
-      advanceActivePlayer(state);
-      return state;
-    }
-    if (p.kind === 'copy-green' && action.type === 'resolve-select-city-card') {
-      const pools =
-        p.ownerId === 'any'
-          ? state.players.filter((pl) => pl.id !== owner.id).flatMap((pl) => pl.city)
-          : (state.players.find((pl) => pl.id === p.ownerId)?.city ?? []);
-      const target = pools.find(
-        (c) =>
-          c.uid === action.cardUid &&
-          c.uid !== p.excludeUid &&
-          c.defId !== p.excludeDefId &&
-          EVERDELL_CARD_MAP[c.defId]?.category === 'green'
-      );
-      if (!target) throw new Error('Choose a legal Green Production card.');
-      state.pending = null;
-      pushLog(state, owner.id, owner.name, `activated ${EVERDELL_CARD_MAP[target.defId]?.name ?? target.defId}.`);
-      activateSingleGreen(state, owner, target);
-      if (!state.pending) advanceActivePlayer(state);
-      return state;
-    }
-    if (p.kind === 'ruins-target' && action.type === 'resolve-select-city-card') {
-      const idx = owner.city.findIndex((c) => c.uid === action.cardUid && EVERDELL_CARD_MAP[c.defId]?.kind === 'construction');
-      if (idx < 0) throw new Error('Select a Construction in your city.');
-      const [rm] = owner.city.splice(idx, 1);
-      const rdef = EVERDELL_CARD_MAP[rm.defId];
-      if (rdef) {
-        owner.resources.twig += rdef.cost.twig;
-        owner.resources.resin += rdef.cost.resin;
-        owner.resources.pebble += rdef.cost.pebble;
-      }
-      state.discard.push(rm.defId);
-      drawCards(state, owner, 2);
-      state.pending = null;
-      advanceActivePlayer(state);
-      return state;
-    }
-    if (p.kind === 'discard-for-vp' && action.type === 'resolve-discard-hand') {
-      const [cid] = owner.hand.splice(action.handIndex, 1);
-      if (cid) { state.discard.push(cid); owner.vpTokens += 1; }
-      p.maxAmount -= 1;
-      if (p.maxAmount <= 0 || owner.hand.length === 0) {
-        state.pending = null;
-        advanceActivePlayer(state);
-      }
-      return state;
-    }
-    if (p.kind === 'free-play-revealed' && action.type === 'resolve-free-revealed') {
-      if (action.pickIndex !== null) {
-        const picked = p.cards[action.pickIndex];
-        const def = EVERDELL_CARD_MAP[picked];
-        if (def && def.baseVp <= p.maxCost && (def.doesNotTakeSpace || citySpacesUsed(owner.city) < CITY_LIMIT) && (!def.unique || !hasCardInCity(owner, def.id))) {
-          owner.city.push({ uid: `c${state.nextUid++}`, defId: def.id, occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
-          pushLog(state, owner.id, owner.name, `played ${def.name} for free!`);
-          p.cards.forEach((cid, i) => { if (i !== action.pickIndex) state.discard.push(cid); });
-        } else {
-          state.discard.push(...p.cards);
-        }
-      } else {
-        state.discard.push(...p.cards);
-      }
-      state.pending = null;
-      advanceActivePlayer(state);
-      return state;
-    }
-    throw new Error('Resolve the active choice first.');
-  }
-
-  // Action 1: Place a Worker on Basic Location
-  if (action.type === 'place-basic') {
-    if (player.availableWorkers < 1) throw new Error('No available workers — prepare for the next season!');
-    const loc = BASIC_LOCATIONS.find((b) => b.id === action.locationId);
-    if (!loc) throw new Error('Unknown location.');
-    const workers = state.basicWorkers[loc.id] ?? [];
-    if (!loc.shared && workers.length > 0) throw new Error(`${loc.label} is already occupied.`);
-    player.availableWorkers -= 1;
-    state.basicWorkers[loc.id] = [...workers, player.id];
-    if (loc.haven) {
-      pushLog(state, player.id, player.name, 'sent a worker to Haven.');
-      if (player.hand.length >= 2) {
-        state.pending = { kind: 'haven-discard', playerId: player.id, discarded: 0, reason: 'Haven: discard 2 cards per 1 resource gained (or Skip)' };
-        return state;
-      }
-      advanceActivePlayer(state);
-      return state;
-    }
-    if (loc.reward.twig) player.resources.twig += loc.reward.twig;
-    if (loc.reward.resin) player.resources.resin += loc.reward.resin;
-    if (loc.reward.pebble) player.resources.pebble += loc.reward.pebble;
-    if (loc.reward.berry) player.resources.berry += loc.reward.berry;
-    if (loc.reward.vp) player.vpTokens += loc.reward.vp;
-    if (loc.reward.cards) drawCards(state, player, loc.reward.cards);
-    pushLog(state, player.id, player.name, `visited ${loc.label} (${loc.shortReward}).`);
-    advanceActivePlayer(state);
+  if (action.type === 'stand-in') {
+    const seat = state.players.find((p) => p.id === action.playerId);
+    if (!seat || seat.isAi === action.on || (seat.isAi && !seat.standIn)) return prev;
+    seat.isAi = action.on;
+    seat.standIn = action.on || undefined;
+    pushLog(state, 'system', '', action.on ? `The computer plays for ${nameTag(seat)} now` : `${nameTag(seat)} took over again`);
     return state;
   }
 
-  // Action 1b: Place a Worker on Forest Location
-  if (action.type === 'place-forest') {
-    if (player.availableWorkers < 1) throw new Error('No available workers.');
-    if (!state.forestIds.includes(action.forestId)) throw new Error('Forest location not in play.');
-    const maxW = state.players.length === 4 ? 2 : 1;
-    const workers = state.forestWorkers[action.forestId] ?? [];
-    if (workers.length >= maxW) throw new Error('That Forest Location is full.');
-    if (state.players.length === 4 && workers.includes(player.id)) throw new Error('You already have a worker there.');
-    player.availableWorkers -= 1;
-    state.forestWorkers[action.forestId] = [...workers, player.id];
-    const def = FOREST_LOC_MAP[action.forestId];
-    pushLog(state, player.id, player.name, `visited Forest: ${def.name}.`);
-    switch (action.forestId) {
-      case 'f-15000': drawCards(state, player, 2); state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Forest: gain 1 resource of your choice' }; return state;
-      case 'f-15001': player.resources.resin += 2; player.resources.twig += 1; break;
-      case 'f-15002': player.resources.berry += 2; drawCards(state, player, 1); break;
-      case 'f-15003': state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 2, reason: 'Forest: gain 2 resources of your choice' }; return state;
-      case 'f-15004': drawCards(state, player, 2); state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Forest: gain 1 resource of your choice' }; return state;
-      case 'f-15005': drawCards(state, player, 1); player.resources.twig += 2; break;
-      case 'f-15006': player.resources.berry += 3; break;
-      case 'f-15007': if (player.hand.length > 0) { state.pending = { kind: 'discard-draw', playerId: player.id, maxDiscard: Math.min(3, player.hand.length), drawPer: 2, reason: 'Forest: discard cards to draw 2 each' }; return state; } break;
-      case 'f-15008': if (player.hand.length > 0) { state.pending = { kind: 'discard-for-any', playerId: player.id, maxDiscard: Math.min(3, player.hand.length), reason: 'Forest: discard up to 3 cards for 1 resource each' }; return state; } break;
-      case 'f-15009': player.resources.twig += 1; player.resources.resin += 1; player.resources.berry += 1; break;
-      case 'f-15010': drawCards(state, player, 3); player.resources.pebble += 1; break;
-    }
-    advanceActivePlayer(state);
+  if (action.type === 'take-over') {
+    const seat = state.players.find((p) => p.id === action.playerId);
+    if (!seat?.isAi) return prev;
+    const before = seat.name;
+    seat.name = distinctNames([...state.players.filter((p) => p !== seat).map((p) => p.name), action.name.trim() || before]).pop()!;
+    seat.isAi = false;
+    seat.standIn = undefined;
+    pushLog(state, 'system', '', `${nameTag(seat)} took over from ${before}`);
     return state;
   }
 
-  // Action 1c: Place a Worker on Journey (Autumn only!)
-  if (action.type === 'place-journey') {
-    if (player.season !== 'autumn') throw new Error('Journey is only open in Autumn.');
-    if (player.availableWorkers < 1) throw new Error('No available workers.');
-    const slot = JOURNEY_SLOTS.find((j) => j.vp === action.slotVp);
-    if (!slot) throw new Error('Invalid Journey slot.');
-    if (!slot.shared && state.journeyWorkers[slot.vp].length > 0) throw new Error('That Journey slot is taken.');
-    if (player.hand.length < slot.vp) throw new Error(`Need ${slot.vp} cards in hand to discard.`);
-    player.availableWorkers -= 1;
-    state.journeyWorkers[slot.vp].push(player.id);
-    player.journeySlots.push(slot.vp);
-    pushLog(state, player.id, player.name, `embarked on a ${slot.vp}-VP Journey!`);
-    state.pending = { kind: 'journey-discard', playerId: player.id, targetVp: slot.vp, remaining: slot.vp, reason: `Journey: discard ${slot.vp} cards` };
-    return state;
+  if (state.pending && !isKnownChoice(state.pending)) state.pending = null;
+  const asked = state.pending;
+  const d: Doing = { state, me: state.players.find((p) => p.id === asked?.playerId) ?? state.players[state.activePlayerIndex] };
+  if (asked) {
+    if (action.type !== 'answer') throw new Error('Answer the question first.');
+    const why = whyNotAnswer(questionOf(state, asked), action);
+    if (why) throw new Error(why);
+    state.pending = null;
+    answer(d, asked, action);
+  } else if (action.type === 'place') {
+    if (d.me.availableWorkers < 1) throw new Error('All your workers are placed.');
+    placeWorker(d, action.place);
+  } else if (action.type === 'play-card') {
+    const { source, index } = action;
+    if (!EVERDELL_CARD_MAP[(source === 'hand' ? d.me.hand : state.meadow)[index] ?? '']) throw new Error('There is no card.');
+    playFrom(d, `${source[0]}${index}`, action);
+  } else if (action.type === 'prepare-season') {
+    prepareSeason(d);
+  } else {
+    throw new Error('There is no question to answer.');
   }
-
-  // Action 1d: Place Worker on Red Destination card in city (or Open opponent card)
-  if (action.type === 'place-city-dest') {
-    if (player.availableWorkers < 1) throw new Error('No available workers.');
-    const owner = state.players.find((p) => p.id === action.ownerId);
-    const card = owner?.city.find((c) => c.uid === action.cardUid);
-    const def = card ? EVERDELL_CARD_MAP[card.defId] : null;
-    if (!owner || !card || !def || def.category !== 'red') throw new Error('Not a Destination card.');
-    if (owner.id !== player.id && !def.openDestination) throw new Error('Only Open destinations accept rival workers.');
-    const maxW = (def.id === 'monastery' && hasCardInCity(owner, 'monk')) || (def.id === 'cemetery' && hasCardInCity(owner, 'undertaker')) || (def.id === 'dungeon' && hasCardInCity(owner, 'ranger')) ? 2 : 1;
-    if (card.workers.length >= maxW) throw new Error('Destination slot is occupied.');
-    player.availableWorkers -= 1;
-    card.workers.push(player.id);
-    if (owner.id !== player.id) owner.vpTokens += 1;
-    pushLog(state, player.id, player.name, `visited ${owner.name}'s ${def.name}.`);
-    if (def.id === 'chapel') { card.vpTokens += 1; drawCards(state, player, card.vpTokens * 2); }
-    else if (def.id === 'inn') { drawCards(state, player, 1); state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Inn: gain 1 resource of your choice' }; return state; }
-    else if (def.id === 'post-office') { drawCards(state, player, 2); }
-    else if (def.id === 'lookout') { player.resources.twig += 2; drawCards(state, player, 1); }
-    else if (def.id === 'queen') { drawCards(state, player, 2); state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Queen: gain 1 resource of your choice' }; return state; }
-    else if (def.id === 'monastery') { player.vpTokens += 4; }
-    else if (def.id === 'cemetery') {
-      const rev = state.deck.splice(Math.max(0, state.deck.length - 4), 4);
-      if (rev.length > 0) {
-        state.pending = { kind: 'free-play-revealed', playerId: player.id, cards: rev, maxCost: 99, source: 'cemetery', reason: 'Cemetery: choose 1 revealed card to play for free' };
-        return state;
-      }
-    } else if (def.id === 'university') {
-      player.vpTokens += 1;
-      state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'University: gain 1 resource' };
-      return state;
-    }
-    advanceActivePlayer(state);
-    return state;
-  }
-
-  // Action 1e: Claim Basic or Special Event
-  if (action.type === 'claim-basic-event') {
-    if (player.availableWorkers < 1) throw new Error('No available workers.');
-    if (state.basicEventOwners[action.eventId]) throw new Error('Event already claimed.');
-    if (!canClaimBasicEvent(player, action.eventId)) throw new Error('You do not meet this Event requirement yet.');
-    player.availableWorkers -= 1;
-    state.basicEventOwners[action.eventId] = player.id;
-    player.achievedBasicEvents.push(action.eventId);
-    const ev = BASIC_EVENTS.find((b) => b.id === action.eventId)!;
-    state.lastEvent = { id: state.nextEventId++, kind: 'event', title: 'Basic Event Claimed!', summary: `${player.name} achieved ${ev.name} (+3 VP)!`, image: ev.image };
-    pushLog(state, player.id, player.name, `claimed Basic Event: ${ev.name} (+3 VP)!`);
-    advanceActivePlayer(state);
-    return state;
-  }
-
-  if (action.type === 'claim-special-event') {
-    if (player.availableWorkers < 1) throw new Error('No available workers.');
-    if (state.specialEventOwners[action.eventId]) throw new Error('Event already claimed.');
-    if (!canClaimSpecialEvent(player, action.eventId)) throw new Error('You do not meet this Special Event requirement yet.');
-    player.availableWorkers -= 1;
-    state.specialEventOwners[action.eventId] = player.id;
-    player.achievedSpecialEvents.push(action.eventId);
-    const ev = SPECIAL_EVENT_MAP[action.eventId];
-    if (action.eventId === 'e-14901') activateAllGreen(state, player);
-    if (action.eventId === 'e-14911') player.resources.berry = Math.max(0, player.resources.berry - 2);
-    state.lastEvent = { id: state.nextEventId++, kind: 'event', title: 'Special Event Achieved!', summary: `${player.name} achieved ${ev.name}!`, image: ev.image };
-    pushLog(state, player.id, player.name, `claimed Special Event: ${ev.name}!`);
-    advanceActivePlayer(state);
-    return state;
-  }
-
-  // Action 2: Play a Card from Hand or Meadow
-  if (action.type === 'play-card') {
-    const check = canPlayCard(state, player, action.source, action.index);
-    if (!check.ok) throw new Error(check.reason ?? 'Cannot play that card.');
-    const defId = (action.source === 'hand' ? player.hand[action.index] : state.meadow[action.index])!;
-    const def = EVERDELL_CARD_MAP[defId];
-
-    // Remove card from source
-    if (action.source === 'hand') {
-      player.hand.splice(action.index, 1);
-    } else {
-      state.meadow[action.index] = null;
-      refillMeadow(state);
-    }
-
-    // Pay via Occupied Token OR resources — only with explicit choices.
-    // Printed Crane/Innkeeper say "May discard…": never sacrifice or spend an
-    // Occupied token unless the action says so.
-    const freeCard = def.id === 'fool' ? null : findFreeOccupationCard(player, def);
-    let usedFree = false;
-    if (action.payOccupied) {
-      if (!freeCard) throw new Error('No unoccupied paired Construction for a free play.');
-      freeCard.occupied = true;
-      usedFree = true;
-    } else {
-      let discAny = 0;
-      let discBerry = 0;
-      if (action.sacrificeUid) {
-        const si = player.city.findIndex((c) => c.uid === action.sacrificeUid);
-        const sacDefId = si >= 0 ? player.city[si].defId : null;
-        if (sacDefId === 'crane' && def.kind === 'construction') {
-          player.city.splice(si, 1); state.discard.push('crane'); discAny += 3;
-        } else if (sacDefId === 'innkeeper' && def.kind === 'critter') {
-          player.city.splice(si, 1); state.discard.push('innkeeper'); discBerry += 3;
-        } else {
-          throw new Error('Choose your Crane (Construction) or Innkeeper (Critter) to discard for the discount.');
-        }
-      }
-      let effectiveCost: ResourceBag = def.cost;
-      if (action.judgeSwap) {
-        if (!hasCardInCity(player, 'judge')) {
-          throw new Error('You need the Judge in your city to swap a resource.');
-        }
-        const { give, for: forRes } = action.judgeSwap;
-        if (give === forRes || def.cost[forRes] <= 0 || player.resources[give] <= 0) {
-          throw new Error('Invalid Judge swap: choose a resource in the cost and a different resource you hold.');
-        }
-        effectiveCost = {
-          ...def.cost,
-          [forRes]: def.cost[forRes] - 1,
-          [give]: def.cost[give] + 1,
-        };
-      }
-      if (!canAfford(player.resources, effectiveCost, discAny, discBerry)) {
-        throw new Error('Not enough resources (choose Occupied, Crane, Innkeeper, or a Judge swap if available).');
-      }
-      payCost(player, effectiveCost, discAny, discBerry);
-    }
-
-    // Place card in city (Fool goes into the CHOSEN opponent's city!)
-    if (def.id === 'fool') {
-      const opp = state.players.find(
-        (p) => p.id === action.targetOpponentId && p.id !== player.id && citySpacesUsed(p.city) < CITY_LIMIT && !hasCardInCity(p, 'fool')
-      );
-      if (!opp) throw new Error('Choose an opponent with city space for the Fool.');
-      opp.city.push({ uid: `c${state.nextUid++}`, defId: def.id, occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
-      pushLog(state, player.id, player.name, `played Fool into ${opp.name}'s city (-2 VP)!`);
-      advanceActivePlayer(state);
-      return state;
-    }
-
-    const newCard: CityCard = {
-      uid: `c${state.nextUid++}`,
-      defId: def.id,
-      occupied: false,
-      resources: emptyBag(),
-      vpTokens: def.id === 'clock-tower' ? 3 : 0,
-      tuckedCount: 0,
-      workers: [],
-    };
-    player.city.push(newCard);
-    pushLog(state, player.id, player.name, `played ${def.name}${usedFree ? ' (FREE via Occupied Token!)' : ''}.`);
-
-    // Blue Governance triggers
-    if (def.kind === 'construction' && hasCardInCity(player, 'courthouse')) player.resources.twig += 1;
-    if (def.kind === 'critter' && hasCardInCity(player, 'shopkeeper')) player.resources.berry += 1;
-    if (hasCardInCity(player, 'historian') && def.id !== 'historian') drawCards(state, player, 1);
-
-    // Immediate Green Production or Tan Traveler effects
-    if (def.category === 'green') {
-      activateSingleGreen(state, player, newCard);
-      if (state.pending) return state;
-    } else if (def.id === 'fairgrounds') {
-      drawCards(state, player, 2);
-    } else if (def.id === 'wanderer') {
-      drawCards(state, player, 3);
-    } else if (def.id === 'shepherd') {
-      player.resources.berry += 3;
-      const ch = player.city.find((c) => c.defId === 'chapel');
-      if (ch) player.vpTokens += ch.vpTokens;
-    } else if (def.id === 'undertaker') {
-      for (let i = 0; i < 3; i++) {
-        if (state.meadow[i]) state.discard.push(state.meadow[i]!);
-        state.meadow[i] = null;
-      }
-      refillMeadow(state);
-      drawCards(state, player, 1);
-    } else if (def.id === 'ranger') {
-      if (getPlacedWorkerSpots(state, player.id).length > 0) {
-        state.pending = {
-          kind: 'ranger-move',
-          playerId: player.id,
-          reason: 'Ranger: move 1 of your deployed workers to a new open location (or Skip)',
-        };
-        return state;
-      }
-    } else if (def.id === 'postal-pigeon') {
-      const rev = state.deck.splice(Math.max(0, state.deck.length - 2), 2);
-      if (rev.length > 0) {
-        state.pending = { kind: 'free-play-revealed', playerId: player.id, cards: rev, maxCost: 3, source: 'postal', reason: 'Postal Pigeon: play 1 revealed card (≤3 VP) for free' };
-        return state;
-      }
-    } else if (def.id === 'bard' && player.hand.length > 0) {
-      state.pending = { kind: 'discard-for-vp', playerId: player.id, maxAmount: Math.min(5, player.hand.length), reason: 'Bard: discard up to 5 cards for 1 VP each' };
-      return state;
-    } else if (def.id === 'ruins' && player.city.some((c) => c.uid !== newCard.uid && EVERDELL_CARD_MAP[c.defId]?.kind === 'construction')) {
-      state.pending = { kind: 'ruins-target', playerId: player.id, reason: 'Ruins: discard a Construction from your city (or Skip)' };
-      return state;
-    }
-    advanceActivePlayer(state);
-    return state;
-  }
-
-  // Action 3: Prepare for Next Season (when all workers placed!)
-  if (action.type === 'prepare-season') {
-    if (player.availableWorkers > 0) throw new Error('Place all your remaining workers before preparing for the next season.');
-    // Recall non-permanent workers from all board locations
-    for (const k of Object.keys(state.basicWorkers)) {
-      state.basicWorkers[k] = state.basicWorkers[k].filter((pid) => pid !== player.id);
-    }
-    for (const k of Object.keys(state.forestWorkers)) {
-      state.forestWorkers[k] = state.forestWorkers[k].filter((pid) => pid !== player.id);
-    }
-    for (const pl of state.players) {
-      for (const c of pl.city) {
-        const d = EVERDELL_CARD_MAP[c.defId];
-        if (!d?.permanentWorker) c.workers = c.workers.filter((pid) => pid !== player.id);
-      }
-    }
-    // Clock Tower trigger
-    const ct = player.city.find((c) => c.defId === 'clock-tower');
-    if (ct && ct.vpTokens > 0) {
-      ct.vpTokens -= 1;
-      drawCards(state, player, 1);
-      player.resources.twig += 1;
-    }
-
-    const nextSeasonMap: Record<Season, Season> = {
-      winter: 'spring',
-      spring: 'summer',
-      summer: 'autumn',
-      autumn: 'finished',
-      finished: 'finished',
-    };
-    const nextSeason = nextSeasonMap[player.season];
-    player.season = nextSeason;
-    const permCount = player.city.reduce((s, c) => s + (EVERDELL_CARD_MAP[c.defId]?.permanentWorker ? c.workers.filter((pid) => pid === player.id).length : 0), 0);
-
-    if (nextSeason === 'spring') {
-      player.totalWorkers = 3;
-      player.availableWorkers = Math.max(0, player.totalWorkers - permCount);
-      activateAllGreen(state, player);
-      state.lastEvent = { id: state.nextEventId++, kind: 'season', title: 'Spring Arrives!', summary: `${player.name} gained +1 worker and activated Green Production!`, image: EV_ASSETS_SEASON };
-      pushLog(state, player.id, player.name, 'entered Spring (+1 worker, activated Green Production).');
-    } else if (nextSeason === 'summer') {
-      player.totalWorkers = 4;
-      player.availableWorkers = Math.max(0, player.totalWorkers - permCount);
-      pushLog(state, player.id, player.name, 'entered Summer (+1 worker, pick up to 2 Meadow cards).');
-      state.lastEvent = { id: state.nextEventId++, kind: 'season', title: 'Summer Arrives!', summary: `${player.name} gained +1 worker and may draw 2 Meadow cards.`, image: EV_ASSETS_SEASON };
-      if (player.hand.length < HAND_LIMIT) {
-        state.pending = { kind: 'summer-meadow', playerId: player.id, remaining: Math.min(2, HAND_LIMIT - player.hand.length), reason: 'Summer: choose up to 2 cards from the Meadow' };
-        return state;
-      }
-    } else if (nextSeason === 'autumn') {
-      player.totalWorkers = 6;
-      player.availableWorkers = Math.max(0, player.totalWorkers - permCount);
-      activateAllGreen(state, player);
-      state.lastEvent = { id: state.nextEventId++, kind: 'season', title: 'Autumn Arrives!', summary: `${player.name} gained +2 workers, activated Production & unlocked Journey!`, image: EV_ASSETS_SEASON };
-      pushLog(state, player.id, player.name, 'entered Autumn (+2 workers, activated Production, Journey open!).');
-    } else if (nextSeason === 'finished') {
-      player.availableWorkers = 0;
-      pushLog(state, player.id, player.name, 'passed for the end of the game.');
-    }
-    advanceActivePlayer(state);
-    return state;
-  }
-
+  settle(d);
   return state;
 }
-
-const EV_ASSETS_SEASON = '/assets/everdell/ever-tree-meeples.webp';
-
-export function scoreEverdellGame(state: EverdellState): EverdellScoreBreakdown[] {
-  return state.players.map((p) => {
-    const cardsBase = p.city.reduce((s, c) => s + (EVERDELL_CARD_MAP[c.defId]?.baseVp ?? 0), 0);
-    const vpTokens = p.vpTokens + p.city.reduce((s, c) => s + c.vpTokens, 0);
-
-    let prosperity = 0;
-    const harvesters = p.city.filter((c) => c.defId === 'harvester').length;
-    const gatherers = p.city.filter((c) => c.defId === 'gatherer').length;
-    const uniqueCritters = p.city.filter((c) => { const d = EVERDELL_CARD_MAP[c.defId]; return d?.kind === 'critter' && d.unique; }).length;
-    const commonCritters = p.city.filter((c) => { const d = EVERDELL_CARD_MAP[c.defId]; return d?.kind === 'critter' && !d.unique; }).length;
-    const uniqueConst = p.city.filter((c) => { const d = EVERDELL_CARD_MAP[c.defId]; return d?.kind === 'construction' && d.unique; }).length;
-    const commonConst = p.city.filter((c) => { const d = EVERDELL_CARD_MAP[c.defId]; return d?.kind === 'construction' && !d.unique; }).length;
-    const purples = p.city.filter((c) => EVERDELL_CARD_MAP[c.defId]?.category === 'purple').length;
-
-    for (const c of p.city) {
-      if (c.defId === 'theater') prosperity += uniqueCritters;
-      else if (c.defId === 'school') prosperity += commonCritters;
-      else if (c.defId === 'castle') prosperity += commonConst;
-      else if (c.defId === 'palace') prosperity += uniqueConst;
-      else if (c.defId === 'ever-tree') prosperity += purples;
-      else if (c.defId === 'architect') prosperity += Math.min(6, p.resources.resin + p.resources.pebble);
-      else if (c.defId === 'king') prosperity += p.achievedBasicEvents.length + p.achievedSpecialEvents.length * 2;
-      else if (c.defId === 'gatherer' && harvesters > 0 && gatherers > 0) prosperity += 3;
-    }
-
-    const basicEvents = p.achievedBasicEvents.length * 3;
-    const specialEvents = p.achievedSpecialEvents.reduce((s, eid) => {
-      if (eid === 'e-14900') return s + 9;
-      if (eid === 'e-14901') return s + 3;
-      if (eid === 'e-14910') return s + 4;
-      if (eid === 'e-14909' || eid === 'e-14912') return s + 5;
-      if (eid === 'e-14902') return s + 3 * (p.city.find((c) => c.defId === 'cemetery')?.workers.length ?? 0);
-      if (eid === 'e-14915') return s + 3 * (p.city.find((c) => c.defId === 'monastery')?.workers.length ?? 0);
-      if (eid === 'e-14906') return s + 2 * (p.city.find((c) => c.defId === 'chapel')?.vpTokens ?? 0);
-      if (eid === 'e-43000') {
-        const pairs = state.players.reduce((acc, pl) => acc + Math.min(pl.city.filter((c) => c.defId === 'harvester').length, pl.city.filter((c) => c.defId === 'gatherer').length), 0);
-        return s + pairs * 3;
-      }
-      return s + 6;
-    }, 0);
-
-    const journey = p.journeySlots.reduce((s, v) => s + v, 0);
-    const total = cardsBase + vpTokens + prosperity + basicEvents + specialEvents + journey;
-
-    return {
-      playerId: p.id,
-      name: p.name,
-      cardsBase,
-      vpTokens,
-      prosperity,
-      basicEvents,
-      specialEvents,
-      journey,
-      total,
-      eventsCount: p.achievedBasicEvents.length + p.achievedSpecialEvents.length,
-      leftoverResources: totalResources(p.resources),
-    };
-  });
-}
-
-export { RESOURCE_LIST };

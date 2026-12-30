@@ -2,23 +2,22 @@ import type { Badge, DieFace, LeaderId, Side, TerrainKind, UnitKind } from './ho
 
 const BASE = '/assets/hoth';
 
-const UNIT_MAX_RENDERED: Record<UnitKind, number> = {
-  atat: 1,
-  artillery: 1,
-  probe: 2,
-  echo: 4,
-  speeder: 4,
-  snowtrooper: 4,
-};
+export const HOTH_TABLE_IMG = `${BASE}/bg-tabletop.webp`;
+export const HOTH_COVER_IMG = '/assets/hub/cover_hoth.webp';
+export const HOTH_CARD_BACK_IMG = `${BASE}/cards/card-back-command.webp`;
+export const HOTH_MEDAL_IMG = `${BASE}/token_medal.webp`;
+export const HOTH_REF_TERRAIN_IMG = `${BASE}/ref_terrain.webp`;
+export const HOTH_REF_UNITS_IMG = `${BASE}/ref_units.webp`;
 
-/**
- * Returns the 3D-rendered Workshop 3467779810 miniature WebP sprite matching the exact unit & remaining figure count!
- */
-export function getHothUnitMiniImage(kind: UnitKind, figures: number): string {
-  const maxAvail = UNIT_MAX_RENDERED[kind] ?? 1;
-  const clamped = Math.max(1, Math.min(maxAvail, Math.round(figures)));
-  return `${BASE}/units/${kind}_${clamped}.webp`;
-}
+/** How many figures the pictures of a unit go up to. */
+const MOST_FIGURES: Record<UnitKind, number> = { atat: 1, artillery: 1, probe: 2, echo: 4, speeder: 4, snowtrooper: 4 };
+
+/** The unit as it stands on the table, with this many figures left. */
+export const getHothUnitMiniImage = (kind: UnitKind, figures: number): string =>
+  `${BASE}/units/${kind}_${Math.max(1, Math.min(MOST_FIGURES[kind], Math.round(figures)))}.webp`;
+
+export const getHothCardImage = (side: Side, cardId: string): string =>
+  `${BASE}/cards/${side === 'rebel' ? 'reb' : 'imp'}_${cardId}.webp`;
 
 export const HOTH_TERRAIN_IMG: Partial<Record<TerrainKind, string>> = {
   crevasse: `${BASE}/terrain_crevasse.webp`,
@@ -55,6 +54,39 @@ export const HOTH_DIE_FACE_IMG: Record<DieFace, string> = {
   miss: `${BASE}/die_miss.webp`,
 };
 
+let held: HTMLImageElement[] = [];
+
+/** The dice and the units a fight can leave, loaded before the first one: a scene must not wait for its pictures. */
+export function loadFightPictures(): void {
+  if (held.length) return;
+  const units = (Object.keys(MOST_FIGURES) as UnitKind[]).flatMap((kind) => Array.from({ length: MOST_FIGURES[kind] }, (_, i) => getHothUnitMiniImage(kind, i + 1)));
+  held = [...Object.values(HOTH_DIE_FACE_IMG), ...units].map((src) => Object.assign(new Image(), { src }));
+}
+
+const missing = new Set<HTMLImageElement | SVGImageElement>();
+
+/** Pictures that did not arrive because the phone had no connection: the browser never asks for them again by itself. */
+export function askAgainForPictures(): () => void {
+  const note = ({ target }: Event) => {
+    if (target instanceof HTMLImageElement || target instanceof SVGImageElement) missing.add(target);
+  };
+  const again = () => {
+    const pictures = [...missing];
+    missing.clear();
+    for (const picture of pictures) {
+      const name = picture instanceof SVGImageElement ? 'href' : 'src';
+      picture.setAttribute(name, picture.getAttribute(name) ?? '');
+    }
+  };
+  again();
+  document.addEventListener('error', note, true);
+  window.addEventListener('online', again);
+  return () => {
+    document.removeEventListener('error', note, true);
+    window.removeEventListener('online', again);
+  };
+}
+
 export const HOTH_LEADER_IMG: Record<LeaderId, string> = {
   leia: `${BASE}/leaders/leia.webp`,
   luke: `${BASE}/leaders/luke.webp`,
@@ -64,25 +96,24 @@ export const HOTH_LEADER_IMG: Record<LeaderId, string> = {
   veers: `${BASE}/leaders/veers.webp`,
 };
 
-export const HOTH_MEDAL_IMG = `${BASE}/token_medal.webp`;
-export const HOTH_REF_TERRAIN_IMG = `${BASE}/ref_terrain.webp`;
-export const HOTH_REF_UNITS_IMG = `${BASE}/ref_units.webp`;
+const INSIDE = 'A unit that goes in stops there and does not fire in this turn. It blocks the view. Attackers roll 1 die fewer, vehicles 2 dice fewer.';
 
-/**
- * Resolves the official Workshop 3467779810 card WebP for any command or campaign card ID.
- */
-export function getHothCardImage(side: Side, cardId: string): string {
-  const prefix = side === 'rebel' ? 'reb' : 'imp';
-  return `${BASE}/cards/${prefix}_${cardId}.webp`;
-}
+/** What the ground does, for somebody who taps a hex. */
+export const TERRAIN_WORDS: Record<TerrainKind, { name: string; text: string }> = {
+  open: { name: 'Open snow', text: 'No cover here, and nothing in the way.' },
+  ridge: { name: 'Ice ridge', text: 'It blocks the view. Whoever fires up at a unit on it rolls 1 die fewer. Too steep for an AT-AT.' },
+  rocks: { name: 'Rocks', text: INSIDE },
+  crevasse: { name: 'Crevasse', text: 'Only Snowspeeders can cross it. Everybody can fire across it.' },
+  serac: { name: 'Ice tower', text: 'Nobody can go in, and nobody can see past it.' },
+  trench: { name: 'Trench', text: 'Attackers roll 1 die fewer against infantry in here, and the infantry ignores 1 purple arrow.' },
+  building: { name: 'Building', text: `${INSIDE} An AT-AT or Snowspeeders in it roll 2 dice fewer, too.` },
+  wreckage: { name: 'Wreckage', text: `${INSIDE} An AT-AT or Snowspeeders in it roll 2 dice fewer, too.` },
+};
 
-export const TERRAIN_RULES_SHORT: Record<TerrainKind, string> = {
-  open: 'Open Snowfield — No movement or combat modifiers.',
-  ridge: 'Ice Ridge — Attacking uphill reduces attack dice by 1; blocks Line of Sight.',
-  rocks: 'Rocky Outcrop — Must stop on entry; -1 attack die vs Infantry, -2 vs Vehicles; blocks LOS.',
-  crevasse: 'Glacial Crevasse — Impassable to ground units (Snowspeeders & Probes may fly over).',
-  serac: 'Ice Serac — Impassable terrain; blocks Line of Sight.',
-  trench: 'Rebel Trench — Must stop on entry; -1 attack die vs Infantry, -2 vs Vehicles.',
-  building: 'Echo Base Bunker — Must stop on entry; cannot attack on entry turn; strong cover; blocks LOS.',
-  wreckage: 'Downed Wreckage — Must stop on entry; cannot attack on entry turn; strong cover; blocks LOS.',
+/** What a badge on a unit means. */
+export const BADGE_WORDS: Record<Badge, { name: string; text: string }> = {
+  shock: { name: 'Assault', text: 'When it fires at a unit next to it and clears the hex, it may move in and fire once more. Once per turn.' },
+  eweb: { name: 'E-Web', text: 'If it did not move, dice that missed are rolled a second time.' },
+  scout: { name: 'Scout', text: 'While it stands on a ridge and sees a target, your other units roll 1 more die against that target.' },
+  elite: { name: 'Elite', text: 'Elite Troopers walk 2 hexes and still fire. An Elite Snowspeeder unit starts with 4 figures.' },
 };

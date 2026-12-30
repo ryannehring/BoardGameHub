@@ -1,5 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './rollingDie.css';
+
+interface DiceWatch { rolling: boolean; watch: () => () => void }
+
+/** Put this around a scene with dice, so that they can say when the last of them lies still. */
+export const DiceWatchContext = createContext<DiceWatch | null>(null);
+
+export function useDiceWatch(): DiceWatch {
+  const [inAir, setInAir] = useState(0);
+  const watch = useCallback(() => {
+    setInAir((n) => n + 1);
+    return () => setInAir((n) => n - 1);
+  }, []);
+  const rolling = inAir > 0;
+  return useMemo(() => ({ rolling, watch }), [rolling, watch]);
+}
+
+/** Inside such a scene: true while dice are in the air, so nothing may tell the result yet. */
+export const useDiceRolling = (): boolean => useContext(DiceWatchContext)?.rolling ?? false;
 
 export type DieValue = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -113,12 +131,13 @@ function useRollingFace<F>({
   landHoldMs,
   onRollEnd,
 }: UseRollingFaceOptions<F>): {
-  phase: 'idle' | 'rolling' | 'landed';
+  phase: 'idle' | 'waiting' | 'rolling' | 'landed';
   displayFace: F;
   rollAnimId: number;
 } {
-  const [phase, setPhase] = useState<'idle' | 'rolling' | 'landed'>('idle');
-  const [displayFace, setDisplayFace] = useState<F>(value);
+  // A die that is about to roll shows some other face: its result would give the roll away.
+  const [phase, setPhase] = useState<'idle' | 'waiting' | 'rolling' | 'landed'>(() => (rollKey === undefined || rollKey === null ? 'idle' : 'waiting'));
+  const [displayFace, setDisplayFace] = useState<F>(() => (phase === 'waiting' ? pickDifferentFace(value, allFaces) : value));
   const [rollAnimId, setRollAnimId] = useState(0);
   const lastRollKeyRef = useRef<string | number | null | undefined>(undefined);
   const valueRef = useRef(value);
@@ -133,7 +152,7 @@ function useRollingFace<F>({
   onRollEndRef.current = onRollEnd;
 
   useEffect(() => {
-    if (phase !== 'rolling' && !forceRolling) {
+    if (phase !== 'waiting' && phase !== 'rolling' && !forceRolling) {
       setDisplayFace(value);
     }
   }, [value, phase, forceRolling]);
@@ -185,7 +204,12 @@ function useRollingFace<F>({
     };
 
     const delayTimer = delay > 0 ? setTimeout(startRoll, delay) : null;
-    if (delay <= 0) startRoll();
+    if (delay > 0) {
+      setPhase('waiting');
+      setDisplayFace(pickDifferentFace(valueRef.current, allFacesRef.current));
+    } else {
+      startRoll();
+    }
 
     return () => {
       cancelled = true;
@@ -207,6 +231,10 @@ function useRollingFace<F>({
     }, 75);
     return () => clearInterval(t);
   }, [forceRolling]);
+
+  const inAir = forceRolling || phase === 'waiting' || phase === 'rolling';
+  const watch = useContext(DiceWatchContext)?.watch;
+  useLayoutEffect(() => (inAir ? watch?.() : undefined), [inAir, watch]);
 
   return { phase, displayFace, rollAnimId };
 }
@@ -371,8 +399,9 @@ export function RollingCustomDie<F extends string = string>({
 
   const isRollingNow = phase === 'rolling';
   const isLandedNow = phase === 'landed';
+  const inAir = isRollingNow || phase === 'waiting';
   const outcomeClass =
-    !isRollingNow && (outcome === 'hit' || outcome === 'retreat' || outcome === 'miss')
+    !inAir && (outcome === 'hit' || outcome === 'retreat' || outcome === 'miss')
       ? ` outcome-${outcome}`
       : '';
 
@@ -388,11 +417,11 @@ export function RollingCustomDie<F extends string = string>({
   return (
     <div
       className={`hub-custom-die-wrap${spotlight ? ' is-spotlight' : ''}${
-        dimmed && !isRollingNow ? ' is-dimmed' : ''
+        dimmed && !inAir ? ' is-dimmed' : ''
       }`}
       role="img"
-      aria-label={`${outcomeLabel ? `${displayFace} (${outcomeLabel})` : displayFace}`}
-      title={title}
+      aria-label={inAir ? 'The die is rolling' : outcomeLabel ? `${displayFace} (${outcomeLabel})` : displayFace}
+      title={inAir ? undefined : title}
     >
       <span
         key={rollAnimId}
@@ -416,7 +445,7 @@ export function RollingCustomDie<F extends string = string>({
           />
         </div>
       </span>
-      {outcomeLabel && !isRollingNow && (
+      {outcomeLabel && !inAir && (
         <span
           className="hub-custom-die-badge"
           style={{

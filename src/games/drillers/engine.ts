@@ -1,4 +1,5 @@
 import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import {
   buildMineFloors,
   CARGO_CAP_LEVELS,
@@ -8,6 +9,7 @@ import {
   FUEL_CAP_LEVELS,
   getDrillerCardDef,
   MECH_BY_ID,
+  MILESTONE_BY_ID,
   MILESTONES,
   MINERAL_INFO,
   MINERAL_ORDER,
@@ -15,6 +17,8 @@ import {
   UPGRADE_VPS,
 } from './data';
 import type {
+  BarrierTile,
+  CorridorTile,
   DrillerCardInstance,
   DrillerLogEntry,
   DrillerPlayer,
@@ -22,6 +26,7 @@ import type {
   DrillersState,
   DrillerSettings,
   MechId,
+  MineFloor,
   MineralType,
   ProgressTile,
 } from './types';
@@ -42,15 +47,21 @@ export function getCargoCap(player: DrillerPlayer): number {
   return CARGO_CAP_LEVELS[Math.min(CARGO_CAP_LEVELS.length - 1, player.cargoCapLevel)];
 }
 
-export function hasPermanent(
+/** How many machines of a kind this player owns. The shop has two of each, and both work. */
+function countPermanents(
   player: DrillerPlayer,
   tag: NonNullable<ReturnType<typeof getDrillerCardDef>['effect']['passiveTag']>
-): boolean {
-  return player.permanents.some((c) => getDrillerCardDef(c.defId).effect.passiveTag === tag);
+): number {
+  return player.permanents.filter((c) => getDrillerCardDef(c.defId).effect.passiveTag === tag).length;
+}
+
+/** Free moves up that this player still has in this turn. */
+export function getWinchesLeft(player: DrillerPlayer): number {
+  return countPermanents(player, 'free-move-up') - (player.winchesUsed ?? 0);
 }
 
 export function getFreeHoldLimit(player: DrillerPlayer): number {
-  return hasPermanent(player, 'cheap-hold') ? 2 : 1;
+  return 1 + countPermanents(player, 'cheap-hold');
 }
 
 export function getHoldFuelCost(player: DrillerPlayer, holdCount: number): number {
@@ -63,10 +74,67 @@ export function getTopDeckCard(player: DrillerPlayer): DrillerCardInstance | nul
 
 export function getMineralSellPrice(player: DrillerPlayer, mineral: MineralType): number {
   const info = MINERAL_INFO[mineral];
-  const bonus = hasPermanent(player, 'sell-bonus-1') ? 1 : 0;
   const filled = player.market?.[mineral] ?? 0;
   const base = filled < info.marketSlots.length ? info.marketSlots[filled] : info.overflowCredits;
-  return base + bonus;
+  return base + countPermanents(player, 'sell-bonus-1');
+}
+
+/** What each of these pieces brings if they are sold one after the other. */
+export function getSalePrices(player: DrillerPlayer, minerals: readonly MineralType[]): number[] {
+  const market = { ...emptyMarket(), ...player.market };
+  return minerals.map((mineral) => {
+    const price = getMineralSellPrice({ ...player, market }, mineral);
+    market[mineral] += 1;
+    return price;
+  });
+}
+
+/** Whether this many more places on the track would fill it, and so start the last round. */
+export function wouldFillTrack(state: DrillersState, player: DrillerPlayer, places: number): boolean {
+  return state.endgameTriggeredBy === null && places > 0 && getProgressUsage(player) + places >= state.settings.progressTrackLength;
+}
+
+/** Points that a digger loses if the game ends while it is down there. */
+export function getFloorPenalty(state: DrillersState, floor: number): number {
+  return floor === 0 ? 0 : Math.abs(state.floors[floor - 1]?.endgameFloorPenalty ?? FLOOR_STRANDED_PENALTY[floor] ?? -3);
+}
+
+export interface DigTargets {
+  ore: boolean;
+  tunnels: CorridorTile[];
+  barrier: BarrierTile | null;
+}
+
+/** What the active player can dig right now, with the Drills they have. */
+export function getDigTargets(state: DrillersState): DigTargets {
+  const player = getActivePlayer(state);
+  const { drills } = state.pool;
+  const here = player.floor > 0 ? state.floors[player.floor - 1] : undefined;
+  const below = state.floors[player.floor];
+  return {
+    ore: drills > 0 && Boolean(here?.minerals.length) && player.cargo.length < getCargoCap(player),
+    tunnels: here?.corridors.filter((c) => !c.excavated && c.drillCost <= drills) ?? [],
+    barrier: below && !below.revealed && below.barrier && below.barrier.drillCost <= drills ? below.barrier : null,
+  };
+}
+
+/** Where the active player can drive right now. A winch needs no Move for the way up. */
+export function getDrives(state: DrillersState): { up: boolean; down: boolean; freeUp: boolean } {
+  const player = getActivePlayer(state);
+  const freeUp = player.floor > 0 && getWinchesLeft(player) > 0;
+  return {
+    up: freeUp || (player.floor > 0 && state.pool.moves > 0),
+    down: state.pool.moves > 0 && Boolean(state.floors[player.floor]?.revealed),
+    freeUp,
+  };
+}
+
+/** Ore whose column in the market is full takes a place on the track: how many of these pieces would. */
+export function countOverflow(player: DrillerPlayer, minerals: readonly MineralType[]): number {
+  return MINERAL_ORDER.reduce((n, kind) => {
+    const free = Math.max(0, MINERAL_INFO[kind].marketSlots.length - (player.market?.[kind] ?? 0));
+    return n + Math.max(0, minerals.filter((m) => m === kind).length - free);
+  }, 0);
 }
 
 export function getAvailableBatteryTiles(player: DrillerPlayer): ProgressTile[] {
@@ -77,48 +145,59 @@ export function getProgressUsage(player: DrillerPlayer): number {
   return player.progressTiles.length + player.overflow.length;
 }
 
-function normalizeSecondPersonLog(playerName: string, text: string): string {
-  if (playerName !== 'You') return text;
-  const verbs: Array<[RegExp, string]> = [
-    [/^Plays\b/, 'Play'],
-    [/^Sells\b/, 'Sell'],
-    [/^Moves\b/, 'Move'],
-    [/^Collects\b/, 'Collect'],
-    [/^Excavates\b/, 'Excavate'],
-    [/^Smashes\b/, 'Smash'],
-    [/^Repairs\b/, 'Repair'],
-    [/^Buys\b/, 'Buy'],
-    [/^Upgrades\b/, 'Upgrade'],
-    [/^⛏️ Excavates\b/, '⛏️ Excavate'],
-    [/^💥 Smashes\b/, '💥 Smash'],
-    [/^🔧 Repairs\b/, '🔧 Repair'],
-    [/\band moves free\b/, 'and move free'],
-    [/\bTakes 1 Damage\b/, 'Take 1 Damage'],
-    [/\bYou crosses\b/, 'You cross'],
-  ];
-  let out = text;
-  for (const [rx, rep] of verbs) {
-    out = out.replace(rx, rep);
-  }
-  return out;
-}
+/** "1 Move", "2 Moves", "3 fuel". */
+export const amount = (n: number, thing: 'Move' | 'Drill' | 'point' | 'credit' | 'card' | 'piece' | 'fuel'): string =>
+  `${n} ${thing}${n === 1 || thing === 'fuel' ? '' : 's'}`;
 
-function addLog(
+export const placeName = (floor: number): string => (floor === 0 ? 'the Surface' : `Floor ${floor}`);
+
+/** "2 silver and 1 ruby" */
+export const oreList = (minerals: readonly MineralType[]): string =>
+  listNames(MINERAL_ORDER.flatMap((kind) => {
+    const n = minerals.filter((m) => m === kind).length;
+    return n === 0 ? [] : [`${n} ${n === 1 ? MINERAL_INFO[kind].name.toLowerCase() : MINERAL_INFO[kind].many}`];
+  }));
+
+/** The text goes on after the player's name, in the past tense, so that "You" and "Rose" both fit. */
+export function addLog(
   state: DrillersState,
-  playerName: string,
+  player: DrillerPlayer | null,
   category: DrillerLogEntry['category'],
-  text: string
+  text: string,
+  more: Pick<DrillerLogEntry, 'by' | 'floor' | 'moment' | 'ore' | 'deal'> = {}
 ): void {
   state.log.unshift({
     id: state.nextLogId++,
     turn: state.turn,
-    playerName,
+    playerName: player?.name ?? 'The mine',
     category,
-    text: normalizeSecondPersonLog(playerName, text),
+    text,
+    ...(player && { playerId: player.id, floor: player.floor }),
+    ...(player?.standIn && { by: 'computer' }),
+    ...more,
   });
   if (state.log.length > 140) {
     state.log.length = 140;
   }
+}
+
+export function addOre(state: DrillersState, floor: MineFloor, minerals: readonly MineralType[]): void {
+  floor.minerals.push(...minerals);
+  floor.oreIds?.push(...minerals.map(() => state.nextUid++));
+}
+
+/** The digger picks up a piece of ore from its floor. */
+export function loadOre(player: DrillerPlayer, floor: MineFloor, index: number): MineralType {
+  const [mineral] = floor.minerals.splice(index, 1);
+  player.cargo.push(mineral);
+  const [id] = floor.oreIds?.splice(index, 1) ?? [];
+  if (id !== undefined) player.cargoIds?.push(id);
+  return mineral;
+}
+
+function unloadOre(player: DrillerPlayer, index: number): MineralType {
+  player.cargoIds?.splice(index, 1);
+  return player.cargo.splice(index, 1)[0];
 }
 
 function makeCard(state: DrillersState, defId: string): DrillerCardInstance {
@@ -145,7 +224,7 @@ function drawPlayerCards(state: DrillersState, player: DrillerPlayer, count: num
   return drawn;
 }
 
-function refillShops(state: DrillersState): void {
+export function refillShops(state: DrillersState): void {
   while (state.basicShop.length < 4 && state.basicDeck.length > 0) {
     const next = state.basicDeck.pop();
     if (next) state.basicShop.push(next);
@@ -161,32 +240,21 @@ export function checkMilestones(state: DrillersState, player: DrillerPlayer): vo
   const progress = getProgressUsage(player);
   for (const ms of state.milestones) {
     if (ms.claimedByPlayerId !== null) continue;
-    const def = MILESTONES.find((m) => m.id === ms.id);
+    const def = MILESTONE_BY_ID[ms.id];
     if (!def) continue;
 
-    const achieved =
-      def.progressThreshold !== undefined
-        ? progress >= def.progressThreshold
-        : (ms.id === 'ms-deep-pioneer' && player.deepestFloorReached >= 4) ||
-          (ms.id === 'ms-barrier-breaker' && player.barriersBroken >= 2) ||
-          (ms.id === 'ms-gem-baron' && player.rubiesOrEmeraldsCollected >= 2) ||
-          (ms.id === 'ms-max-rig' && player.fuelCapLevel + player.cargoCapLevel >= 3);
-
-    if (achieved) {
+    if (progress >= def.progressThreshold) {
       ms.claimedByPlayerId = player.id;
-      const catchUp = def.otherPlayersCredits ?? 0;
-      if (catchUp > 0) {
-        for (const other of state.players) {
-          if (other.id !== player.id && !other.isCorpBot) {
-            other.credits += catchUp;
-          }
-        }
+      const catchUp = def.otherPlayersCredits;
+      for (const other of state.players) {
+        if (other.id !== player.id && !other.isCorpBot) other.credits += catchUp;
       }
       addLog(
         state,
-        player.name,
+        player,
         'milestone',
-        `🏆 ${player.name} crosses "${def.name}" (+${def.vp} VP${catchUp > 0 ? `; other drillers gain +${catchUp} Cr` : ''})!`
+        `filled ${def.progressThreshold} places on the track first: +${amount(def.vp, 'point')}.${state.players.some((p) => p !== player && !p.isCorpBot) ? ` Everybody else got ${amount(catchUp, 'credit')}.` : ''}`,
+        { moment: { kind: 'milestone', milestoneId: ms.id } }
       );
     }
   }
@@ -202,11 +270,10 @@ export function checkEndgameTrigger(state: DrillersState, player: DrillerPlayer)
     state.finalTurnsRemaining = state.players.length - 1;
     addLog(
       state,
-      'MINE CONTROL',
-      'system',
-      allTilesCleared
-        ? `⚠️ All corridors & barriers excavated! Final round triggered!`
-        : `⚠️ ${player.name}'s Progress Track met their Overflow threshold! Final round triggered!`
+      player,
+      'milestone',
+      `${allTilesCleared ? 'dug the last tunnel of the mine' : 'filled the whole track'}. That starts the last round: everybody else gets one more turn.`,
+      { moment: { kind: 'last-round', allDug: allTilesCleared } }
     );
   }
 }
@@ -254,7 +321,7 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
       'vector';
     configs.push({
       id: 'corp-bot',
-      name: 'MAYDAY Corp Bot',
+      name: 'MAYDAY',
       mechId: botMech,
       isAI: true,
       isCorpBot: true,
@@ -315,6 +382,7 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
   state.basicDeck = shuffleArray(basicCards, () => nextStateRandom(state));
   state.advancedDeck = shuffleArray(advCards, () => nextStateRandom(state));
   refillShops(state);
+  for (const floor of state.floors) floor.oreIds = floor.minerals.map(() => state.nextUid++);
 
   for (const cfg of configs) {
     const mech = MECH_BY_ID[cfg.mechId];
@@ -322,7 +390,8 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
       id: cfg.id,
       name: cfg.name.trim() || mech.name,
       mechId: cfg.mechId,
-      color: mech.color,
+      // The robot drives none of the four diggers.
+      color: cfg.isCorpBot ? '#cbd5e1' : mech.color,
       isAI: Boolean(cfg.isAI),
       isCorpBot: Boolean(cfg.isCorpBot),
       floor: 0,
@@ -331,6 +400,7 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
       cargoCapLevel: 0,
       credits: 2,
       cargo: [],
+      cargoIds: [],
       market: emptyMarket(),
       overflow: [],
       progressTiles: [],
@@ -343,7 +413,6 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
       discard: [],
       permanents: [],
       torsoUsedThisTurn: false,
-      freeMoveUpUsedThisTurn: false,
       overdriveUsedThisTurn: false,
       deepestFloorReached: 0,
       barriersBroken: 0,
@@ -356,12 +425,7 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
     state.players.push(player);
   }
 
-  addLog(
-    state,
-    'MINE CONTROL',
-    'system',
-    `Descent initialized! ${state.players.length} rigs on Surface (10/10 Fuel, TORSO drawn, top deck visible on card stand).`
-  );
+  addLog(state, null, 'system', 'The mine is open. Every digger stands on the Surface with a full tank.');
 
   return state;
 }
@@ -371,10 +435,10 @@ function beginPlayerTurn(state: DrillersState): void {
   state.phase = 'operations';
   state.holdUids = [];
   player.torsoUsedThisTurn = false;
-  player.freeMoveUpUsedThisTurn = false;
+  delete player.winchesUsed;
   player.overdriveUsedThisTurn = false;
 
-  const deepDrillBonus = player.floor >= 3 && hasPermanent(player, 'extra-drill-deep') ? 1 : 0;
+  const deepDrillBonus = player.floor >= 3 ? countPermanents(player, 'extra-drill-deep') : 0;
 
   state.pool = {
     moves: 0,
@@ -386,7 +450,7 @@ function beginPlayerTurn(state: DrillersState): void {
   };
 
   if (deepDrillBonus > 0) {
-    addLog(state, player.name, 'ops', `Thermal Lance Rig active on Floor ${player.floor} → +1 bonus Drill.`);
+    addLog(state, player, 'ops', `got ${amount(deepDrillBonus, 'Drill')} for free from Thermal Lance Rig.`);
   }
 }
 
@@ -398,7 +462,7 @@ export function convertFuelToMove(state: DrillersState): DrillersState {
 
   player.fuel -= CGE_RULES.defaultMoveFuelCost;
   next.pool.moves += 1;
-  addLog(next, player.name, 'ops', `Default Function (-${CGE_RULES.defaultMoveFuelCost} Fuel) → +1 Move.`);
+  addLog(next, player, 'ops', `paid ${amount(CGE_RULES.defaultMoveFuelCost, 'fuel')} for 1 Move.`);
   next.version++;
   return next;
 }
@@ -411,7 +475,7 @@ export function convertFuelToDrill(state: DrillersState): DrillersState {
 
   player.fuel -= CGE_RULES.defaultDrillFuelCost;
   next.pool.drills += 1;
-  addLog(next, player.name, 'ops', `Default Function (-${CGE_RULES.defaultDrillFuelCost} Fuel) → +1 Drill.`);
+  addLog(next, player, 'ops', `paid ${amount(CGE_RULES.defaultDrillFuelCost, 'fuel')} for 1 Drill.`);
   next.version++;
   return next;
 }
@@ -429,17 +493,9 @@ export function playCardForFuel(state: DrillersState, cardUid: string): Drillers
   const [card] = player.hand.splice(idx, 1);
   player.played.push(card);
 
-  const cap = getFuelCap(player);
   const before = player.fuel;
-  player.fuel = Math.min(cap, player.fuel + def.burnFuel);
-  const gained = player.fuel - before;
-
-  addLog(
-    next,
-    player.name,
-    'ops',
-    `Plays ${def.name} for Fuel → +${gained} Fuel (${player.fuel}/${cap}).`
-  );
+  player.fuel = Math.min(getFuelCap(player), player.fuel + def.burnFuel);
+  addLog(next, player, 'ops', `burned ${def.name}: +${amount(player.fuel - before, 'fuel')}.`);
   next.version++;
   return next;
 }
@@ -464,8 +520,7 @@ export function playCardForEffect(
     ) {
       return state;
     }
-    const [shunted] = player.cargo.splice(overflowCargoIndex, 1);
-    player.overflow.push(shunted);
+    player.overflow.push(unloadOre(player, overflowCargoIndex));
   } else if (player.fuel < def.fuelCost) {
     return state;
   }
@@ -477,52 +532,46 @@ export function playCardForEffect(
   }
 
   const eff = def.effect;
-  const notes: string[] = [];
+  const gains: string[] = [];
   if (eff.fuelGain) {
-    const cap = getFuelCap(player);
-    player.fuel = Math.min(cap, player.fuel + eff.fuelGain);
-    notes.push(`+${eff.fuelGain} Fuel`);
-  }
-  if (eff.moves) {
-    next.pool.moves += eff.moves;
-    notes.push(`+${eff.moves} Move`);
+    player.fuel = Math.min(getFuelCap(player), player.fuel + eff.fuelGain);
+    gains.push(amount(eff.fuelGain, 'fuel'));
   }
   if (eff.drills) {
     next.pool.drills += eff.drills;
-    notes.push(`+${eff.drills} Drill`);
+    gains.push(amount(eff.drills, 'Drill'));
+  }
+  if (eff.moves) {
+    next.pool.moves += eff.moves;
+    gains.push(amount(eff.moves, 'Move'));
   }
   if (eff.credits) {
     player.credits += eff.credits;
-    notes.push(`+${eff.credits} Cr`);
+    gains.push(amount(eff.credits, 'credit'));
   }
   if (eff.repair) {
     next.pool.repairs += eff.repair;
-    notes.push(`+${eff.repair} Repair`);
+    gains.push(`${amount(eff.repair, 'card')} to remove`);
   }
   if (eff.remoteSell) {
     next.pool.remoteSells += 1;
-    notes.push('Remote Sell');
+    gains.push('a sale from the mine');
   }
   if (eff.rechargeDrone && player.dronesReady < player.dronesMax) {
     player.dronesReady += 1;
-    notes.push('+1 Drone Active');
+    gains.push('a drone back');
   }
   if (eff.draw) {
     const drawn = drawPlayerCards(next, player, eff.draw);
-    if (drawn > 0) notes.push(`Draw ${drawn}`);
+    if (drawn > 0) gains.push(`${amount(drawn, 'card')} drawn`);
   }
 
+  const gaveUp = eff.overflowMineralCost ? player.overflow[player.overflow.length - 1] : null;
   addLog(
     next,
-    player.name,
+    player,
     'ops',
-    `Plays ${def.name}${
-      eff.overflowMineralCost
-        ? ' (1 Storage mineral → Overflow)'
-        : def.fuelCost > 0
-          ? ` (-${def.fuelCost} Fuel)`
-          : ''
-    } → ${notes.join(', ')}.`
+    `${gaveUp ? `gave up ${MINERAL_INFO[gaveUp].one} and ` : ''}played ${def.name}${gains.length > 0 ? `: ${listNames(gains)}` : ''}.`
   );
 
   if (eff.overflowMineralCost) {
@@ -548,16 +597,13 @@ export function takeEmergencyDamage(state: DrillersState): DrillersState {
     const revealedFloors = [...next.floors].filter((f) => f.revealed && f.minerals.length > 0).reverse();
     if (revealedFloors.length > 0) {
       revealedFloors[0].minerals.pop();
+      revealedFloors[0].oreIds?.pop();
     }
   }
 
+  const before = player.fuel;
   player.fuel = Math.min(cap, player.fuel + CGE_RULES.overdriveFuelGain);
-  addLog(
-    next,
-    player.name,
-    'ops',
-    `⚠️ Reactor Overdrive (1/turn)! Takes 1 Damage (-2 VP) to discard for +${CGE_RULES.overdriveFuelGain} Fuel (${player.fuel}/${cap}).`
-  );
+  addLog(next, player, 'ops', `used Overdrive: +${amount(player.fuel - before, 'fuel')} for a Damage card.`);
   next.version++;
   return next;
 }
@@ -572,22 +618,22 @@ export function activateMechTorso(state: DrillersState): DrillersState {
     if (player.fuel < 1) return state;
     player.fuel -= 1;
     next.pool.drills += 1;
-    addLog(next, player.name, 'ops', `TITAN-IV Rotary Overbore (-1 Fuel) → +1 Drill.`);
+    addLog(next, player, 'ops', 'got 1 Drill for 1 fuel with the Titan.');
   } else if (player.mechId === 'strider') {
     if (player.fuel < 1) return state;
     player.fuel -= 1;
     next.pool.moves += 1;
-    addLog(next, player.name, 'ops', `STRIDER-X Spider Leg Servo (-1 Fuel) → +1 Move.`);
+    addLog(next, player, 'ops', 'got 1 Move for 1 fuel with the Strider.');
   } else if (player.mechId === 'hauler') {
     if (player.floor < 2) return state;
     player.credits += 1;
-    addLog(next, player.name, 'ops', `HAULER-9 Bulk Sorter (Floor ${player.floor}) → +1 Credit.`);
+    addLog(next, player, 'ops', 'got 1 credit with the Hauler.');
   } else if (player.mechId === 'vector') {
     if (player.fuel < 2) return state;
     player.fuel -= 2;
     next.pool.drills += 1;
     next.pool.moves += 1;
-    addLog(next, player.name, 'ops', `VECTOR-7 Telemetry Pulse (-2 Fuel) → +1 Drill, +1 Move.`);
+    addLog(next, player, 'ops', 'got 1 Drill and 1 Move for 2 fuel with the Vector.');
   }
 
   player.torsoUsedThisTurn = true;
@@ -599,18 +645,12 @@ export function activateFreeMoveUp(state: DrillersState): DrillersState {
   if (state.finished || state.phase !== 'operations') return state;
   const next = cloneState(state);
   const player = getActivePlayer(next);
-  if (player.floor <= 0 || player.freeMoveUpUsedThisTurn || !hasPermanent(player, 'free-move-up')) {
-    return state;
-  }
+  if (player.floor <= 0 || getWinchesLeft(player) <= 0) return state;
 
   player.floor -= 1;
-  player.freeMoveUpUsedThisTurn = true;
-  addLog(
-    next,
-    player.name,
-    'mine',
-    `Mag-Lev Ascent Winch pulls ${player.name} up to ${player.floor === 0 ? 'the Surface' : `Floor ${player.floor}`}.`
-  );
+  player.winchesUsed = (player.winchesUsed ?? 0) + 1;
+  next.pool.drove = 'up';
+  addLog(next, player, 'mine', `took the winch up to ${placeName(player.floor)} for free.`);
   next.version++;
   return next;
 }
@@ -628,20 +668,23 @@ export function moveMech(state: DrillersState, direction: 'up' | 'down'): Drille
   }
 
   next.pool.moves -= 1;
+  next.pool.drove = direction;
   player.floor = targetFloor;
   if (targetFloor > player.deepestFloorReached) {
     player.deepestFloorReached = targetFloor;
   }
 
-  addLog(
-    next,
-    player.name,
-    'mine',
-    `Moves ${direction} to ${targetFloor === 0 ? 'Surface (Floor 0)' : `Floor ${targetFloor} (${next.floors[targetFloor - 1].name})`}.`
-  );
+  addLog(next, player, 'mine', `drove ${direction} to ${placeName(targetFloor)}.`);
   checkMilestones(next, player);
   next.version++;
   return next;
+}
+
+/** A tunnel is dug: who, what it brought, and the ore that lies free now. */
+export function logTunnel(state: DrillersState, player: DrillerPlayer, tile: CorridorTile, gains: readonly string[]): void {
+  addLog(state, player, 'mine', `dug the ${tile.name}: +${listNames(gains)}. ${oreList(tile.spawnsMinerals)} can be taken there now.`, {
+    moment: { kind: 'tunnel', tileId: tile.id },
+  });
 }
 
 export function drillCorridor(
@@ -661,7 +704,7 @@ export function drillCorridor(
 
   next.pool.drills -= corridor.drillCost;
   corridor.excavated = true;
-  floor.minerals.push(...corridor.spawnsMinerals);
+  addOre(next, floor, corridor.spawnsMinerals);
   player.progressTiles.push({
     id: corridor.id,
     name: corridor.name,
@@ -672,35 +715,43 @@ export function drillCorridor(
     exhausted: false,
   });
 
-  const extras: string[] = [];
+  const gains = [amount(corridor.vp, 'point')];
   if (corridor.bonusCredits) {
     player.credits += corridor.bonusCredits;
-    extras.push(`+${corridor.bonusCredits} Cr`);
+    gains.push(amount(corridor.bonusCredits, 'credit'));
   }
   if (corridor.bonusFuel) {
-    const cap = getFuelCap(player);
-    player.fuel = Math.min(cap, player.fuel + corridor.bonusFuel);
-    extras.push(`+${corridor.bonusFuel} Fuel`);
+    player.fuel = Math.min(getFuelCap(player), player.fuel + corridor.bonusFuel);
+    gains.push(amount(corridor.bonusFuel, 'fuel'));
   }
   if (corridor.bonusRepair) {
     next.pool.repairs += corridor.bonusRepair;
-    extras.push(`+${corridor.bonusRepair} Repair`);
+    gains.push('1 card to remove');
   }
   if (corridor.bonusDraw) {
     const d = drawPlayerCards(next, player, corridor.bonusDraw);
-    if (d > 0) extras.push(`Draw ${d}`);
+    if (d > 0) gains.push(`${amount(d, 'card')} drawn`);
   }
 
-  addLog(
-    next,
-    player.name,
-    'mine',
-    `⛏️ Excavates "${corridor.name}" (Floor ${floorLevel}, +${corridor.vp} VP${corridor.hasBattery ? ' 🔋' : ''}${extras.length ? `, ${extras.join(', ')}` : ''}) → spawns ${corridor.spawnsMinerals.map((m) => MINERAL_INFO[m].name).join(' + ')}.`
-  );
+  logTunnel(next, player, corridor, gains);
   checkMilestones(next, player);
   checkEndgameTrigger(next, player);
   next.version++;
   return next;
+}
+
+export function logBarrier(state: DrillersState, player: DrillerPlayer, tile: BarrierTile, credits: number): void {
+  const gains = [amount(tile.vp, 'point'), ...(credits > 0 ? [amount(credits, 'credit')] : [])];
+  addLog(state, player, 'mine', `broke the ${tile.name}: +${listNames(gains)}. Floor ${tile.floor} is open.`, {
+    moment: { kind: 'barrier', tileId: tile.id },
+  });
+}
+
+export function expandAdvancedShop(state: DrillersState): void {
+  if (state.advancedShopExpanded) return;
+  state.advancedShopExpanded = true;
+  refillShops(state);
+  addLog(state, null, 'system', 'The advanced shop shows 5 cards from now on.');
 }
 
 export function breakBarrier(state: DrillersState, targetFloorLevel: number): DrillersState {
@@ -717,6 +768,7 @@ export function breakBarrier(state: DrillersState, targetFloorLevel: number): Dr
   floor.barrier.broken = true;
   floor.revealed = true;
   player.floor = targetFloorLevel;
+  next.pool.drove = 'down';
   player.barriersBroken += 1;
   if (targetFloorLevel > player.deepestFloorReached) {
     player.deepestFloorReached = targetFloorLevel;
@@ -736,23 +788,8 @@ export function breakBarrier(state: DrillersState, targetFloorLevel: number): Dr
     player.credits += floor.barrier.bonusCredits;
   }
 
-  if (floor.barrier.expandsAdvancedShop && !next.advancedShopExpanded) {
-    next.advancedShopExpanded = true;
-    refillShops(next);
-    addLog(
-      next,
-      'MINE CONTROL',
-      'system',
-      `🔓 Floor 4 breached! Advanced Shop permanently expands to 5 slots!`
-    );
-  }
-
-  addLog(
-    next,
-    player.name,
-    'mine',
-    `💥 Smashes ${floor.barrier.name} (+${floor.barrier.vp} VP 🔋) and moves free onto Floor ${targetFloorLevel}: ${floor.name}!`
-  );
+  logBarrier(next, player, floor.barrier, floor.barrier.bonusCredits ?? 0);
+  if (floor.barrier.expandsAdvancedShop) expandAdvancedShop(next);
 
   checkMilestones(next, player);
   checkEndgameTrigger(next, player);
@@ -778,9 +815,8 @@ export function mineMineral(
     return state;
   }
 
-  const [mineral] = floor.minerals.splice(mineralIndex, 1);
+  const mineral = loadOre(player, floor, mineralIndex);
   next.pool.drills -= 1;
-  player.cargo.push(mineral);
 
   if (mineral === 'ruby') {
     player.rubiesOrEmeraldsCollected += 2;
@@ -788,27 +824,15 @@ export function mineMineral(
     player.rubiesOrEmeraldsCollected += 1;
   }
 
-  addLog(
-    next,
-    player.name,
-    'mine',
-    `Collects ${MINERAL_INFO[mineral].name} into Storage (${player.cargo.length}/${cap}).`
-  );
+  addLog(next, player, 'mine', `took ${MINERAL_INFO[mineral].one}.`, { ore: true });
 
   checkMilestones(next, player);
   next.version++;
   return next;
 }
 
-function triggerDroneFuelBonus(player: DrillerPlayer): boolean {
-  if (hasPermanent(player, 'drone-fuel-1')) {
-    const cap = getFuelCap(player);
-    if (player.fuel < cap) {
-      player.fuel = Math.min(cap, player.fuel + 1);
-      return true;
-    }
-  }
-  return false;
+function triggerDroneFuelBonus(player: DrillerPlayer): void {
+  player.fuel = Math.min(getFuelCap(player), player.fuel + countPermanents(player, 'drone-fuel-1'));
 }
 
 function recordMineralSaleToMarket(player: DrillerPlayer, mineral: MineralType): {
@@ -830,6 +854,9 @@ function recordMineralSaleToMarket(player: DrillerPlayer, mineral: MineralType):
   return { price, wentToOverflow };
 }
 
+const overflowNote = (pieces: number): string =>
+  pieces === 0 ? '' : ` ${pieces === 1 ? 'One piece' : `${pieces} pieces`} found no room in the market and went to the track.`;
+
 export function sellMineral(
   state: DrillersState,
   mineralIndex: number,
@@ -842,31 +869,31 @@ export function sellMineral(
 
   if (mineralIndex < 0 || mineralIndex >= player.cargo.length) return state;
 
-  let usedLabel = 'Surface Market';
-  if (state.phase === 'surfacing') {
-  } else if (state.phase === 'operations' && viaDroneOrRemote) {
+  let how = '';
+  if (state.phase === 'operations' && viaDroneOrRemote) {
     if (next.pool.remoteSells > 0) {
       next.pool.remoteSells -= 1;
-      usedLabel = 'Ore Chute';
+      how = 'from the mine ';
     } else if (player.dronesReady > 0) {
       player.dronesReady -= 1;
-      usedLabel = 'Active Drone';
+      how = 'by drone ';
       triggerDroneFuelBonus(player);
     } else {
       return state;
     }
-  } else {
+  } else if (state.phase !== 'surfacing') {
     return state;
   }
 
-  const [mineral] = player.cargo.splice(mineralIndex, 1);
+  const mineral = unloadOre(player, mineralIndex);
   const { price, wentToOverflow } = recordMineralSaleToMarket(player, mineral);
 
   addLog(
     next,
-    player.name,
+    player,
     state.phase === 'surfacing' ? 'surface' : 'ops',
-    `Sells ${MINERAL_INFO[mineral].name} via ${usedLabel} for +${price} Cr${wentToOverflow ? ' (Market column full → Overflow Zone!)' : ''}.`
+    `sold ${MINERAL_INFO[mineral].one} ${how}for ${amount(price, 'credit')}.${overflowNote(wentToOverflow ? 1 : 0)}`,
+    { deal: true }
   );
 
   if (wentToOverflow) {
@@ -883,24 +910,20 @@ export function sellAllMineralsOnSurface(state: DrillersState): DrillersState {
   const player = getActivePlayer(next);
   if (player.cargo.length === 0) return state;
 
-  const count = player.cargo.length;
+  const sold = player.cargo;
   let earned = 0;
-  let anyOverflow = false;
-  for (const m of player.cargo) {
+  let overflowed = 0;
+  for (const m of sold) {
     const { price, wentToOverflow } = recordMineralSaleToMarket(player, m);
     earned += price;
-    if (wentToOverflow) anyOverflow = true;
+    if (wentToOverflow) overflowed += 1;
   }
   player.cargo = [];
+  if (player.cargoIds) player.cargoIds = [];
 
-  addLog(
-    next,
-    player.name,
-    'surface',
-    `Sells all ${count} Storage ${count === 1 ? 'mineral' : 'minerals'} into Market for +${earned} Credits.`
-  );
+  addLog(next, player, 'surface', `sold ${oreList(sold)} for ${amount(earned, 'credit')}.${overflowNote(overflowed)}`, { deal: true });
 
-  if (anyOverflow) {
+  if (overflowed > 0) {
     checkMilestones(next, player);
     checkEndgameTrigger(next, player);
   }
@@ -960,9 +983,10 @@ export function buyShopCard(
 
   addLog(
     next,
-    player.name,
+    player,
     state.phase === 'surfacing' ? 'surface' : 'ops',
-    `Buys ${def.name} (${def.cost} Cr${chosenBattery ? ` + flips 🔋 ${chosenBattery.name}` : ''}${state.phase === 'operations' ? ', Drone' : ''}) → ${def.kind === 'permanent' ? 'placed beside Dashboard.' : 'placed on TOP of Deck!'}`
+    `bought ${def.name}${state.phase === 'operations' ? ' by drone' : ''} for ${amount(def.cost, 'credit')}${chosenBattery ? ' and a battery' : ''}.${def.kind === 'permanent' ? ' It works from now on.' : ''}`,
+    { deal: true }
   );
   next.version++;
   return next;
@@ -990,9 +1014,9 @@ export function useShopRefreshTile(
 
   addLog(
     next,
-    player.name,
+    player,
     state.phase === 'surfacing' ? 'surface' : 'ops',
-    `🔄 Flips Shop Refresh Tile to cycle the ${tier === 'basic' ? 'Basic' : 'Advanced'} Shop offer!`
+    `put new cards into the ${tier} shop.`
   );
   next.version++;
   return next;
@@ -1013,12 +1037,7 @@ export function discardHandCardForCredits(
   player.credits += CGE_RULES.surfaceDiscardCardCredits;
 
   const def = getDrillerCardDef(card.defId);
-  addLog(
-    next,
-    player.name,
-    'surface',
-    `Discards ${def.name} from hand during Surfacing → +${CGE_RULES.surfaceDiscardCardCredits} Credits.`
-  );
+  addLog(next, player, 'surface', `put away ${def.name} for ${amount(CGE_RULES.surfaceDiscardCardCredits, 'credit')}.`);
   next.version++;
   return next;
 }
@@ -1040,20 +1059,10 @@ export function upgradeMechGauge(
   if (kind === 'fuel') {
     player.fuelCapLevel += 1;
     player.fuel = getFuelCap(player);
-    addLog(
-      next,
-      player.name,
-      'surface',
-      `Upgrades Fuel Cap to ${getFuelCap(player)} (${cost} Cr) & tops off tank.`
-    );
+    addLog(next, player, 'surface', `built a bigger tank for ${amount(cost, 'credit')}: it holds ${getFuelCap(player)} now.`, { deal: true });
   } else {
     player.cargoCapLevel += 1;
-    addLog(
-      next,
-      player.name,
-      'surface',
-      `Upgrades Storage Cap to ${getCargoCap(player)} (${cost} Cr).`
-    );
+    addLog(next, player, 'surface', `built a bigger storage for ${amount(cost, 'credit')}: it holds ${getCargoCap(player)} ore now.`, { deal: true });
   }
 
   checkMilestones(next, player);
@@ -1073,7 +1082,7 @@ export function repairCard(
   const next = cloneState(state);
   const player = getActivePlayer(next);
 
-  let modeLabel = 'Repair effect';
+  let price = '';
   if (next.pool.repairs > 0) {
     next.pool.repairs -= 1;
   } else if (state.phase === 'surfacing' && viaPaidSurface) {
@@ -1082,7 +1091,7 @@ export function repairCard(
     }
     player.credits -= CGE_RULES.surfacePaidRepairCost;
     next.pool.surfaceRepairedPaid = true;
-    modeLabel = `Surface Repair (${CGE_RULES.surfacePaidRepairCost} Cr)`;
+    price = ` for ${amount(CGE_RULES.surfacePaidRepairCost, 'credit')}`;
   } else {
     return state;
   }
@@ -1111,16 +1120,12 @@ export function repairCard(
     next.damageSupply += 1;
   }
 
-  let drewReplacement = false;
-  if (zone === 'hand') {
-    drewReplacement = drawPlayerCards(next, player, 1) > 0;
-  }
-
+  const drewOne = zone === 'hand' && drawPlayerCards(next, player, 1) > 0;
   addLog(
     next,
-    player.name,
+    player,
     state.phase === 'surfacing' ? 'surface' : 'ops',
-    `🔧 Repairs & removes ${def.name} from ${zone} (${modeLabel}${drewReplacement ? ', drew 1 replacement card' : ''}).`
+    `removed ${def.name} from the deck${price || ' for good'}${drewOne ? ' and drew a new card' : ''}.`
   );
   next.version++;
   return next;
@@ -1136,18 +1141,10 @@ export function finishOperations(state: DrillersState): DrillersState {
 
   if (player.floor === 0) {
     next.phase = 'surfacing';
-    const cap = getFuelCap(player);
-    player.fuel = cap;
+    player.fuel = getFuelCap(player);
     player.dronesReady = player.dronesMax;
-    if (hasPermanent(player, 'surface-repair-free')) {
-      next.pool.repairs += 1;
-    }
-    addLog(
-      next,
-      player.name,
-      'surface',
-      `Surfaces! Fuel tank filled to ${cap}/${cap}.`
-    );
+    next.pool.repairs += countPermanents(player, 'surface-repair-free');
+    addLog(next, player, 'surface', 'stopped on the Surface: the tank is full, and all drones are back.');
   } else {
     next.phase = 'upkeep';
     next.holdUids = player.hand.length > 0 ? [player.hand[0].uid] : [];
@@ -1196,7 +1193,7 @@ export function calculateFinalScores(state: DrillersState): DrillerScoreBreakdow
       );
       const milestonesVP = state.milestones
         .filter((m) => m.claimedByPlayerId === p.id)
-        .reduce((s, m) => s + (MILESTONES.find((def) => def.id === m.id)?.vp ?? 0), 0);
+        .reduce((s, m) => s + (MILESTONE_BY_ID[m.id]?.vp ?? 0), 0);
 
       if (p.isCorpBot) {
         const cargoVP = p.botMineralsVP;
@@ -1241,12 +1238,7 @@ export function calculateFinalScores(state: DrillersState): DrillerScoreBreakdow
         else cardsVP += def.vp;
       }
 
-      const strandedPenalty =
-        p.floor === 0
-          ? 0
-          : (state.floors[p.floor - 1]?.endgameFloorPenalty ??
-              FLOOR_STRANDED_PENALTY[p.floor] ??
-              -3);
+      const strandedPenalty = p.floor === 0 ? 0 : -getFloorPenalty(state, p.floor);
 
       const totalVP =
         tilesVP +
@@ -1286,6 +1278,35 @@ export function calculateFinalScores(state: DrillersState): DrillerScoreBreakdow
     );
 }
 
+/** The computer moves a seat while its person is away, also in the middle of a turn. Or the person is back. */
+export function setStandIn(state: DrillersState, playerId: string, on: boolean): DrillersState {
+  const seat = state.players.find((p) => p.id === playerId);
+  if (state.finished || !seat || (on ? seat.isAI : !seat.standIn)) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  player.isAI = on;
+  if (on) player.standIn = true;
+  else delete player.standIn;
+  addLog(next, player, 'system', on ? 'went away. The computer took over.' : 'came back to the table.', { by: 'seat' });
+  next.version++;
+  return next;
+}
+
+/** Somebody who came late plays a computer player's digger from now on. */
+export function takeOver(state: DrillersState, playerId: string, name: string): DrillersState {
+  const seat = state.players.find((p) => p.id === playerId);
+  if (state.finished || !seat?.isAI || seat.isCorpBot) return state;
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const others = next.players.filter((p) => p !== player).map((p) => p.name);
+  player.name = distinctNames([...others, name.trim() || seat.name]).pop()!;
+  player.isAI = false;
+  delete player.standIn;
+  addLog(next, player, 'system', `took over from ${seat.name}.`, { by: 'seat' });
+  next.version++;
+  return next;
+}
+
 export function advanceToNextPlayer(state: DrillersState): void {
   if (state.finalTurnsRemaining !== null) {
     if (state.finalTurnsRemaining <= 0) {
@@ -1301,12 +1322,8 @@ export function advanceToNextPlayer(state: DrillersState): void {
       } else {
         state.winnerId = state.scores[0]?.playerId ?? null;
       }
-      addLog(
-        state,
-        'MINE CONTROL',
-        'system',
-        `🏁 Expedition Complete! Driller of Legend: ${state.scores.find((s) => s.playerId === state.winnerId)?.name ?? 'Unknown'} (${state.scores[0]?.totalVP ?? 0} VP)!`
-      );
+      const winner = state.scores.find((s) => s.playerId === state.winnerId);
+      if (winner) addLog(state, null, 'system', `The mine is closed. ${winner.name} won with ${amount(winner.totalVP, 'point')}.`);
       return;
     }
     state.finalTurnsRemaining -= 1;
@@ -1342,17 +1359,17 @@ export function completeUpkeep(state: DrillersState, explicitHoldUids?: string[]
   for (const c of player.played) {
     player.discard.push(c);
   }
-  player.hand = kept;
+  player.hand = [...kept];
   player.played = [];
 
   refillShops(next);
-  drawPlayerCards(next, player, 3);
+  const drawn = drawPlayerCards(next, player, 3);
 
   addLog(
     next,
-    player.name,
+    player,
     'ops',
-    `Upkeep complete: kept ${kept.length} card${kept.length === 1 ? '' : 's'}${actualCost > 0 ? ` (-${actualCost} Fuel)` : ''}, drew 3.`
+    `ended the turn: kept ${kept.length === 0 ? 'no card' : amount(kept.length, 'card')}${actualCost > 0 ? ` for ${amount(actualCost, 'fuel')}` : ''} and drew ${drawn}.`
   );
 
   advanceToNextPlayer(next);

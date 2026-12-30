@@ -1,181 +1,199 @@
-export type MascotId = 'lefty' | 'conrad' | 'dolores' | 'fern';
+export type MascotId = 'mum' | 'dangle' | 'hurley' | 'gobbler';
 
-export type MoveKind = 'run' | 'slip' | 'spin' | 'shove' | 'wave' | 'spill' | 'pep' | 'swap';
+export type SwerveDir = 'left' | 'right' | null;
+
+export type CardMoveKind =
+  | 'move'
+  | 'recover_move'
+  | 'star'
+  | 'fall'
+  | 'turn'
+  | 'green_move'
+  | 'green_recover_move';
 
 export interface RaceCard {
   id: string;
-  move: MoveKind;
-  /** Null for crowd cards, which act on the whole field. */
+  /** Filename key under /assets/foamhead-derby/cards/<artKey>.webp */
+  artKey: string;
+  kind: CardMoveKind;
+  /** Null for green multi-cards, which affect all active mascots simultaneously. */
   who: MascotId | null;
   steps: number;
-  /** The player who sneaked it in. Null for the cards everyone knows about. */
+  swerve: SwerveDir;
+  /** Special-border starting card (Recover Then 2) included in Race 1's face-up deck. */
+  starter?: boolean;
+  /** Player who sneaked this card into the deck during the current race, or null if public. */
   by: string | null;
 }
 
+export type RunnerStatus = 'racing' | 'finished' | 'dq';
+
 export interface Runner {
-  /** 0 is the start box, 1-9 the track, 10 is over the line. */
-  space: number;
+  /** Column 0..12 on the mat (2 is start), 13 is past the checkered finish line. */
+  col: number;
+  /** Lane 0 (Mum/top) through 3 (Gobbler/bottom). */
+  lane: number;
   down: boolean;
-  /** Dizzy: the next run goes the wrong way. */
   backward: boolean;
-  place: number | null;
+  status: RunnerStatus;
+  dqReason: 'knockout' | 'oob' | null;
+  /** Visual podium slot (1st..4th). */
+  podiumPlace: 1 | 2 | 3 | 4 | null;
+  /** Payout place (equals podiumPlace unless simultaneously DQed, which pays the lower slot). */
+  payoutPlace: 1 | 2 | 3 | 4 | null;
   falls: number;
 }
 
 export type Runners = Record<MascotId, Runner>;
 
 export type BeatKind =
-  | 'hop'
-  | 'flop'
+  | 'move'
+  | 'crawl'
+  | 'swerve'
   | 'fall'
-  | 'rise'
-  | 'spin'
   | 'recover'
-  | 'swap'
-  | 'bonk'
-  | 'photo'
+  | 'turn'
+  | 'collide'
+  | 'dq_ko'
+  | 'dq_oob'
   | 'finish'
   | 'dud'
-  | 'overtime'
-  | 'judges';
+  | 'fold'
+  | 'reshuffle'
+  | 'sidebet_yes';
 
-/** One thing to watch. A flipped card plays as a list of these, in order. */
+/** One visual/animated step produced by playing a card or folding the mat. */
 export interface Beat {
   kind: BeatKind;
   who: MascotId[];
-  /** The runners this beat changed, as they are afterwards. */
+  /** Snapshot of the changed runners after this beat. */
   after: Partial<Runners>;
+  /** Back edge column after a fold beat. */
+  backEdge?: number;
+  /** Short optional detail for commentary (e.g. collided target or reshuffle burn count). */
+  detail?: string;
 }
 
 export interface FlipRecord {
-  /** Counts up through the whole game, so every screen can tell which flips it has shown. */
+  /** Monotonic sequence counter across the whole match. */
   seq: number;
   card: RaceCard;
+  /** Player ID who flipped it, or 'dealer' in Auto Dealer mode. */
   by: string;
-  /** They had looked at it first. */
-  peeked: boolean;
   before: Runners;
+  beforeBackEdge: number;
+  beforeFoldLevel: number;
   beats: Beat[];
 }
 
-/** What the whole stadium talks about before the bets: one mascot has an extra card, this race only. */
-export interface Rumor {
-  mascot: MascotId;
-  /** Good news is an extra run, bad news an extra slip. */
-  good: boolean;
-  /** Which of the stories, so every screen tells the same one. */
-  line: number;
-}
+export type TicketStack = MascotId | 'yes' | 'no';
+export type TicketTier = 0 | 1 | 2; // 0 = Top, 1 = Middle, 2 = Bottom
+export type TicketRisk = 'safe' | 'risky';
 
-export type LongShotId =
-  | 'bonk'
-  | 'photo'
-  | 'muddy'
-  | 'clean'
-  | 'pileup'
-  | 'domino'
-  | 'blowout'
-  | 'stuck'
-  | 'alldown'
-  | 'quick'
-  | 'marathon';
-
-export interface Slip {
+export interface Ticket {
   id: string;
-  mascot: MascotId | null;
-  longShot: LongShotId | null;
-  /** Pays this for first place, or when the long shot comes in. */
-  first: number;
-  second: number;
-  lose: number;
+  stack: TicketStack;
+  tier: TicketTier;
+  risk: TicketRisk;
+  /** Race 3 twist: player chooses 1 of their tickets to pay (or lose!) double. */
+  doubled?: boolean;
 }
+
+export type SideBetId =
+  | 'bottom2_gobbler'
+  | 'bottom2_mum'
+  | 'bottom2_hurley'
+  | 'bottom2_dangle'
+  | 'two_fallen'
+  | 'two_at_finish'
+  | 'any_dq'
+  | 'crawl_final_stretch'
+  | 'empty_final_stretch_on_win'
+  | 'out_of_bounds'
+  | 'two_same_space'
+  | 'knocked_out';
 
 export interface DerbyPlayer {
   id: string;
   name: string;
   color: string;
   isAi: boolean;
-  /** Somebody who has left. The computer plays for them until they are back. */
+  /** Away player whose seat is temporarily controlled by AI. */
   sub?: boolean;
   cash: number;
-  slips: Slip[];
-  /** Trick cards this player may sneak in. Private. */
+  tickets: Ticket[];
+  /** Private hand of racing cards. */
   hand: RaceCard[];
-  /** What they put in the envelope this race. Private until the payout. */
+  /** Card(s) secretly submitted for this race. */
   sneaked: RaceCard[] | null;
-  peeksLeft: number;
-  /** Done pointing fingers, ready for the next race, or up for another match. */
+  /** Whether the player finished choosing their Race 3 double, ready for next race, or rematch. */
   ready: boolean;
 }
 
-export interface SlipResult {
-  slip: Slip;
-  /** Money won or lost, with the Final's doubling already in it. */
+export interface TicketResult {
+  ticket: Ticket;
+  /** Signed dollar delta (with Race 3 doubling already applied if ticket.doubled). */
   amount: number;
-  place: 1 | 2 | null;
+  place: 1 | 2 | 3 | 4 | null;
   hit: boolean;
 }
 
-export interface SneakResult {
-  playerId: string;
-  card: RaceCard;
-  /** False when the race ended before it came up. */
-  seen: boolean;
-  /** Who pointed at the right player. */
-  caughtBy: string[];
-  /** How many of the others did not. Nobody is asked about a card that never came up. */
-  fooled: number;
+export interface RaceFacts {
+  /** First legal on-track column (increases when mat folds: 0 -> 3 -> 6 -> 10). */
+  backEdge: number;
+  /** Number of times the mat has been folded this race (0..3). */
+  foldLevel: number;
+  /** True once the active side bet condition has flipped to YES. */
+  sideBetYes: boolean;
+  twoFallen: boolean;
+  twoAtFinish: boolean;
+  anyDq: boolean;
+  crawlFinalStretch: boolean;
+  emptyFinalStretchOnWin: boolean | null;
+  outOfBounds: boolean;
+  twoSameSpace: boolean;
+  knockedOut: boolean;
 }
 
-export interface RaceFacts {
-  /** Someone ran into the back wall. */
-  bonk: boolean;
-  pileup: boolean;
-  domino: boolean;
-  overtime: number;
-  /** Spaces between the winner and the next mascot when the winner crossed. */
-  lead: number | null;
+export interface PartyPotSlot {
+  pot: number;
+  winners: number;
+  share: number;
+}
+
+export interface PartyPotsResult {
+  1: PartyPotSlot;
+  2: PartyPotSlot;
+  3: PartyPotSlot;
+  side: PartyPotSlot;
 }
 
 export interface RaceResult {
   race: number;
-  double: boolean;
-  first: MascotId | null;
-  second: MascotId | null;
-  /** Everyone, best to worst. */
+  isFinal: boolean;
+  /** Mascots in podium order (1st, 2nd, 3rd, 4th). */
   order: MascotId[];
   runners: Runners;
+  sideBet: SideBetId;
+  sideBetYes: boolean;
   facts: RaceFacts;
-  hits: LongShotId[];
-  slips: Record<string, SlipResult[]>;
-  sneaks: SneakResult[];
-  /** Money for seeing through the others, and for fooling them. */
-  hunchPay: Record<string, number>;
+  tickets: Record<string, TicketResult[]>;
+  partyPots?: PartyPotsResult;
   cashBefore: Record<string, number>;
   cashAfter: Record<string, number>;
   flips: number;
-  peeks: Record<string, number>;
-  buries: Record<string, number>;
+  folds: number;
 }
 
-export type DerbyPhase = 'betting' | 'fixing' | 'racing' | 'accusing' | 'payout' | 'game_over';
+export type DerbyPhase = 'betting' | 'doubling' | 'fixing' | 'racing' | 'payout' | 'game_over';
 
 export interface DerbyLogEntry {
   id: number;
   race: number;
   text: string;
   mascot?: MascotId;
-  /** The flip this line describes. Screens hold it back until that flip has played out. */
   flip?: number;
-  /** Gives something away. Screens hold it back until the cheats have been told, or the champion is named. */
-  hold?: 'cheats' | 'champion';
-}
-
-export interface DerbyAward {
-  id: string;
-  title: string;
-  playerId: string;
-  text: string;
+  hold?: 'champion';
 }
 
 export interface DerbyState {
@@ -184,59 +202,63 @@ export interface DerbyState {
   phase: DerbyPhase;
   race: number;
   totalRaces: number;
-  /** The table asked for shorter pauses. Kept here so every screen stays in step. */
+  /** Shorter animation pauses across every screen. */
   brisk: boolean;
+  /** Auto Dealer flip mode: cards reveal automatically during racing without manual FlipPad turns. */
+  autoFlip: boolean;
+  /** Automatically true when 9+ players join (official 9+ Player Variant, pp. 28–29). */
+  partyMode: boolean;
+  /** Unused cards remaining in the 53-card box (used in 9+ mode to swap 3 new cards between races). */
+  reserveDeck: RaceCard[];
   players: DerbyPlayer[];
-  /** Players still to pick a slip, in order. The first one is choosing now. */
+  /** Seat index that drafts first this race (rotates clockwise each race). */
+  firstDrafter: number;
+  /** Remaining snake draft seat IDs; draft[0] picks next. */
   draft: string[];
-  /** This race's rumors. Everybody has heard them. */
-  news: Rumor[];
-  /** Mascot slips left, best first. */
-  slips: Record<MascotId, Slip[]>;
-  longShots: Slip[];
+  /** Remaining side bet cards for future races. */
+  sideBetDeck: SideBetId[];
+  /** Current race's face-up YES/NO side bet card. */
+  activeSideBet: SideBetId;
+  /** Public face-up racing deck cards shown during betting/fixing (sorted by mascot then green). */
+  publicDeck: RaceCard[];
+  /** Available betting ticket tiers per stack (0 = Top, 1 = Middle, 2 = Bottom). */
+  stacks: Record<TicketStack, TicketTier[]>;
+  /** Face-down draw pile during racing. */
   deck: RaceCard[];
-  /** Cards flipped since the last reshuffle, oldest first. */
+  /** Cards flipped face-up since the last reshuffle. */
   flipped: RaceCard[];
-  /** Sneaked cards that have come up this race, oldest first. */
-  turnedUp: string[];
-  /** Whose card was that? By card, then by who points: the player they point at. Private until the payout. */
-  hunches: Record<string, Record<string, string>>;
+  /** 3 cards burned face-down on "3, 2, 1… GO!" (reshuffled back in when deck runs out). */
+  burned: RaceCard[];
   runners: Runners;
   facts: RaceFacts;
-  /** Whose turn it is to flip. */
+  /** Whose turn it is to flip (unused when autoFlip is true). */
   flipper: string;
-  /** The flipper is looking at the top card. */
-  peeking: boolean;
-  /** The flipper has buried a card, and still has to flip one. */
-  buried: boolean;
-  buries: Record<string, number>;
   flipsThisRace: number;
   flipSeq: number;
-  /** The newest flips, oldest first, for screens that are still catching up. */
+  /** Recent flips with beat playback data. */
   recent: FlipRecord[];
   history: RaceResult[];
-  awards: DerbyAward[];
+  /** Official $0–$100+ Life Outcome line per player ID at game_over. */
+  lifeOutcomes: Record<string, string>;
   winners: string[];
   log: DerbyLogEntry[];
   nextId: number;
 }
 
 export type DerbyAction =
-  | { type: 'TAKE_SLIP'; playerId: string; slipId: string }
+  | { type: 'TAKE_TICKET'; playerId: string; stack: TicketStack; risk: TicketRisk }
+  | { type: 'PICK_DOUBLE'; playerId: string; ticketId: string }
+  | { type: 'SUBMIT_PARTY_BET'; playerId: string; mascot: MascotId; side: 'yes' | 'no'; doubled?: 'mascot' | 'side' }
+  | { type: 'RETRACT_PARTY_BET'; playerId: string }
   | { type: 'SNEAK'; playerId: string; cardIds: string[] }
   | { type: 'TAKE_BACK'; playerId: string }
-  | { type: 'PEEK'; playerId: string }
-  | { type: 'BURY'; playerId: string }
-  | { type: 'FLIP'; playerId: string }
-  /** Points at the players behind some secret cards. `done`: that was the last word. */
-  | { type: 'ACCUSE'; playerId: string; hunches: Record<string, string>; done?: boolean }
+  | { type: 'FLIP'; playerId?: string }
+  | { type: 'SET_AUTO_FLIP'; autoFlip: boolean }
+  | { type: 'SET_PACE'; brisk: boolean }
   | { type: 'READY'; playerId: string }
-  /** The match is over, and this player wants another one. */
   | { type: 'AGAIN'; playerId: string }
-  /** Somebody has left, and the computer plays for them. */
   | { type: 'STAND_IN'; playerId: string }
   | { type: 'BACK'; playerId: string }
-  | { type: 'SET_PACE'; brisk: boolean }
   | { type: 'NEXT_RACE' };
 
 export interface DerbySeat {

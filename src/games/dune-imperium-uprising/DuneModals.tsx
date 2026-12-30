@@ -55,7 +55,7 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
       <div className="diu-prompt-card">
         <div className="diu-prompt-head">
           <div>
-            <span className="diu-kicker">EXPLICIT AGENCY · {player.name.toUpperCase()}</span>
+            <span className="diu-kicker">YOUR CHOICE</span>
             <h3>
               {prompt.kind === 'choose-space-option' && prompt.title}
               {prompt.kind === 'signet-choice' && prompt.title}
@@ -371,8 +371,8 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
                       <strong style={{ color: meta.color }}>{meta.name}</strong>
                       <p>
                         Current: {cur} / 6
-                        {cur === 1 ? ' → +1 VP Milestone!' : ''}
-                        {cur === 3 ? ' → Claim Alliance (+1 VP)!' : ''}
+                        {cur === 1 ? ' → +1 point Milestone!' : ''}
+                        {cur === 3 ? ' → Claim Alliance (+1 point)!' : ''}
                       </p>
                     </button>
                   );
@@ -482,7 +482,7 @@ export const RivalInspectorModal: React.FC<RivalInspectorModalProps> = ({
                 {player.name} — {leader.name}
               </h3>
               <span className="diu-muted">
-                {leader.house} · {player.vp} VP · Conflict Strength {getPlayerConflictStrength(player)}
+                {leader.house} · {player.vp} points · Conflict Strength {getPlayerConflictStrength(player)}
               </span>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createCobGame, endPlayerTurn, useDieTakeTile, useDieTakeWorkers } from './cobEngine';
-import { phoneViewAfter, seatStatus, tvPrompt } from './tvStatus';
+import { createCobGame, endPlayerTurn, useDieTakeWorkers } from './cobEngine';
+import { pointsOf, seatStatus, tvPrompt } from './tvStatus';
 import type { CobGameState } from './types';
 
 const game = (): CobGameState =>
@@ -20,7 +20,7 @@ describe('TV status', () => {
     expect(s.players.map((p) => seatStatus(s, p))).toEqual(['Playing', 'Next', 'Waiting']);
     const next = endPlayerTurn(useDie(useDie(s, 0), 1), s.players[0].id);
     expect(tvPrompt(next).player?.name).toBe('Ben');
-    expect(next.players.map((p) => seatStatus(next, p))).toEqual(['Done this round', 'Playing', 'Next']);
+    expect(next.players.map((p) => seatStatus(next, p))).toEqual(['Done', 'Playing', 'Next']);
   });
 
   it('points at the player whose phone has the choice', () => {
@@ -46,30 +46,19 @@ describe('TV status', () => {
   });
 });
 
-describe('phone view in a TV room', () => {
-  it('opens the Depots for a choice made there and closes them after the move', () => {
+describe('the end', () => {
+  it('names nobody before the points are counted', () => {
     const s = game();
     const [ana, ben] = s.players;
-    const ship: CobGameState = {
-      ...s, pending: { type: 'ship_choose_depot', playerId: ana.id, canTakeAdjacent: true },
-    };
-    expect(phoneViewAfter(s, ship, ana.id)).toBe('market');
-    expect(phoneViewAfter(s, ship, ben.id)).toBeNull();
-    const twin: CobGameState = {
-      ...s, pending: { type: 'ship_choose_depot', playerId: ana.id, canTakeAdjacent: true, firstDepotChosen: 2 },
-    };
-    expect(phoneViewAfter(ship, twin, ana.id)).toBe('market');
-    expect(phoneViewAfter(twin, { ...s, pending: null }, ana.id)).toBe('estate');
-  });
-
-  it('closes after taking a tile, and leaves other phones alone', () => {
-    const s = game();
-    const [ana, ben] = s.players;
-    ana.workers = 9;
-    const next = useDieTakeTile(s, ana.id, ana.dice[0].id, 1, s.depots[1].tiles[0].id);
-    expect(phoneViewAfter(s, next, ana.id)).toBe('estate');
-    expect(phoneViewAfter(s, next, ben.id)).toBeNull();
-    expect(phoneViewAfter(next, structuredClone(next), ana.id)).toBeNull();
-    expect(phoneViewAfter(null, next, ben.id)).toBe('estate');
+    s.gameOver = true;
+    s.winnerIds = [ben.id];
+    const score = { color: '', inGameVp: 0, silverVp: 0, workerVp: 0, unsoldGoodsVp: 0, knowledgeVp: 0, knowledgeDetails: [], emptyEstateHexes: 0 };
+    s.finalScores = [{ ...score, playerId: ben.id, name: 'Ben', totalVp: 88 }, { ...score, playerId: ana.id, name: 'Ana', totalVp: 70 }];
+    expect(tvPrompt(s, false).text).toBe('The points are counted now.');
+    expect(seatStatus(s, ben, false)).toBe('');
+    expect(pointsOf(s, ben, false)).toBe(0);
+    expect(tvPrompt(s, true).text).toBe('Ben wins with 88 points!');
+    expect(seatStatus(s, ben, true)).toBe('Winner');
+    expect(pointsOf(s, ben, true)).toBe(88);
   });
 });

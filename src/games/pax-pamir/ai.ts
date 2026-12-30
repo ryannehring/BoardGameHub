@@ -302,29 +302,36 @@ function chooseAction(state: PamirState): Action {
   return { type: 'end' };
 }
 
-/** Steps an AI seat until a human must act, Wakhan's turn begins, or the game ends. */
-export function takeAiTurnV2(state: PamirState): PamirState {
-  let next = state;
-  for (let step = 0; step < 40; step += 1) {
-    if (next.over) break;
-    const seat = actorSeat(next);
-    if (seat == null) break;
-    const person = next.players[seat]!;
-    if (!person.ai || person.wakhan) break;
-    const before = next.active;
-    if (next.prompt) {
-      next = apply(next, { type: 'answer', value: promptAnswer(next, next.prompt) });
-    } else {
-      if (seat !== next.active) break;
-      try {
-        next = apply(next, chooseAction(next));
-      } catch {
-        next = apply(next, next.pending ? { type: 'discard', pile: next.pending.pile, index: 0 } : { type: 'end' });
-      }
-    }
-    if (next.active !== before && !next.prompt) break;
+/**
+ * One step that everybody can follow: the computer answers what it is asked, or takes one action
+ * together with the questions of its own card. The same state when it has nothing to decide.
+ */
+export function aiStep(state: PamirState): PamirState {
+  const seat = actorSeat(state);
+  const person = seat == null ? null : state.players[seat]!;
+  if (!person?.ai || person.wakhan) return state;
+  const reply = (table: PamirState) => apply(table, { type: 'answer', value: promptAnswer(table, table.prompt!) });
+  if (state.prompt) return reply(state);
+  const offer = state.wakhan?.ask;
+  if (offer) return apply(state, { type: 'answer-bribe', pay: Math.min(offer.amount, offer.purse) });
+  let next: PamirState;
+  try {
+    next = apply(state, chooseAction(state));
+  } catch {
+    next = apply(state, state.pending ? { type: 'discard', pile: state.pending.pile, index: 0 } : { type: 'end' });
   }
+  for (let i = 0; i < 30 && next.active === state.active && next.prompt?.seat === seat; i += 1) next = reply(next);
   return next;
 }
 
-export { promptAnswer as aiPromptAnswer, chooseAction as aiChooseAction };
+/** Steps until a person must act, Wakhan's turn begins, or the match ends. */
+export function takeAiTurnV2(state: PamirState): PamirState {
+  let next = state;
+  for (let i = 0; i < 40; i += 1) {
+    const after = aiStep(next);
+    if (after === next) break;
+    next = after;
+    if (next.active !== state.active && !next.prompt) break;
+  }
+  return next;
+}

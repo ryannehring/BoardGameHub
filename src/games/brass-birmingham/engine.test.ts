@@ -9,18 +9,21 @@ import {
 } from './data';
 import {
   applyAction,
+  buildingsToSell,
   canDevelopIndustry,
   canTakeLoan,
+  checkBuildLegality,
   createInitialState,
   estimateCurrentEraScoring,
+  getActingPlayer,
   getActivePlayer,
   getIncomeBracketProgress,
   getPlayerIncomeLevel,
   planCoalSupply,
   planIronSupply,
 } from './engine';
-import { chooseAiAction } from './ai';
-import type { BrassState, PlayerSetupConfig } from './types';
+import { chooseAiAction, playComputerStep } from './ai';
+import type { BrassState, BuiltTile, IndustryType, PlayerSetupConfig } from './types';
 
 function makePlayers(count: 2 | 3 | 4): PlayerSetupConfig[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -43,6 +46,9 @@ function runFullAiMatch(count: 2 | 3 | 4, seed: number): BrassState {
   }
   expect(state.phase).toBe('game-over');
   expect(steps).toBeLessThan(maxSteps);
+  // Good enough as an opponent: it pays its interest, and gets points.
+  expect(state.log.some((e) => e.text.includes('could not pay'))).toBe(false);
+  expect(Math.max(...state.players.map((p) => p.vp))).toBeGreaterThan(70);
   return state;
 }
 
@@ -121,9 +127,7 @@ describe('Brass: Birmingham core rules engine', () => {
     expect(getPlayerIncomeLevel(p1)).toBe(-3);
     expect(p1.incomeSpace).toBe(7);
     expect(p1.loansTaken).toBe(1);
-    // Clean signed currency formatting (-£3, never £-3)
-    expect(s1.log[0].text).toContain('-£3');
-    expect(s1.log[0].text).not.toContain('£-3');
+    expect(s1.log[0].text).toContain('income £0 → −£3');
   });
 
   it('handles Scout action: discards 3 cards and adds Wild Location + Wild Industry', () => {
@@ -151,7 +155,7 @@ describe('Brass: Birmingham core rules engine', () => {
         cardId: active.hand[0].id,
         industries: ['pottery'],
       })
-    ).toThrow(/lightbulb/i);
+    ).toThrow(/light bulb/);
 
     const ironBefore = s0.ironMarket.cubes;
     const s1 = applyAction(s0, {
@@ -181,7 +185,7 @@ describe('Brass: Birmingham core rules engine', () => {
     active.mat.pottery[0].remaining = 0;
     expect(canDevelopIndustry(active, 'pottery', 0).ok).toBe(true);
     expect(canDevelopIndustry(active, 'pottery', 1).ok).toBe(false);
-    expect(canDevelopIndustry(active, 'pottery', 1).reason).toMatch(/lightbulb/i);
+    expect(canDevelopIndustry(active, 'pottery', 1).reason).toMatch(/light bulb/);
 
     // Coal L1 has 1 copy, L2 has 2 copies -> picking 1st is L1, picking 2nd is L2
     expect(canDevelopIndustry(active, 'coal', 0).tileDef?.level).toBe(1);
@@ -238,7 +242,7 @@ describe('Brass: Birmingham core rules engine', () => {
         cardId: active.hand[0].id,
         edgeIds: [canalEdges[0].id, canalEdges[1].id],
       })
-    ).toThrow(/1 canal/i);
+    ).toThrow(/one canal/);
 
     // 1 valid link builds cleanly and spends £3
     const moneyBefore = active.money;
@@ -292,6 +296,147 @@ describe('Brass: Birmingham core rules engine', () => {
   });
 });
 
+/** Rose and Max are people, everybody else is a computer player. */
+const table = (count: 2 | 3 | 4, seed: number): BrassState =>
+  createInitialState(['Rose', 'Max', 'Anna', 'Bo'].slice(0, count).map((name, i) => ({ id: `p${i + 1}`, name, ai: i > 1 })), seed);
+
+const tile = (uid: string, ownerId: string, type: IndustryType, level: number, cost: number, vp: number, extra: Partial<BuiltTile> = {}): BuiltTile => ({
+  uid, ownerId, type, level, cost, vp, tileDefId: `${type}-${level}`, flipped: false, resources: 0, linkVp: 1, incomeSteps: 4, beerToSell: 0, ...extra,
+});
+
+const pass = (state: BrassState): BrassState => {
+  const player = getActingPlayer(state);
+  return applyAction(state, { type: 'pass', playerId: player.id, cardId: player.hand[0].id });
+};
+
+const seat = (state: BrassState, id: string) => state.players.find((p) => p.id === id)!;
+
+describe('the end of a round', () => {
+  it('tells what everybody got, and who begins next', () => {
+    let state = table(2, 11);
+    const [first, second] = state.turnOrder;
+    seat(state, first).incomeSpace = 14;
+    seat(state, second).incomeSpace = 7;
+    seat(state, first).spentThisRound = 5;
+    state = pass(pass(state));
+    expect(state.round).toBe(2);
+    expect(state.lastRoundEnd).toMatchObject({ era: 'canal', round: 1, order: [second, first] });
+    expect(state.lastRoundEnd!.rows).toEqual([
+      { playerId: second, income: -3, spent: 0, sold: [], pointsLost: 0, money: 14 },
+      { playerId: first, income: 2, spent: 5, sold: [], pointsLost: 0, money: 19 },
+    ]);
+    expect(state.log.filter((e) => e.more).map((e) => e.text)).toEqual([
+      `${seat(state, first).name} got £2 income.`,
+      `${seat(state, second).name} paid £3 interest.`,
+    ]);
+  });
+
+  /** The first player owes £5 and has £1 and two buildings. The other one owes nothing. */
+  const inDebt = (): { state: BrassState; id: string } => {
+    const state = table(2, 12);
+    const id = state.turnOrder[0];
+    Object.assign(seat(state, id), { incomeSpace: 5, money: 1, vp: 9 });
+    state.boardTiles.dudley[0] = tile('a', id, 'coal', 1, 5, 1);
+    state.boardTiles.stone[0] = tile('b', id, 'cotton', 1, 12, 5);
+    return { state: pass(pass(state)), id };
+  };
+
+  it('lets people choose which building pays their interest', () => {
+    const { state, id } = inDebt();
+    expect(state.debts).toEqual([{ playerId: id, owed: 4 }]);
+    expect(state.round).toBe(1);
+    expect(getActingPlayer(state).id).toBe(id);
+    expect(() => pass(state)).toThrow();
+    const after = applyAction(state, { type: 'sell-building', playerId: id, locationId: 'stone', slotIndex: 0 });
+    expect(after.debts).toBeUndefined();
+    expect(after.round).toBe(2);
+    expect(after.boardTiles.stone[0]).toBeNull();
+    expect(after.boardTiles.dudley[0]?.uid).toBe('a');
+    expect(seat(after, id)).toMatchObject({ money: 2, vp: 9, spentThisRound: 0 });
+    expect(after.lastRoundEnd!.rows.find((r) => r.playerId === id)).toMatchObject({ income: -5, money: 2, sold: [{ type: 'cotton', locationId: 'stone', value: 6 }] });
+  });
+
+  it('goes on asking until it is paid, and takes points when nothing is left', () => {
+    const { state, id } = inDebt();
+    const once = applyAction(state, { type: 'sell-building', playerId: id, locationId: 'dudley', slotIndex: 0 });
+    expect(once.debts).toEqual([{ playerId: id, owed: 2 }]);
+    once.boardTiles.stone[0]!.cost = 2;
+    const twice = applyAction(once, { type: 'sell-building', playerId: id, locationId: 'stone', slotIndex: 0 });
+    expect(twice.round).toBe(2);
+    expect(seat(twice, id)).toMatchObject({ money: 0, vp: 8 });
+  });
+
+  it('sells for a computer player at once, and a stand-in can answer for a person', () => {
+    const { state, id } = inDebt();
+    const helped = playComputerStep(applyAction(state, { type: 'stand-in', playerId: id, on: true }));
+    expect(helped.boardTiles.dudley[0]).toBeNull();
+
+    const computers = table(3, 12);
+    while (getActivePlayer(computers).id !== 'p3') computers.turnOrder.push(computers.turnOrder.shift()!);
+    Object.assign(seat(computers, 'p3'), { incomeSpace: 5, money: 1 });
+    computers.boardTiles.dudley[0] = tile('a', 'p3', 'coal', 1, 5, 1);
+    computers.boardTiles.stone[0] = tile('b', 'p3', 'cotton', 1, 12, 5);
+    const after = pass(pass(pass(computers)));
+    expect(after.debts).toBeUndefined();
+    expect(buildingsToSell(after, 'p3')).toHaveLength(0);
+    expect(seat(after, 'p3').money).toBe(4);
+  });
+
+  it('says which buildings leave the map after the canals', () => {
+    let state = table(2, 13);
+    state.boardTiles.dudley[0] = tile('a', 'p1', 'coal', 1, 5, 1);
+    state.boardTiles.stone[0] = tile('b', 'p2', 'cotton', 2, 14, 5);
+    state.round = state.maxRoundsPerEra;
+    state = pass(pass(state));
+    expect(state.era).toBe('rail');
+    expect(state.lastCutscene!.cleared).toEqual([{ playerId: 'p1', type: 'coal', locationId: 'dudley' }]);
+    expect(state.boardTiles.stone[0]?.uid).toBe('b');
+  });
+});
+
+describe('seats', () => {
+  it('lets the computer play for somebody who is away, at any time, and gives the seat back', () => {
+    const state = table(2, 21);
+    const id = state.turnOrder[0];
+    state.pendingGloucesterDevelop = { playerId: id, remaining: 1 };
+    const away = applyAction(state, { type: 'stand-in', playerId: id, on: true });
+    expect(seat(away, id)).toMatchObject({ ai: true, standIn: true });
+    const answered = playComputerStep(away);
+    expect(answered.pendingGloucesterDevelop).toBeNull();
+    expect(answered.log.find((e) => e.tone === 'action')).toMatchObject({ actorId: id, by: 'computer' });
+    const back = applyAction(answered, { type: 'stand-in', playerId: id, on: false });
+    expect(seat(back, id).ai).toBe(false);
+    expect(seat(back, id).standIn).toBeUndefined();
+    expect(playComputerStep(back)).toBe(back);
+  });
+
+  it('gives the seat of a computer player to a person with a name of their own', () => {
+    const state = table(3, 22);
+    const taken = applyAction(state, { type: 'take-over', playerId: 'p3', name: 'Rose' });
+    expect(seat(taken, 'p3')).toMatchObject({ name: 'Rose 2', ai: false });
+    expect(taken.log[0].text).toBe('Rose 2 took over from Anna.');
+    expect(applyAction(taken, { type: 'take-over', playerId: 'p3', name: 'Ida' }).players[2].name).toBe('Rose 2');
+  });
+});
+
+describe('what the screens need to know', () => {
+  it('names what the latest step has put on the map and turned over', () => {
+    const state = table(2, 31);
+    const player = getActivePlayer(state);
+    const built = applyAction(state, { type: 'network', playerId: player.id, cardId: player.hand[0].id, edgeIds: ['e-dudley-birmingham'] });
+    expect(built.lastMove).toEqual({ playerId: player.id, tiles: [], links: ['e-dudley-birmingham'], flipped: [] });
+    expect(built.moves).toBe(1);
+    expect(built.log[0].text).toContain('dug the canal Dudley – Birmingham (£3, ');
+  });
+
+  it('says first whose building it is when it cannot be replaced', () => {
+    const state = table(2, 32);
+    state.boardTiles.stone[0] = tile('b', 'p2', 'brewery', 1, 5, 4);
+    const card = { id: 'x', kind: 'location' as const, name: 'Stone', locationId: 'stone', minPlayers: 2 as const };
+    expect(checkBuildLegality(state, 'p1', card, 'stone', 0, 'brewery').reason).toMatch(/^This is Max’s brewery\. You can only replace other people’s coal mines and iron works/);
+  });
+});
+
 describe('Brass: Birmingham deterministic multi-AI self-play', () => {
   it('completes a full 2-player Canal + Rail Era AI match to game-over with scoring', () => {
     const finalState = runFullAiMatch(2, 1842);
@@ -299,7 +444,6 @@ describe('Brass: Birmingham deterministic multi-AI self-play', () => {
     expect(finalState.lastCanalScoring).not.toBeNull();
     expect(finalState.lastRailScoring).not.toBeNull();
     expect(finalState.winnerIds).toHaveLength(1);
-    expect(finalState.players.some((p) => p.vp > 20)).toBe(true);
   });
 
   it('completes a full 3-player Canal + Rail Era AI match deterministically', () => {
@@ -307,7 +451,6 @@ describe('Brass: Birmingham deterministic multi-AI self-play', () => {
     const b = runFullAiMatch(3, 1855);
     expect(a.players.map((p) => p.vp)).toEqual(b.players.map((p) => p.vp));
     expect(a.winnerIds).toEqual(b.winnerIds);
-    expect(a.players.some((p) => p.vp > 25)).toBe(true);
   });
 
   it('completes a full 4-player Canal + Rail Era AI match without stalls', () => {
@@ -316,6 +459,5 @@ describe('Brass: Birmingham deterministic multi-AI self-play', () => {
     expect(finalState.winnerIds).toHaveLength(1);
     expect(finalState.lastCanalScoring).toHaveLength(4);
     expect(finalState.lastRailScoring).toHaveLength(4);
-    expect(finalState.players.some((p) => p.vp > 25)).toBe(true);
   });
 });

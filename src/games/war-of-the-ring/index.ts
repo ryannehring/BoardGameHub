@@ -2,30 +2,26 @@ import React from 'react';
 import { Crown } from 'lucide-react';
 import type { GameModule } from '../../hub/types';
 
-const WarOfTheRingApp = React.lazy(() =>
-  import('./WarOfTheRingApp').then((m) => ({ default: m.WarOfTheRingApp }))
-);
+const WarOfTheRingApp = React.lazy(() => import('./WarOfTheRingApp').then((m) => ({ default: m.WarOfTheRingApp })));
 
 export const warOfTheRingModule: GameModule = {
   id: 'war-of-the-ring',
-  name: 'War of the Ring (2E)',
-  shortBadge: 'MIDDLE-EARTH • 1–2P',
-  category: 'Grand Strategy • Asymmetric War & Hidden Quest',
+  name: 'War of the Ring',
+  shortBadge: 'Ring & Armies',
+  category: 'War and a secret journey',
   genreGroup: 'tactical',
   coverImage: '/assets/wotr/cover.webp',
-  architectureSummary:
-    '105 calibrated Middle-earth regions, 8 Nations & Political Track, 96 Base 2E Event Cards, Action Dice, Elven Rings, Hunt Pool & Tactical AI.',
-  playersLabel: '1–2 Players (Solo vs AI, Local 2P, or LAN)',
+  architectureSummary: 'The whole map of Middle-earth, all 96 cards of the second edition, companions and minions, and a computer player for both sides.',
+  playersLabel: '2 players',
   description:
-    'Guide Frodo & the Fellowship secretly from Rivendell to the Crack of Doom—or lead the Armies of the West & Dark Lord Sauron across all 105 regions of Middle-earth with Action Dice, Stronghold Sieges, and 96 official Event Cards.',
+    'One of you carries the Ring to Mount Doom in secret, the other one hunts it with the armies of the Shadow. Roll your dice, and use each one to march, recruit, play a card or move the Fellowship. The Ring in the fire wins, or enough conquered cities, or a Ring-bearer who gives in.',
   features: [
-    'All 105 Middle-earth Regions & Seam-Free Hi-Res Board',
-    'Action Dice, 3 Elven Rings & 16+ Hunt Tiles',
-    'All 8 Nations on the Political Track & Stronghold Sieges',
-    'All 96 Official 2E Event Cards + 14 Companions & Minions',
-    'Play Free Peoples or Shadow vs Tactical AI, Local, or LAN',
+    'Two sides that play completely differently',
+    'A hunt for the Ring, die by die',
+    'Armies, sieges, and heroes on a painted map',
+    'Online, on one device, or against the computer',
   ],
-  ctaLabel: 'Enter Middle-earth',
+  ctaLabel: 'Play War of the Ring',
   turnLabel: 'Round',
   playersSeparator: ' vs ',
   maxPlayers: 2,

@@ -97,12 +97,16 @@ export interface PlacedPatch {
   pattern: FabricPattern;
   buttonIncome: number;
   placedOnTurn: number;
+  /** Where it came from: its place among the three on offer, or the space on the track for a free patch. */
+  slot?: number;
 }
 
 export interface PlayerState {
   id: PlayerId;
   name: string;
   ai: boolean;
+  /** The computer plays for a person who is away. The seat stays theirs. */
+  standIn?: boolean;
   aiDifficulty: AiDifficulty;
   color: string;
   timePos: number;
@@ -190,7 +194,12 @@ export interface LogEntry {
   id: number;
   turn: number;
   actorId: PlayerId | null;
+  /** Who did it, as they were called then. Without a name the text is a whole sentence. */
+  name?: string;
+  /** "bought Loom Frame for 2 buttons.": fits after a name and after "You". */
   text: string;
+  /** Not a move: a seat has changed hands, or the computer stood in for this player. */
+  by?: 'seat' | 'computer';
   tone?: 'normal' | 'income' | 'leather' | 'bonus' | 'victory';
 }
 
@@ -216,8 +225,6 @@ export interface PatchworkState {
   lastEvent: PatchworkEvent | null;
   events: PatchworkEvent[];
   log: LogEntry[];
-  lastActionSummary: string;
-  lastActorId: PlayerId | null;
   /** Official solo Automa opponent (seat p2). Absent in two-player games and older saves. */
   automa?: AutomaState | null;
 }
@@ -256,4 +263,16 @@ export type PatchworkAction =
       playerId: PlayerId;
       row: number;
       col: number;
+    }
+  | {
+      /** The computer plays for this person until they are back. */
+      type: 'STAND_IN';
+      playerId: PlayerId;
+      on: boolean;
+    }
+  | {
+      /** Somebody who came late plays on for a computer player. */
+      type: 'TAKE_OVER';
+      playerId: PlayerId;
+      name: string;
     };

@@ -1,23 +1,26 @@
 import React, { useId, useState } from 'react';
-import { BookOpen, HelpCircle, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { useFreshScreen } from '../../hub/partyCoach';
 import { RollingDie } from '../../hub/RollingDie';
 import {
   COIN_IMAGE_URL,
+  getBuildingImageUrl,
   getHexTileImageUrl,
   GOODS_IMAGE_URLS,
   HEX_BACK_BLACK_URL,
   SHIELD_IMAGE_URLS,
   WORKER_IMAGE_URL,
 } from './assets';
-import { getEstateMap } from './cobEngine';
+import { count, describeTile, getEstateMap, getSellSilver, hasKnowledge } from './cobEngine';
 import {
   ALL_BUILDINGS,
-  ANIMAL_META,
+  AREA_WORDS,
   BUILDING_META,
   CATEGORY_META,
   getColorBonusVp,
   getRegionSizeVp,
   GOODS_META,
+  goodsWord,
   KNOWLEDGE_TILES,
   PHASE_COMPLETION_BONUS,
   PHASE_LETTERS,
@@ -28,24 +31,11 @@ import {
   BuildingType,
   CobPlayerState,
   HexTile,
+  GoodsColor,
+  ShieldTile,
   TileCategory,
   TileKind,
 } from './types';
-
-/** Adds a layout box around its children on phones only; on desktop they render exactly where they always did. */
-export const PhoneWrap: React.FC<{
-  on: boolean;
-  className: string;
-  innerRef?: React.Ref<HTMLDivElement>;
-  children: React.ReactNode;
-}> = ({ on, className, innerRef, children }) =>
-  on ? (
-    <div className={className} ref={innerRef}>
-      {children}
-    </div>
-  ) : (
-    <>{children}</>
-  );
 
 /** Pointy-top regular hexagon points centered at (cx, cy) with radius r */
 export function hexPoints(cx: number, cy: number, r: number): string {
@@ -305,7 +295,9 @@ export const HexTileSvg: React.FC<{
   size?: number;
   selected?: boolean;
   highlight?: boolean;
-}> = ({ tile, size = 56, selected = false, highlight = false }) => {
+  /** False where the name of a building stands below the tile, large enough to read. */
+  label?: boolean;
+}> = ({ tile, size = 56, selected = false, highlight = false, label = true }) => {
   const pal = DIGI_TERRAIN[tile.category];
   const km = tile.knowledgeId ? KNOWLEDGE_TILES[tile.knowledgeId] : undefined;
   const imgUrl = getHexTileImageUrl(tile);
@@ -386,19 +378,28 @@ export const HexTileSvg: React.FC<{
             </>
           )}
 
-          {tile.category === 'building' && tile.buildingType && size <= 80 && (
+          {tile.category === 'building' && tile.buildingType && label && size <= 80 && (
             <>
               <rect
-                x="15"
-                y="67"
-                width="70"
-                height="14.5"
+                x="10"
+                y="59"
+                width="80"
+                height="18"
                 rx="4"
                 fill="rgba(34, 18, 8, 0.82)"
                 stroke="rgba(245, 213, 122, 0.55)"
                 strokeWidth="0.9"
               />
-              <text x="50" y="77.5" textAnchor="middle" fill="#fde68a" fontSize="9.2" fontWeight="800">
+              <text
+                x="50"
+                y="72.6"
+                textAnchor="middle"
+                fill="#fde68a"
+                fontSize="13"
+                fontWeight="700"
+                textLength={BUILDING_META[tile.buildingType].shortName.length > 9 ? 73 : undefined}
+                lengthAdjust="spacingAndGlyphs"
+              >
                 {BUILDING_META[tile.buildingType].shortName}
               </text>
             </>
@@ -470,41 +471,15 @@ export const HexTileSvg: React.FC<{
           )}
 
           {tile.category === 'knowledge' && km && (
-            <g>
-              <rect
-                x="23"
-                y="19"
-                width="54"
-                height="35"
-                rx="6"
-                fill="#fef9c3"
-                stroke="#713f12"
-                strokeWidth="2"
-              />
-              <text x="50" y="33" textAnchor="middle" fill="#854d0e" fontSize="11" fontWeight="900">
-                #{km.id}
-              </text>
-              <text x="50" y="47.5" textAnchor="middle" fill="#1e293b" fontSize="11" fontWeight="800">
-                {km.shortIconText}
-              </text>
-              <rect
-                x="16"
-                y="60"
-                width="68"
-                height="16"
-                rx="5"
-                fill={km.kind === 'endgame' ? '#6d141c' : '#2e1a0c'}
-              />
-              <text
-                x="50"
-                y="71.5"
-                textAnchor="middle"
-                fill={km.kind === 'endgame' ? '#fde9b2' : '#fde047'}
-                fontSize="9.5"
-                fontWeight="800"
-              >
-                {km.kind === 'endgame' ? 'ENDGAME' : 'PASSIVE'}
-              </text>
+            <g textAnchor="middle" fontWeight="900">
+              {km.buildingTarget && (
+                <>
+                  <clipPath id={`${clipId}_b`}><polygon points={hexPoints(50, 35, 25)} /></clipPath>
+                  <image href={getBuildingImageUrl(km.buildingTarget)} x="25" y="10" width="50" height="50" clipPath={`url(#${clipId}_b)`} />
+                </>
+              )}
+              <rect x="19" y="60" width="62" height="17" rx="5" fill="#6d141c" />
+              <text x="50" y="73.4" fill="#fde9b2" fontSize="14">{km.buildingTarget ? '+4 each' : km.shortIconText}</text>
             </g>
           )}
         </>
@@ -513,34 +488,48 @@ export const HexTileSvg: React.FC<{
   );
 };
 
-/** Miniature 37-hex preview of any player's estate (matches DIGIDICED's left opponent mini-boards!) */
+/** A small picture of an estate. Without `tiles` it is the bare map, to choose from. */
 export const MiniEstateSvg: React.FC<{
-  player: CobPlayerState;
+  estateId: string;
+  tiles?: Record<string, HexTile>;
+  shields?: Record<string, ShieldTile>;
   size?: number;
-}> = ({ player, size = 56 }) => {
-  const estate = getEstateMap(player.estateId);
+  /** Drawn on top and larger, so that a move of somebody else is not missed. */
+  newestTileId?: string | null;
+  /** Tiles travel here. Off while the same estate is on the screen in large. */
+  glide?: boolean;
+}> = ({ estateId, tiles, shields = {}, size = 56, newestTileId, glide = false }) => {
+  const estate = getEstateMap(estateId);
   const r = 6.2;
   const sqrt3 = Math.sqrt(3);
+  const isNewest = (hexId: string) => Boolean(newestTileId) && tiles?.[hexId]?.id === newestTileId;
 
   return (
-    <svg width={size} height={size} viewBox="-50 -46 100 92" style={{ display: 'block', flexShrink: 0 }}>
+    <svg width={size} height={size} viewBox="-50 -46 100 92" style={{ display: 'block', flexShrink: 0 }} aria-hidden="true">
       <circle cx="0" cy="0" r="44" fill="#2c190d" stroke="#b58947" strokeWidth="2.4" />
-      {estate.hexes.map((hex) => {
+      {[...estate.hexes].sort((a, b) => Number(isNewest(a.id)) - Number(isNewest(b.id))).map((hex) => {
         const cx = r * sqrt3 * (hex.q + hex.r / 2);
         const cy = r * 1.5 * hex.r;
-        const filled = Boolean(player.estateTiles[hex.id]);
+        const filled = tiles ? Boolean(tiles[hex.id]) : hex.isStartCastle;
         const pal = DIGI_TERRAIN[hex.category];
+        const newest = isNewest(hex.id);
         return (
           <polygon
             key={hex.id}
-            points={hexPoints(cx, cy, r - 0.5)}
+            data-glide={glide ? tiles?.[hex.id]?.id : undefined}
+            points={hexPoints(cx, cy, newest ? r + 1 : r - 0.5)}
             fill={filled ? pal.fill : pal.emptyFill}
-            fillOpacity={filled ? 1 : 0.42}
-            stroke={filled ? '#fef9c3' : '#1f1208'}
-            strokeWidth={filled ? 0.9 : 0.6}
+            fillOpacity={filled || !tiles ? 1 : 0.42}
+            stroke={newest ? '#fde047' : filled ? '#fef9c3' : '#1f1208'}
+            strokeWidth={newest ? 2.4 : filled ? 0.9 : 0.6}
           />
         );
       })}
+      {estate.hexes.filter((hex) => shields[hex.id]).map((hex) => (
+        <g key={hex.id} transform={`translate(${r * sqrt3 * (hex.q + hex.r / 2)} ${r * 1.5 * hex.r})`}>
+          <path data-glide={glide ? shields[hex.id].id : undefined} d="M-3.4,-4H3.4V.6Q3.4,3.4 0,4.6Q-3.4,3.4 -3.4,.6Z" fill="#f0dcb4" stroke="#2c190d" strokeWidth="1" />
+        </g>
+      ))}
     </svg>
   );
 };
@@ -587,15 +576,21 @@ export type InspectorTarget =
   | { kind: 'worker' }
   | { kind: 'silverling' }
   | { kind: 'black_market' }
-  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6; count?: number }
-  /** Touch only: an empty Estate space, which a mouse explains through its hover title */
-  | { kind: 'hex'; category: TileCategory; dieValue: 1 | 2 | 3 | 4 | 5 | 6 };
+  | { kind: 'goods'; colorIndex: GoodsColor; count?: number }
+  /** An empty space of an estate */
+  | { kind: 'hex'; category: TileCategory; dieValue: 1 | 2 | 3 | 4 | 5 | 6 }
+  /** The die that brings the goods */
+  | { kind: 'white_die'; value: 1 | 2 | 3 | 4 | 5 | 6 }
+  /** One of the own dice */
+  | { kind: 'die'; value: 1 | 2 | 3 | 4 | 5 | 6; color: string }
+  /** The track of the ships */
+  | { kind: 'order' };
 
 export const WorkerTokenIcon: React.FC<{
   size?: number;
   title?: string;
   onClick?: (e: React.MouseEvent) => void;
-}> = ({ size = 20, title = 'Worker Token (±1 die) — Click to enlarge', onClick }) => (
+}> = ({ size = 20, title = 'Workers', onClick }) => (
   <img
     src={WORKER_IMAGE_URL}
     alt="Worker"
@@ -618,10 +613,10 @@ export const SilverlingTokenIcon: React.FC<{
   size?: number;
   title?: string;
   onClick?: (e: React.MouseEvent) => void;
-}> = ({ size = 18, title = 'Silverling Coin — Click to enlarge', onClick }) => (
+}> = ({ size = 18, title = 'Silver', onClick }) => (
   <img
     src={COIN_IMAGE_URL}
-    alt="Silverling"
+    alt="Silver"
     title={title}
     onClick={onClick}
     style={{
@@ -680,17 +675,16 @@ export const GoodsCrateBadge: React.FC<{
         />
         {count !== undefined && (
           <span
-            className="cob-fine"
             style={{
               position: 'absolute',
-              top: -5,
-              right: -6,
-              padding: '1px 4px',
+              top: -6,
+              right: -8,
+              padding: '1px 5px',
               borderRadius: 99,
               background: '#2b160a',
               border: '1.2px solid #f5d57a',
               color: '#fef08a',
-              fontSize: 9.5,
+              fontSize: size < 30 ? 11.5 : 13,
               fontWeight: 900,
               lineHeight: 1.1,
               boxShadow: '0 1px 3px rgba(0,0,0,0.55)',
@@ -730,237 +724,148 @@ export const GoodsCrateBadge: React.FC<{
   );
 };
 
-// === ENLARGED PIECE, WORKER, SILVERLING, GOODS & BLACK MARKET INSPECTOR ===
+// === THE CARD OF A PIECE: WHAT IT IS, AND THE BUTTON THAT TAKES IT ===
+const CardArt: React.FC<{ src: string; alt: string }> = ({ src, alt }) => (
+  <img src={src} alt={alt} width={176} height={176} style={{ objectFit: 'contain', filter: 'drop-shadow(0 8px 18px rgba(24, 12, 4, 0.5))' }} />
+);
+
+/** What the card says. The yellow tiles of `me`, who reads it, change some of the numbers. */
+function describePiece(target: InspectorTarget, playerCount: number, me: CobPlayerState | null): { ribbon: string; title: string; detail: string; more?: string; art: React.ReactNode } {
+  const has = (id: number) => me !== null && hasKnowledge(me, id);
+  const step = has(8) ? 'up to 2' : '1, up or down';
+  switch (target.kind) {
+    case 'tile': {
+      const { tile } = target;
+      const km = tile.knowledgeId ? KNOWLEDGE_TILES[tile.knowledgeId] : null;
+      return {
+        ribbon: `For ${tile.category === 'inn' ? 'any' : `a ${AREA_WORDS[tile.category].color}`} space${tile.isBlackDepot ? ' · Black Market' : ''}`,
+        title: describeTile(tile),
+        detail: tile.buildingType ? BUILDING_META[tile.buildingType].summary : km ? km.description : CATEGORY_META[tile.category].summary,
+        more: tile.category !== 'building' ? undefined : has(1) ? 'With your Master Builders, equal buildings may stand in the same town.' : 'Two equal buildings cannot stand in the same town.',
+        art: <HexTileSvg tile={tile} size={184} />,
+      };
+    }
+    case 'worker':
+      return {
+        ribbon: 'They change your dice',
+        title: 'Workers',
+        detail: `Each worker you pay changes a die by ${step}. 6 and 1 are neighbors.`,
+        more: `Any die can also bring you ${has(14) ? 4 : 2} workers. At the end, every 2 workers you still have are 1 point.`,
+        art: <CardArt src={WORKER_IMAGE_URL} alt="Worker" />,
+      };
+    case 'silverling':
+      return {
+        ribbon: 'For the Black Market',
+        title: 'Silver',
+        detail: `Once per turn, 2 silver buy a tile from the Black Market${has(6) ? ' or from any depot' : ''}. You need no die for it.`,
+        more: 'You get silver from your mines after each phase, whenever you sell goods, and from a Bank. At the end, each silver you still have is 1 point.',
+        art: <CardArt src={COIN_IMAGE_URL} alt="Silver" />,
+      };
+    case 'black_market':
+      return {
+        ribbon: '2 silver, no die',
+        title: 'Black Market',
+        detail: 'Once per turn you may buy one of these tiles for 2 silver. It goes to your storage, and you place it with a die.',
+        more: 'New tiles come with every phase.',
+        art: <CardArt src={HEX_BACK_BLACK_URL} alt="" />,
+      };
+    case 'goods': {
+      const { colorIndex, count } = target;
+      return {
+        ribbon: `Goods for a ${colorIndex}`,
+        title: count === undefined ? GOODS_META[colorIndex].name : goodsWord(colorIndex, count),
+        detail: `A die with a ${colorIndex} sells all your ${goodsWord(colorIndex)} at once: ${playerCount} points for each piece, and ${me ? getSellSilver(me, count ?? 1) : 1} silver.`,
+        more: 'Ships bring goods from the depots. You can store 3 kinds. Goods you still have at the end are 1 point each.',
+        art: (
+          <img src={GOODS_IMAGE_URLS[colorIndex]} alt="" width={176} height={176}
+            style={{ objectFit: 'cover', borderRadius: 12, border: `3px solid ${GOODS_META[colorIndex].stroke}`, boxShadow: '0 8px 22px rgba(24, 12, 4, 0.5)' }} />
+        ),
+      };
+    }
+    case 'die': {
+      const { value, color } = target;
+      return {
+        ribbon: 'One die, one action',
+        title: `Your ${value}`,
+        detail: `It takes a tile from depot ${value}, places a stored tile on a space with a ${value}, sells your ${goodsWord(value)}, or gets you workers.`,
+        more: `Each worker you pay changes the number by ${step}. 6 and 1 are neighbors.`,
+        art: <DieFaceSvg value={value} color={color} size={116} />,
+      };
+    }
+    case 'white_die':
+      return {
+        ribbon: 'New goods in every round',
+        title: `The white die: ${target.value}`,
+        detail: `It is rolled at the start of every round, and says which depot gets new goods. Now it is depot ${target.value}.`,
+        more: 'A ship brings you the goods of a depot when you place it.',
+        art: <DieFaceSvg value={target.value} color="#fbf3dc" size={116} />,
+      };
+    case 'order':
+      return {
+        ribbon: 'The blue track',
+        title: 'Who goes first?',
+        detail: 'Every ship you place takes you one step ahead. In each round, whoever is ahead the most goes first.',
+        more: 'On the same step, the one who came last goes first.',
+        art: <HexTileSvg tile={{ id: 'order', category: 'ship' }} size={176} />,
+      };
+    case 'hex': {
+      const { category, dieValue } = target;
+      const pal = DIGI_TERRAIN[category];
+      return {
+        ribbon: 'Empty space',
+        title: `For ${AREA_WORDS[category].tile}, with a ${dieValue}`,
+        detail: `Place ${AREA_WORDS[category].tile} here with a die that shows ${dieValue}, next to a tile you have. Each worker you pay changes the die by ${has(8) ? 'up to 2' : '1'}.`,
+        more: CATEGORY_META[category].summary,
+        art: (
+          <svg width={150} height={150} viewBox="-36 -36 72 72" aria-hidden="true">
+            <polygon points={hexPoints(0, 0, 30)} fill={pal.emptyFill} stroke={pal.stroke} strokeWidth="2" />
+            <polygon points={hexPoints(0, 0, 26.7)} fill="none" stroke={pal.bevel} strokeWidth="1.2" strokeOpacity="0.65" />
+            <rect x="-13.5" y="-13.5" width="27" height="27" rx="5.5" fill="rgba(252, 245, 228, 0.86)" stroke="rgba(48, 28, 12, 0.55)" strokeWidth="1.2" />
+            <DiePipsGroup value={dieValue} scale={0.96} />
+          </svg>
+        ),
+      };
+    }
+  }
+}
+
+/** Something that can be done with the piece on the card, and what it costs. */
+export interface PieceOffer { label: string; onConfirm: () => void }
+
 export const ResourceInspectorModal: React.FC<{
   target: InspectorTarget | null;
   playerCount?: number;
+  me?: CobPlayerState | null;
   onClose: () => void;
-  /** Touch: the confirm button for the inspected piece (take / buy / sell), shown under its rules */
-  action?: { label: string; onConfirm: () => void } | null;
-  /** Touch: why the inspected piece cannot be taken, bought or sold right now */
+  offers?: readonly PieceOffer[];
+  /** What comes of it, or why nothing can be done with the piece right now. */
   note?: string | null;
-}> = ({ target, playerCount = 2, onClose, action = null, note = null }) => {
+}> = ({ target, playerCount = 2, me = null, onClose, offers = [], note = null }) => {
+  // The tap that opened the card must not press its button, too.
+  const fresh = useFreshScreen(target ? JSON.stringify(target) : 'closed', 600);
   if (!target) return null;
-
-  let ribbon = 'Inspector';
-  let title = '';
-  let detail = '';
-  let extraNote: string | null = null;
-  let artwork: React.ReactNode = null;
-
-  if (target.kind === 'tile') {
-    const { tile } = target;
-    const cat = CATEGORY_META[tile.category];
-    const bldg = tile.buildingType ? BUILDING_META[tile.buildingType] : null;
-    const anim = tile.animalType ? ANIMAL_META[tile.animalType] : null;
-    const km = tile.knowledgeId ? KNOWLEDGE_TILES[tile.knowledgeId] : null;
-
-    ribbon = `${cat.name}${tile.isBlackDepot ? ' • Black Market' : ''}`;
-    title = bldg
-      ? bldg.name
-      : anim
-      ? `${tile.animalCount ?? 2} ${anim.name}`
-      : km
-      ? `Knowledge #${km.id}: ${km.name}`
-      : cat.name;
-    detail = bldg ? bldg.summary : km ? km.description : cat.summary;
-    if (tile.category === 'building') {
-      extraNote =
-        'Rule: Max 1 of each Building type per connected city region (unless you own Knowledge #1).';
-    }
-    artwork = <HexTileSvg tile={tile} size={184} />;
-  } else if (target.kind === 'worker') {
-    ribbon = 'Resource Token • Die Modifier';
-    title = 'Worker Token (±1 Die)';
-    detail =
-      'Spend 1 Worker token to adjust any rolled die by +1 or -1 when taking from a Depot, placing a hex on your Estate, or selling Goods. Die values wrap circularly between 1 and 6!';
-    extraNote =
-      'Tips: Spend any die to gain +2 Workers (+4 with Knowledge #14, +1 Silverling with #13). Knowledge #8 makes each Worker shift by ±2! Every 2 leftover Workers score +1 VP at game end.';
-    artwork = (
-      <img
-        src={WORKER_IMAGE_URL}
-        alt="Worker Token"
-        style={{
-          width: 176,
-          height: 176,
-          objectFit: 'contain',
-          filter: 'drop-shadow(0 8px 18px rgba(24, 12, 4, 0.5))',
-          display: 'block',
-        }}
-      />
-    );
-  } else if (target.kind === 'silverling') {
-    ribbon = 'Currency • Black Market';
-    title = 'Silverling Coin';
-    detail =
-      'Once per turn — without spending a die — you may spend 2 Silverlings to purchase any 1 hex tile from the Central Black Market straight into your Tile Storage.';
-    extraNote =
-      'Income: Earn +1 Silverling per Silver Mine at the end of each Phase (A–E), +1 when selling Goods (+2 with Knowledge #3), or +2 immediately from building a Bank. Leftover Silverlings score +1 VP each at game end.';
-    artwork = (
-      <img
-        src={COIN_IMAGE_URL}
-        alt="Silverling Coin"
-        style={{
-          width: 184,
-          height: 184,
-          objectFit: 'contain',
-          filter: 'drop-shadow(0 8px 18px rgba(24, 12, 4, 0.5))',
-          display: 'block',
-        }}
-      />
-    );
-  } else if (target.kind === 'black_market') {
-    ribbon = 'Central Depot • Bonus Action';
-    title = 'The Black Market (2 Silverlings)';
-    detail =
-      'Once on your turn (as a free extra action requiring no die), spend 2 Silverlings to buy any dark-backed hex tile from the Central Black Market and place it directly into your Tile Storage.';
-    extraNote =
-      'Fresh Black Market tiles are stocked at the start of each Phase (4 in 2P, 6 in 3P, 8 in 4P). With Knowledge #6 (Open Markets), you can also spend 2 Silverlings to buy from numbered Depots 1–6!';
-    artwork = (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <img
-            src={COIN_IMAGE_URL}
-            alt="Silverling"
-            style={{ width: 72, height: 72, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
-          />
-          <img
-            src={COIN_IMAGE_URL}
-            alt="Silverling"
-            style={{ width: 72, height: 72, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
-          />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img
-            src={HEX_BACK_BLACK_URL}
-            alt="Black Market hex back"
-            style={{ width: 88, height: 88, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
-          />
-          <HexTileSvg tile={{ id: 'bm_preview', category: 'castle', isBlackDepot: true }} size={108} />
-        </div>
-      </div>
-    );
-  } else if (target.kind === 'goods') {
-    const gm = GOODS_META[target.colorIndex];
-    ribbon = `Trade Goods • Die ${target.colorIndex}`;
-    title = `${gm.name}${target.count !== undefined ? ` (×${target.count} Stored)` : ''}`;
-    detail = `Spend a die matching ${target.colorIndex} (or adjust with Workers) to sell ALL stored tiles of this Trade Good at once! Each sold tile scores +${playerCount} VP (${playerCount}-player game), plus you earn +1 Silverling (+2 with Knowledge #3).`;
-    extraNote =
-      'Collect Goods from numbered Depots by placing Ship tiles on your Estate. You can store up to 3 different Goods colors at once. Unsold Goods still score +1 VP each at game end!';
-    artwork = (
-      <img
-        src={GOODS_IMAGE_URLS[target.colorIndex]}
-        alt={gm.name}
-        style={{
-          width: 180,
-          height: 180,
-          objectFit: 'cover',
-          borderRadius: 12,
-          border: `3px solid ${gm.stroke}`,
-          boxShadow: '0 8px 22px rgba(24, 12, 4, 0.5)',
-          display: 'block',
-        }}
-      />
-    );
-  } else if (target.kind === 'hex') {
-    const cat = CATEGORY_META[target.category];
-    const pal = DIGI_TERRAIN[target.category];
-    ribbon = `Empty Estate Space • Die ${target.dieValue}`;
-    title = `${cat.name} Space [${target.dieValue}]`;
-    detail = `Only a ${cat.name} tile fits here. Place it with a die showing ${target.dieValue} (each Worker you spend shifts the die by 1), next to a tile already on the Estate.`;
-    extraNote = `${cat.name}: ${cat.summary}`;
-    artwork = (
-      <svg
-        width={150}
-        height={150}
-        viewBox="-36 -36 72 72"
-        style={{ display: 'block' }}
-        role="img"
-        aria-label={`Empty ${cat.name} space for die ${target.dieValue}`}
-      >
-        <polygon points={hexPoints(0, 0, 30)} fill={pal.emptyFill} stroke={pal.stroke} strokeWidth="2" />
-        <polygon
-          points={hexPoints(0, 0, 26.7)}
-          fill="none"
-          stroke={pal.bevel}
-          strokeWidth="1.2"
-          strokeOpacity="0.65"
-        />
-        <rect
-          x="-13.5"
-          y="-13.5"
-          width="27"
-          height="27"
-          rx="5.5"
-          fill="rgba(252, 245, 228, 0.86)"
-          stroke="rgba(48, 28, 12, 0.55)"
-          strokeWidth="1.2"
-        />
-        <DiePipsGroup value={target.dieValue} scale={0.96} />
-      </svg>
-    );
-  }
-
+  const { ribbon, title, detail, more, art } = describePiece(target, playerCount, me);
   return (
     <div className="modal-backdrop cob-modal-backdrop" style={{ zIndex: 135 }} onClick={onClose}>
-      <div
-        className="cob-parchment-panel cob-modal cob-inspector"
-        style={{ width: '92%', maxWidth: 540, padding: 20 }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <div
-          className="cob-burgundy-ribbon"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '8px 14px',
-            marginBottom: 16,
-          }}
-        >
-          <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            {ribbon}
-          </span>
-          <button
-            type="button"
-            className="cob-btn-wood cob-modal-close"
-            style={{ padding: '2px 7px' }}
-            onClick={onClose}
-            aria-label="Close inspector"
-          >
-            <X size={15} />
-          </button>
+      <div className="cob-parchment-panel cob-modal cob-inspector" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="cob-burgundy-ribbon cob-modal-head">
+          <span>{ribbon}</span>
+          <button type="button" className="cob-btn-wood cob-modal-close" onClick={onClose} aria-label={`Close: ${title}`}><X size={18} /></button>
         </div>
-
-        <div className="cob-inspector-body" style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <div className="cob-inspector-art" style={{ flexShrink: 0 }}>{artwork}</div>
-          <div className="cob-inspector-copy" style={{ flex: 1, minWidth: 220 }}>
-            <h3 className="font-display" style={{ margin: '0 0 8px', fontSize: 22, color: '#5c1018' }}>
-              {title}
-            </h3>
-            <p style={{ margin: 0, fontSize: 14, color: '#2c1b0e', lineHeight: 1.55, fontWeight: 500 }}>
-              {detail}
-            </p>
-            {extraNote && (
-              <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b4a2b', lineHeight: 1.45 }}>
-                {extraNote}
-              </p>
-            )}
+        <div className="cob-inspector-body">
+          <div className="cob-inspector-art">{art}</div>
+          <div className="cob-inspector-copy">
+            <h3 className="font-display">{title}</h3>
+            <p>{detail}</p>
+            {more && <p className="is-more">{more}</p>}
           </div>
         </div>
-
-        {/* Touch: confirm the take / buy / sale here, or read why it is not possible yet */}
-        {(action || note) && (
-          <div className="cob-inspector-cta">
-            {note && <p className="cob-inspector-note">{note}</p>}
-            {action && (
-              <button type="button" className="cob-btn-burgundy cob-inspector-confirm" onClick={action.onConfirm}>
-                {action.label}
-              </button>
-            )}
+        {(offers.length > 0 || note) && (
+          <div className="cob-inspector-cta" {...fresh}>
+            {note && <p>{note}</p>}
+            {offers.map((o, i) => (
+              <button key={o.label} type="button" autoFocus={i === 0} className="cob-btn-burgundy" onClick={o.onConfirm}>{o.label}</button>
+            ))}
           </div>
         )}
       </div>
@@ -968,351 +873,128 @@ export const ResourceInspectorModal: React.FC<{
   );
 };
 
-// Backwards-compatible wrapper for tile-only callers
-export const TileInspectorModal: React.FC<{
-  tile: HexTile | null;
-  onClose: () => void;
-}> = ({ tile, onClose }) => (
-  <ResourceInspectorModal
-    target={tile ? { kind: 'tile', tile } : null}
-    onClose={onClose}
-  />
+// === ALL THE RULES ===
+const HelpBox: React.FC<{ art?: React.ReactNode; title: string; children: React.ReactNode }> = ({ art, title, children }) => (
+  <div className="cob-parchment-inset cob-help-box">
+    {art && <div>{art}</div>}
+    <div>
+      <strong>{title}</strong>
+      {children}
+    </div>
+  </div>
 );
 
-// === FULL VISUAL ICON & RULES HELP GUIDE MODAL (PARCHMENT & BURGUNDY STYLE) ===
+const HELP_TABS = [
+  ['tiles', 'Dice and tiles'],
+  ['buildings', 'Buildings'],
+  ['yellow', 'Yellow tiles'],
+  ['points', 'Points'],
+  ['expansions', 'Expansions'],
+] as const;
+
+const SAMPLE_TILES: HexTile[] = [
+  { id: 'help_a', category: 'animal', animalType: 'cow', animalCount: 4 },
+  { id: 'help_s', category: 'ship' },
+  { id: 'help_c', category: 'castle' },
+  { id: 'help_m', category: 'mine' },
+  { id: 'help_b', category: 'building', buildingType: 'city_hall' },
+  { id: 'help_k', category: 'knowledge', knowledgeId: 8 },
+];
+
 export const IconHelpModal: React.FC<{
   open: boolean;
   playerCount: number;
   onClose: () => void;
 }> = ({ open, playerCount, onClose }) => {
-  const [tab, setTab] = useState<'terrains' | 'buildings' | 'knowledge' | 'shields' | 'scoring'>('terrains');
-
+  const [tab, setTab] = useState<(typeof HELP_TABS)[number][0]>('tiles');
   if (!open) return null;
-
-  const sampleTiles: { cat: TileKind; tile: HexTile }[] = [
-    { cat: 'castle', tile: { id: 'help_c', category: 'castle' } },
-    { cat: 'mine', tile: { id: 'help_m', category: 'mine' } },
-    { cat: 'ship', tile: { id: 'help_s', category: 'ship' } },
-    { cat: 'animal', tile: { id: 'help_a', category: 'animal', animalType: 'cow', animalCount: 4 } },
-    { cat: 'building', tile: { id: 'help_b', category: 'building', buildingType: 'city_hall' } },
-    { cat: 'knowledge', tile: { id: 'help_k', category: 'knowledge', knowledgeId: 8 } },
-    { cat: 'inn', tile: { id: 'help_i', category: 'inn', isBlackDepot: true } },
-  ];
+  const token = (src: string) => <img src={src} alt="" width={44} height={44} style={{ objectFit: 'contain' }} />;
 
   return (
-    <div className="modal-backdrop cob-modal-backdrop" style={{ zIndex: 120 }} onClick={onClose}>
-      <div
-        className="cob-parchment-panel cob-modal cob-help"
-        style={{
-          width: '94%',
-          maxWidth: 880,
-          maxHeight: '88dvh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 18,
-        }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Piece and Icon Guide"
-      >
-        <div
-          className="cob-burgundy-ribbon cob-help-head"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '10px 16px',
-            marginBottom: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <HelpCircle className="cob-help-icon" size={20} color="#fde047" />
-            <h2 className="font-display cob-help-title" style={{ margin: 0, fontSize: 20, color: '#fde9b2' }}>
-              The Castles of Burgundy — Piece &amp; Icon Guide
-            </h2>
-          </div>
-          <button type="button" className="cob-btn-wood cob-modal-close" onClick={onClose} aria-label="Close guide">
-            <X size={14} /> Close
-          </button>
+    <div className="modal-backdrop cob-modal-backdrop" style={{ zIndex: 135 }} onClick={onClose}>
+      <div className="cob-parchment-panel cob-modal cob-help" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="All the rules">
+        <div className="cob-burgundy-ribbon cob-modal-head">
+          <h2 className="font-display">All the rules</h2>
+          <button type="button" className="cob-btn-wood cob-modal-close" onClick={onClose} aria-label="Close: All the rules"><X size={18} /></button>
         </div>
 
-        {/* Tab Bar */}
-        <div className="cob-help-tabs" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-          {(
-            [
-              ['terrains', 'Terrains & Die Actions'],
-              ['buildings', 'Buildings'],
-              ['knowledge', 'Knowledge Tiles'],
-              ['shields', 'Shields & Expansions'],
-              ['scoring', 'Scoring & Phases'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={tab === id ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-              style={{ fontSize: 12.5, padding: '6px 12px' }}
-              onClick={() => setTab(id)}
-            >
+        <div className="cob-help-tabs" role="tablist" aria-label="Rules">
+          {HELP_TABS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'cob-btn-burgundy' : 'cob-btn-parchment'} onClick={() => setTab(id)}>
               {label}
             </button>
           ))}
         </div>
 
-        <div style={{ overflowY: 'auto', flex: 1, paddingRight: 4 }}>
-          {tab === 'terrains' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div
-                className="cob-parchment-inset"
-                style={{
-                  padding: 12,
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <DieFaceSvg value={4} color="#2563eb" size={36} />
-                  <div style={{ fontSize: 12 }}>
-                    <strong style={{ color: '#5c1018' }}>Your 2 Dice</strong>
-                    <div style={{ color: '#452b15' }}>
-                      Spend each die for 1 action: Take a Hex from a matching Depot, Place a stored Hex onto a matching Estate pip, Sell matching Goods, or Take +2 Workers.
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <img
-                    src={WORKER_IMAGE_URL}
-                    alt="Worker token"
-                    style={{
-                      width: 38,
-                      height: 38,
-                      objectFit: 'contain',
-                      filter: 'drop-shadow(0 2px 3px rgba(24,12,4,0.45))',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div style={{ fontSize: 12 }}>
-                    <strong style={{ color: '#5c1018' }}>Workers (±1 Die)</strong>
-                    <div style={{ color: '#452b15' }}>
-                      Automatically spend 1 Worker per ±1 die shift (wraps <strong>1 ↔ 6</strong>!). With Knowledge #8, each Worker shifts by ±2!
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <img
-                    src={COIN_IMAGE_URL}
-                    alt="Silverling coin"
-                    style={{
-                      width: 38,
-                      height: 38,
-                      objectFit: 'contain',
-                      filter: 'drop-shadow(0 2px 3px rgba(24,12,4,0.45))',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div style={{ fontSize: 12 }}>
-                    <strong style={{ color: '#5c1018' }}>Silverlings (Black Market)</strong>
-                    <div style={{ color: '#452b15' }}>
-                      Once per turn (no die needed!), spend <strong>2 Silverlings</strong> to buy any hex from the Central Black Depot straight into storage.
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 9 }}>
-                {sampleTiles.map(({ cat, tile }) => {
-                  const m = CATEGORY_META[cat];
-                  return (
-                    <div
-                      key={cat}
-                      className="cob-parchment-inset"
-                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}
-                    >
-                      <div style={{ flexShrink: 0 }}>
-                        <HexTileSvg tile={tile} size={62} />
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 800, color: '#5c1018', fontSize: 14 }}>
-                          {m.name}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#3b2412', lineHeight: 1.4 }}>
-                          {m.summary}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="cob-parchment-inset" style={{ padding: 12 }}>
-                <div style={{ fontWeight: 800, fontSize: 12.5, color: '#5c1018', marginBottom: 8 }}>
-                  GOODS CRATES (Match Die 1–6 to Sell for {playerCount} VP each + 1 Silverling)
-                </div>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  {([1, 2, 3, 4, 5, 6] as const).map((c) => (
-                    <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
-                      <GoodsCrateBadge colorIndex={c} size={24} />
-                      <span>{GOODS_META[c].name}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'buildings' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 9 }}>
-              {[...ALL_BUILDINGS, 'white_castle' as const, 'crane' as const].map((bt) => {
-                const m = BUILDING_META[bt];
-                return (
-                  <div
-                    key={bt}
-                    className="cob-parchment-inset"
-                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}
-                  >
-                    <div style={{ flexShrink: 0 }}>
-                      <HexTileSvg tile={{ id: `help_${bt}`, category: 'building', buildingType: bt, isBlackDepot: bt === 'crane' }} size={64} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: '#5c1018' }}>{m.name}</div>
-                      <div style={{ fontSize: 12, color: '#3b2412', lineHeight: 1.4 }}>{m.summary}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {tab === 'knowledge' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 8 }}>
-              {Object.values(KNOWLEDGE_TILES).map((km) => (
-                <div
-                  key={km.id}
-                  className="cob-parchment-inset"
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 8 }}
-                >
-                  <div style={{ flexShrink: 0 }}>
-                    <HexTileSvg tile={{ id: `hk_${km.id}`, category: 'knowledge', knowledgeId: km.id }} size={54} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 12.5, color: km.kind === 'endgame' ? '#6d141c' : '#3b2412' }}>
-                      #{km.id} {km.name}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: '#4c321a', lineHeight: 1.35 }}>
-                      {km.description}
-                    </div>
-                  </div>
-                </div>
+        <div className="cob-help-body" key={tab}>
+          {tab === 'tiles' && (
+            <>
+              <HelpBox title="Your two dice" art={<DieFaceSvg value={4} color="#2563eb" size={42} />}>
+                Each die does one thing: take a tile from the depot with its number, place a stored tile on a space with its number, sell the goods with its number, or get 2 workers.
+              </HelpBox>
+              <HelpBox title="Workers" art={token(WORKER_IMAGE_URL)}>Each worker you pay changes a die by 1, up or down. 6 and 1 are neighbors.</HelpBox>
+              <HelpBox title="Silver" art={token(COIN_IMAGE_URL)}>Once per turn, 2 silver buy a tile from the Black Market. You need no die for it.</HelpBox>
+              <HelpBox title="Where a tile may go" art={token(HEX_BACK_BLACK_URL)}>
+                A new tile waits in your storage, which holds 3. It goes on an empty space of its color, next to a tile you have.
+              </HelpBox>
+              <HelpBox title="Goods" art={<GoodsCrateBadge colorIndex={3} size={42} />}>
+                Ships bring them. A die sells all goods with its number at once: {playerCount} points for each piece, and 1 silver.
+              </HelpBox>
+              <HelpBox title="Who goes first" art={<span className="cob-turn-chip">1st</span>}>
+                Whoever has moved ahead the most with ships. On the same step, the one who came last goes first.
+              </HelpBox>
+              {SAMPLE_TILES.map((tile) => (
+                <HelpBox key={tile.id} title={CATEGORY_META[tile.category].name} art={<HexTileSvg tile={tile} size={62} />}>{CATEGORY_META[tile.category].summary}</HelpBox>
               ))}
-            </div>
+            </>
           )}
 
-          {tab === 'shields' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="cob-parchment-inset" style={{ padding: 12, fontSize: 12.5, color: '#3b2412', lineHeight: 1.5 }}>
-                <strong style={{ color: '#5c1018' }}>The Shields.</strong> With both dice unspent, turn them into a pair
-                (Workers may help) and take a Shield from that Depot instead of your 2 actions. Place it on one of your
-                Castles, replacing any Shield there. At the end of every phase, before Mines pay out, each Shield costs
-                1 Silverling or leaves the game. A Shield overrides a Knowledge tile with the same effect.
-                <br />
-                <strong style={{ color: '#5c1018' }}>The Inns.</strong> One Inn joins the stack beside the Black Market
-                each phase and costs 2 Silverlings, using your one purchase for the turn.
-                <br />
-                <strong style={{ color: '#5c1018' }}>The Border Posts.</strong> On Estate #11, connecting 2 posts scores
-                the current phase bonus. The 3rd post scores it again, plus the large bonus for the first player and the
-                small bonus for the second.
-                <br />
-                <strong style={{ color: '#5c1018' }}>Geese.</strong> They score 2 VP plus one other livestock type in the
-                pasture, and 2 VP again whenever you add livestock there. They count as a species for #24.
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 8 }}>
-                {Object.values(SHIELD_META).map((s) => (
-                  <div key={s.kind} className="cob-parchment-inset" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}>
-                    <img src={SHIELD_IMAGE_URLS[s.kind]} alt="" width={50} height={57} />
-                    <div style={{ fontSize: 12, color: '#3b2412', lineHeight: 1.4 }}>
-                      <strong style={{ color: '#5c1018', fontSize: 13 }}>
-                        {s.name} (+{s.endVp} VP)
-                      </strong>
-                      <div>{s.description}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {tab === 'buildings' && [...ALL_BUILDINGS, 'white_castle' as const, 'crane' as const].map((bt) => (
+            <HelpBox key={bt} title={BUILDING_META[bt].name} art={<HexTileSvg tile={{ id: `help_${bt}`, category: 'building', buildingType: bt, isBlackDepot: bt === 'crane' }} size={64} />}>
+              {BUILDING_META[bt].summary}
+            </HelpBox>
+          ))}
+
+          {tab === 'yellow' && Object.values(KNOWLEDGE_TILES).map((km) => (
+            <HelpBox key={km.id} title={km.name} art={<HexTileSvg tile={{ id: `hk_${km.id}`, category: 'knowledge', knowledgeId: km.id }} size={62} />}>{km.description}</HelpBox>
+          ))}
+
+          {tab === 'points' && (
+            <>
+              <HelpBox title="Fill an area">
+                When you fill the last space of an area, you get points for its size, and extra points for the phase.
+                <ul className="cob-help-chips">{[1, 2, 3, 4, 5, 6, 7, 8].map((size) => <li key={size}>{count(size, 'space')}: {getRegionSizeVp(size)}</li>)}</ul>
+                <ul className="cob-help-chips">{PHASE_LETTERS.map((phase) => <li key={phase} className="is-phase">Phase {phase}: {PHASE_COMPLETION_BONUS[phase]}</li>)}</ul>
+              </HelpBox>
+              <HelpBox title="Fill a color">
+                The first player to fill all spaces of a color gets {getColorBonusVp(playerCount, 'large')} points, the second one {getColorBonusVp(playerCount, 'small')}.
+              </HelpBox>
+              <HelpBox title="At the end">
+                1 point for each silver, for each piece of goods and for every 2 workers you still have, and the points of your yellow tiles and shields.
+              </HelpBox>
+              <HelpBox title="With equal points">Whoever has more empty spaces wins. If that is equal, too, whoever is later in the turn order.</HelpBox>
+            </>
           )}
 
-          {tab === 'scoring' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="cob-parchment-inset" style={{ padding: 12 }}>
-                <div style={{ fontWeight: 800, color: '#5c1018', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <BookOpen size={14} /> Completing a Connected Color Region
-                </div>
-                <p style={{ margin: '0 0 8px', fontSize: 12.5, color: '#3b2412' }}>
-                  Filling the last empty hex of any connected same-color region immediately scores <strong>Region Size VP + Current Phase Bonus VP</strong>!
-                </p>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((sz) => (
-                    <span
-                      key={sz}
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        background: '#3d2211',
-                        color: '#fde9b2',
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                      }}
-                    >
-                      {sz} Hex{sz > 1 ? 'es' : ''}: +{getRegionSizeVp(sz)} VP
-                    </span>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {PHASE_LETTERS.map((ph) => (
-                    <span
-                      key={ph}
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        background: '#6d141c',
-                        color: '#fde9b2',
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                      }}
-                    >
-                      Phase {ph}: +{PHASE_COMPLETION_BONUS[ph]} VP
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="cob-parchment-inset" style={{ padding: 12 }}>
-                <div style={{ fontWeight: 800, color: '#5c1018', marginBottom: 6 }}>
-                  Color Completion Bonus Tiles ({playerCount} Players)
-                </div>
-                <p style={{ margin: 0, fontSize: 12.5, color: '#3b2412' }}>
-                  1st player to fill ALL spaces of a single color claims the{' '}
-                  <strong>Large Bonus (+{getColorBonusVp(playerCount, 'large')} VP)</strong>.
-                  2nd player claims the{' '}
-                  <strong>Small Bonus (+{getColorBonusVp(playerCount, 'small')} VP)</strong>.
-                </p>
-              </div>
-
-              <div className="cob-parchment-inset" style={{ padding: 12 }}>
-                <div style={{ fontWeight: 800, color: '#5c1018', marginBottom: 6 }}>
-                  End-of-Game Final Scoring
-                </div>
-                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: '#3b2412', lineHeight: 1.6 }}>
-                  <li><strong>Unsold Goods:</strong> +1 VP each</li>
-                  <li><strong>Leftover Silverlings:</strong> +1 VP each</li>
-                  <li><strong>Leftover Workers:</strong> +1 VP per 2 Workers</li>
-                  <li><strong>Yellow Endgame Knowledge Tiles (#15–#26, #29):</strong> Scored per tile condition</li>
-                  <li><strong>Tie-breaker:</strong> Fewest empty spaces remaining on your Estate!</li>
-                </ul>
-              </div>
-            </div>
+          {tab === 'expansions' && (
+            <>
+              <HelpBox title="Shields">
+                Before you use a die, both dice together can take a shield from a depot. Both must show its number, and workers can change them. It goes on one of your
+                castles. After every phase each shield costs 1 silver, or it is gone. A shield and a yellow tile that do the same do not add up.
+              </HelpBox>
+              <HelpBox title="Inns" art={<HexTileSvg tile={{ id: 'help_i', category: 'inn', isBlackDepot: true }} size={62} />}>
+                Each phase one more inn lies next to the Black Market. It costs 2 silver, like the other tiles there. {CATEGORY_META.inn.summary}
+              </HelpBox>
+              <HelpBox title="Border Posts">
+                On this map, connecting 2 posts gives you the extra points of the phase. The third one gives them again, and a bonus for the first two players who have all three.
+              </HelpBox>
+              <HelpBox title="Geese" art={<HexTileSvg tile={{ id: 'help_g', category: 'animal', animalType: 'goose', animalCount: 2, isBlackDepot: true }} size={62} />}>
+                They give 2 points, and one other kind of animal in the pasture scores once more. They give 2 points again whenever you add animals there.
+              </HelpBox>
+              {Object.values(SHIELD_META).map((s) => (
+                <HelpBox key={s.kind} title={`${s.name}: ${s.endVp} points`} art={<img src={SHIELD_IMAGE_URLS[s.kind]} alt="" width={50} height={57} />}>{s.description}</HelpBox>
+              ))}
+            </>
           )}
         </div>
       </div>

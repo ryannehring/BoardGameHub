@@ -472,7 +472,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-1',
     number: 1,
     name: 'Mission 1: The Call of the Ocean',
-    subtitle: 'Learn the ropes — Sonar, Journals, and Conservation all shine equally.',
+    subtitle: 'Right for a first evening: every kind of action counts.',
     columns: 5,
     startingZones: [
       { col: 1, depth: 1, zoneId: 'volcanic-island' },
@@ -484,15 +484,15 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([20, 30, 45, 65]),
     impactHexes: IMPACT_1,
     goals: [
-      goal('m1-g1', 'Goal 1: Discover', '1 VP per Sonar disc in the ocean (+5 / +3 leader)', [5, 3], [8, 12, 15, 18], {
+      goal('m1-g1', 'Goal 1: Discover', '1 point for each of your sonar discs', [5, 3], [8, 12, 15, 18], {
         kind: 'count', per: 'disc', sites: ['sonar'],
-      }),
-      goal('m1-g2', 'Goal 2: Journal', '1 VP per Journal disc in the ocean (+3 / +1 leader)', [3, 1], [5, 8, 11, 13], {
+      }, { counts: 'Sonar discs' }),
+      goal('m1-g2', 'Goal 2: Journal', '1 point for each of your journal discs', [3, 1], [5, 8, 11, 13], {
         kind: 'count', per: 'disc', sites: ['journal'],
-      }),
-      goal('m1-g3', 'Goal 3: Conserve', '1 VP per Conservation disc in the ocean (+7 / +4 leader)', [7, 4], [6, 10, 14, 17], {
+      }, { counts: 'Journal discs' }),
+      goal('m1-g3', 'Goal 3: Conserve', '1 point for each of your conserve discs', [7, 4], [6, 10, 14, 17], {
         kind: 'count', per: 'disc', sites: ['conserve'],
-      }),
+      }, { counts: 'Conserve discs' }),
     ],
     printed: {
       rules: [],
@@ -504,7 +504,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-2',
     number: 2,
     name: 'Mission 2: Maps and Charts',
-    subtitle: 'Push east across the open ocean and chart the uncharted depths.',
+    subtitle: 'Explore the ocean to the east, and chart its depths.',
     columns: 5,
     startingZones: [
       { col: 0, depth: 1, zoneId: 'sea-star' },
@@ -516,24 +516,24 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([20, 30, 40, 50]),
     impactHexes: IMPACT_2,
     goals: [
-      goal('m2-g1', 'Goal 1: Map the Ocean Currents', '1 VP per Sonar disc in columns B & C (+4 / +2 leader)', [4, 2], [7, 11, 14, 17], {
+      goal('m2-g1', 'Goal 1: Map the Ocean Currents', '1 point for each of your sonar discs in columns B and C', [4, 2], [7, 11, 14, 17], {
         kind: 'count', per: 'disc', sites: ['sonar'], cols: [1, 2],
-      }),
-      goal('m2-g2', 'Goal 2: Explore the Far Reaches', '1 VP per disc or Vessel in columns D & E (+7 / +4 leader)', [7, 4], [10, 14, 18, 22], {
+      }, { counts: 'Sonar discs in columns B and C' }),
+      goal('m2-g2', 'Goal 2: Explore the Far Reaches', '1 point for each of your discs and submarines in columns D and E', [7, 4], [10, 14, 18, 22], {
         kind: 'count', per: 'disc', vessels: true, cols: [3, 4],
-      }),
+      }, { counts: 'Discs and submarines in columns D and E' }),
       goal(
         'm2-g3',
         'Goal 3: Chart the Ocean Topography',
-        '1 VP per zone at depths 2/3/4 where you have a disc (+2 / +1 leader)',
+        '1 point for each zone at depth 2, 3 or 4 where you have a disc',
         [2, 1],
         [8, 10, 11, 12],
         { kind: 'count', per: 'zone', depths: [2, 3, 4] },
-        { coopCheck: 'distinct-zones' }
+        { coopCheck: 'distinct-zones', counts: 'Zones at depth 2, 3 or 4 with a disc of anybody' }
       ),
     ],
     printed: {
-      rules: ['Co-op Goal 3 counts the zones at depths 2-4 where any player has a disc.'],
+      rules: [],
       mustPlaceImpact: true,
       impactBoard: { aspect: 1.3901, hexWidth: IMPACT_HEX_WIDTH },
     },
@@ -542,7 +542,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-3',
     number: 3,
     name: 'Mission 3: The Oceanic Journal',
-    subtitle: 'Race to publish Journals and dominate scientific fields.',
+    subtitle: 'Publish as many journals as you can.',
     columns: 5,
     startingZones: [
       { col: 2, depth: 1, zoneId: 'sea-star' },
@@ -554,27 +554,26 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([15, 30, 45, 60]),
     impactHexes: IMPACT_3,
     goals: [
-      goal('m3-g1', 'Goal 1: Survey the Shallows', '1 VP per Sonar disc at depths 1/2 (+6 / +3 leader)', [6, 3], [7, 11, 14, 17], {
+      goal('m3-g1', 'Goal 1: Survey the Shallows', '1 point for each of your sonar discs at depth 1 or 2', [6, 3], [7, 11, 14, 17], {
         kind: 'count', per: 'disc', sites: ['sonar'], depths: [1, 2],
-      }),
-      goal('m3-g2', 'Goal 2: Journal the Depths', '1 VP per Journal disc or Vessel at depths 3/4/5 (+4 / +2 leader)', [4, 2], [7, 13, 18, 22], {
+      }, { counts: 'Sonar discs at depth 1 or 2' }),
+      goal('m3-g2', 'Goal 2: Journal the Depths', '1 point for each of your journal discs and submarines at depth 3, 4 or 5', [4, 2], [7, 13, 18, 22], {
         kind: 'count', per: 'disc', sites: ['journal'], vessels: true, depths: [3, 4, 5],
-      }),
+      }, { counts: 'Journal discs and submarines at depth 3, 4 or 5' }),
       goal(
         'm3-g3',
         'Goal 3: Dedicated Research',
-        '1 VP per Field symbol of your most-owned type (+2 VP for the most of each Field)',
+        '1 point for each field symbol of the kind you have most of. Whoever has the most of a kind gets 2 more',
         [2, 0],
         [7, 6, 5, 4],
         { kind: 'best-field' },
-        { coopCheck: 'each-player', fieldMajorityBonus: 2 }
+        { coopCheck: 'each-player', fieldMajorityBonus: 2, counts: 'Field symbols of one kind, for each player' }
       ),
     ],
     printed: {
       rules: [
-        'Each player picks a depth-1 Launch zone in turn order. Later Vessels may launch at any depth-1 zone.',
-        'Field symbols on the Impact board give no instant reward; they count as yours for Goal 3.',
-        'Co-op Goal 3: each player must reach the target on their own.',
+        'Everybody chooses where each submarine starts: any zone at depth 1.',
+        'Field symbols on the Impact board count as yours for Goal 3.',
       ],
       mustPlaceImpact: true,
       chooseInitialLaunch: true,
@@ -586,7 +585,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-4',
     number: 4,
     name: 'Mission 4: Better Than You Found It',
-    subtitle: 'Protect habitats at every depth and on both edges of the ocean.',
+    subtitle: 'Protect nature at every depth and on both edges of the ocean.',
     columns: 5,
     startingZones: [
       { col: 1, depth: 1, zoneId: 'random' },
@@ -598,19 +597,19 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([20, 35, 50, 70]),
     impactHexes: IMPACT_4,
     goals: [
-      goal('m4-g1', 'Goal 1: Protected Habitats', '1 VP per Conservation disc at depths 1/2/3 (+6 / +3 leader)', [6, 3], [7, 11, 15, 18], {
+      goal('m4-g1', 'Goal 1: Protected Habitats', '1 point for each of your conserve discs at depth 1, 2 or 3', [6, 3], [7, 11, 15, 18], {
         kind: 'count', per: 'disc', sites: ['conserve'], depths: [1, 2, 3],
-      }),
-      goal('m4-g2', 'Goal 2: Broaden Your Horizons', '1 VP per disc or Vessel in columns A and E (+7 / +4 leader)', [7, 4], [10, 14, 18, 22], {
+      }, { counts: 'Conserve discs at depth 1, 2 or 3' }),
+      goal('m4-g2', 'Goal 2: Broaden Your Horizons', '1 point for each of your discs and submarines in columns A and E', [7, 4], [10, 14, 18, 22], {
         kind: 'count', per: 'disc', vessels: true, cols: [0, 4],
-      }),
-      goal('m4-g3', 'Goal 3: Discover the Ocean Floor', '1 VP per disc at depths 4/5 (+4 / +2 leader)', [4, 2], [5, 9, 12, 14], {
+      }, { counts: 'Discs and submarines in columns A and E' }),
+      goal('m4-g3', 'Goal 3: Discover the Ocean Floor', '1 point for each of your discs at depth 4 or 5', [4, 2], [5, 9, 12, 14], {
         kind: 'count', per: 'disc', depths: [4, 5],
-      }),
+      }, { counts: 'Discs at depth 4 or 5' }),
     ],
     printed: {
       rules: [
-        'Once per zone (for all players together), an Impact gained directly from a Conserve there may go in the pink 3 VP hex.',
+        'An Impact marker that a Conserve brings may go on the pink space for 3 points. Each zone gives this only once, for all players together.',
       ],
       impactBoard: { aspect: 1.3904, hexWidth: IMPACT_HEX_WIDTH },
     },
@@ -619,7 +618,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-5',
     number: 5,
     name: 'Mission 5: Fallen Star',
-    subtitle: 'A wide, shallow ocean: seven columns, three depths.',
+    subtitle: 'A wide and shallow ocean: seven columns, three depths.',
     columns: 7,
     startingZones: [
       { col: 0, depth: 1, zoneId: 'atoll' },
@@ -632,21 +631,21 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([15, 30, 45, 60]),
     impactHexes: IMPACT_5,
     goals: [
-      goal('m5-g1', 'Goal 1: Search the Near Shallows', '1 VP per Sonar disc or Vessel in columns A and B (+2 / +1 leader)', [2, 1], [7, 11, 14, 16], {
+      goal('m5-g1', 'Goal 1: Search the Near Shallows', '1 point for each of your sonar discs and submarines in columns A and B', [2, 1], [7, 11, 14, 16], {
         kind: 'count', per: 'disc', sites: ['sonar'], vessels: true, cols: [0, 1],
-      }),
-      goal('m5-g2', 'Goal 2: Journal the Distant Shoals', '1 VP per Journal disc or Vessel in columns E, F and G (+2 / +1 leader)', [2, 1], [6, 11, 15, 18], {
+      }, { counts: 'Sonar discs and submarines in columns A and B' }),
+      goal('m5-g2', 'Goal 2: Journal the Distant Shoals', '1 point for each of your journal discs and submarines in columns E, F and G', [2, 1], [6, 11, 15, 18], {
         kind: 'count', per: 'disc', sites: ['journal'], vessels: true, cols: [4, 5, 6],
-      }),
-      goal('m5-g3', 'Goal 3: Restore Habitats', '1 VP per Conservation disc at depths 2/3 (+4 / +2 leader)', [4, 2], [8, 13, 16, 18], {
+      }, { counts: 'Journal discs and submarines in columns E, F and G' }),
+      goal('m5-g3', 'Goal 3: Restore Habitats', '1 point for each of your conserve discs at depth 2 or 3', [4, 2], [8, 13, 16, 18], {
         kind: 'count', per: 'disc', sites: ['conserve'], depths: [2, 3],
-      }),
+      }, { counts: 'Conserve discs at depth 2 or 3' }),
     ],
     printed: {
       rules: [
-        'Seven columns. Depths 4 and 5 are not used.',
-        'Every Vessel may launch at any depth-1 zone. Pick your first Launch zone in turn order.',
-        'The Impact board is two dolphins. All your markers go on one of them: your first marker decides which.',
+        'This ocean has seven columns, but only depths 1 to 3.',
+        'Everybody chooses where each submarine starts: any zone at depth 1.',
+        'The Impact board shows two dolphins. Your first marker decides which one is yours: all your markers go there.',
       ],
       impactBoard: { aspect: 1.4084, hexWidth: IMPACT_HEX_WIDTH },
       removeDepths: [4, 5],
@@ -659,7 +658,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-6',
     number: 6,
     name: 'Mission 6: Star Search',
-    subtitle: 'Search the whole ocean and find the Fallen Star.',
+    subtitle: 'Somewhere down there lies the Fallen Star. Who finds it?',
     columns: 5,
     startingZones: [
       { col: 0, depth: 1, zoneId: 'atoll' },
@@ -673,13 +672,14 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([15, 25, 35, 45]),
     impactHexes: IMPACT_6,
     goals: [
-      goal('m6-g1', 'Goal 1: Investigate the Ocean', '1 VP per zone at depths 2/3/4 where you have a disc (+4 / +2 leader)', [4, 2], [8, 10, 11, 12], {
+      goal('m6-g1', 'Goal 1: Investigate the Ocean', '1 point for each zone at depth 2, 3 or 4 where you have a disc', [4, 2], [8, 10, 11, 12], {
         kind: 'count', per: 'zone', depths: [2, 3, 4],
-      }, { coopCheck: 'distinct-zones' }),
-      goal('m6-g2', 'Goal 2: Scour Every Sector', '1 VP per zone you discovered; +2 VP each for most in depth 3, depth 4, depth 5, column B and column D', [0, 0], [17, 19, 22, 24], {
+      }, { coopCheck: 'distinct-zones', counts: 'Zones at depth 2, 3 or 4 with a disc of anybody' }),
+      goal('m6-g2', 'Goal 2: Scour Every Sector', '1 point for each zone you discovered. Whoever discovered the most at depth 3, at depth 4, at depth 5, in column B or in column D gets 2 more each time', [0, 0], [17, 19, 22, 24], {
         kind: 'discovered',
       }, {
         coopCheck: 'ocean-zones',
+        counts: 'Zones in the ocean',
         majorities: [
           { depth: 3, vp: 2 },
           { depth: 4, vp: 2 },
@@ -688,17 +688,18 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
           { col: 3, vp: 2 },
         ],
       }),
-      goal('m6-g3', 'Goal 3: Find the Fallen Star', 'The player who discovers the Fallen Star gains 3 VP and picks Conservation or Journal: 1 VP per disc of that type for everyone', [0, 0], [5, 5, 4, 4], {
+      goal('m6-g3', 'Goal 3: Find the Fallen Star', 'Whoever discovers the Fallen Star gets 3 points and chooses what counts for everybody: conserve discs or journal discs', [0, 0], [5, 5, 4, 4], {
         kind: 'milestone', key: 'discover-zone:fallen-star',
       }, {
         coopCheck: 'by-round',
         coopMilestone: 'discover-zone:fallen-star',
+        counts: 'Discover the Fallen Star',
         chooserVp: 3,
         options: [
           {
             id: 'conserve',
-            label: 'Conservation',
-            description: '1 VP per Conservation disc',
+            label: 'Conserve discs',
+            description: '1 point for each of your conserve discs',
             rule: { kind: 'count', per: 'disc', sites: ['conserve'] },
             coopThresholds: four([5, 5, 4, 4]),
             coopCheck: 'by-round',
@@ -706,8 +707,8 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
           },
           {
             id: 'journal',
-            label: 'Journal',
-            description: '1 VP per Journal disc',
+            label: 'Journal discs',
+            description: '1 point for each of your journal discs',
             rule: { kind: 'count', per: 'disc', sites: ['journal'] },
             coopThresholds: four([5, 5, 4, 4]),
             coopCheck: 'by-round',
@@ -718,10 +719,10 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     ],
     printed: {
       rules: [
-        'Every Vessel may launch at any depth-1 zone. Pick your first Launch zone in turn order.',
-        'Once you have an Impact marker, each Impact moves one of your markers to an adjacent empty hex and gives that hex’s reward.',
-        'Scoring hexes are closed until the Fallen Star is discovered. A marker in the same column as the Fallen Star is worth 2 VP more.',
-        'You may start a new marker only if each of yours has no legal move or is in the deepest empty scoring hex of its column.',
+        'Everybody chooses where each submarine starts: any zone at depth 1.',
+        'Impact markers move here: each new Impact takes one of your markers to an empty space next to it, and you get what is there.',
+        'The spaces with points are closed until somebody discovers the Fallen Star. A marker in the column of the Fallen Star is worth 2 points more.',
+        'You may start another marker only when none of yours can move on, or when all are as deep as they can get.',
       ],
       impactBoard: { aspect: 1.7441, hexWidth: IMPACT_HEX_WIDTH },
       shuffleIn: { zoneId: 'fallen-star', depth: 5, where: 'top4-for-1-2p' },
@@ -737,7 +738,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-7',
     number: 7,
     name: 'Mission 7: Recover the Fallen Star',
-    subtitle: 'Build a chain down column C and bring the Fallen Star home.',
+    subtitle: 'Build a chain down to the Fallen Star, and bring it home.',
     columns: 5,
     startingZones: [
       { col: 2, depth: 1, zoneId: 'remote-anchorage' },
@@ -750,20 +751,20 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([40, 45, 55, 70]),
     impactHexes: IMPACT_7,
     goals: [
-      goal('m7-g1', 'Goal 1: The Chain', '2 VP per zone in column C with your disc or Vessel (+2 / +1 leader)', [2, 1], [5, 5, 5, 5], {
+      goal('m7-g1', 'Goal 1: The Chain', '2 points for each zone in column C where you have a disc or a submarine', [2, 1], [5, 5, 5, 5], {
         kind: 'count', per: 'zone', vessels: true, cols: [2],
-      }, { vpPer: 2, coopCheck: 'shared-zones' }),
-      goal('m7-g2', 'Goal 2: The Impact', '1 VP per Conservation or Journal disc in columns A, B, D and E (+6 / +3 leader)', [6, 3], [8, 13, 17, 20], {
+      }, { vpPer: 2, coopCheck: 'shared-zones', counts: 'Zones in column C where everybody has a disc or a submarine' }),
+      goal('m7-g2', 'Goal 2: The Impact', '1 point for each of your conserve and journal discs in columns A, B, D and E', [6, 3], [8, 13, 17, 20], {
         kind: 'count', per: 'disc', sites: ['conserve', 'journal'], cols: [0, 1, 3, 4],
-      }),
-      goal('m7-g3', 'Goal 3: The Recovery', '4 VP for the most markers in the Rescue Grid, 2 VP for second', [4, 2], [6, 6, 5, 4], {
+      }, { counts: 'Conserve and journal discs in columns A, B, D and E' }),
+      goal('m7-g3', 'Goal 3: The Recovery', '4 points for the most markers in the Rescue Grid, 2 for the second most', [4, 2], [6, 6, 5, 4], {
         kind: 'impact-group', group: 'rescue',
-      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'group-full:rescue' }),
+      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'group-full:rescue', counts: 'Fill the Rescue Grid' }),
     ],
     printed: {
       rules: [
-        'Later Vessels may launch at any depth-1 zone.',
-        'Only Impact gained directly from the Fallen Star zone may go in the Rescue Grid. It may also go in the main grid.',
+        'The first submarine starts at the Remote Anchorage, later ones at any zone at depth 1.',
+        'Only an Impact marker that the Fallen Star itself brings may go in the Rescue Grid.',
       ],
       impactBoard: { aspect: 1.2136, hexWidth: 9.4 },
       laterLaunchAnywhere: true,
@@ -773,7 +774,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-8',
     number: 8,
     name: 'Mission 8: New Horizons',
-    subtitle: 'Decide during play what this mission is about.',
+    subtitle: 'You decide during the match what counts.',
     columns: 5,
     startingZones: [
       { col: 0, depth: 1, zoneId: 'sea-star' },
@@ -786,14 +787,16 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([25, 40, 55, 70]),
     impactHexes: IMPACT_8,
     goals: [
-      goal('m8-g1', 'Goal 1: Near or Far', 'Near or Far is chosen at the Goal 1 hex. No marker there, no scoring. (+2 / +1 leader)', [2, 1], [8, 10, 12, 13], {
+      goal('m8-g1', 'Goal 1: Near or Far', 'A marker on the Goal 1 space decides what counts, for everybody. Without one, this goal brings nothing', [2, 1], [8, 10, 12, 13], {
         kind: 'count', per: 'zone',
       }, {
+        counts: 'Zones with your discs, near or far',
         options: [
           {
             id: 'near',
             label: 'Near',
-            description: '1 VP per zone with your discs in the Sea Star’s column and leftward',
+            description: '1 point for each zone with your discs in the column of the Sea Star or to the left of it',
+            counts: 'Zones with your discs, in the column of the Sea Star or to the left of it',
             rule: { kind: 'count', per: 'zone', fromZone: { zoneId: 'sea-star', side: 'left' } },
             coopThresholds: four([8, 10, 12, 13]),
             coopCheck: 'distinct-zones',
@@ -801,41 +804,47 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
           {
             id: 'far',
             label: 'Far',
-            description: '1 VP per zone with your discs in the Sea Star’s column and rightward',
+            description: '1 point for each zone with your discs in the column of the Sea Star or to the right of it',
+            counts: 'Zones with your discs, in the column of the Sea Star or to the right of it',
             rule: { kind: 'count', per: 'zone', fromZone: { zoneId: 'sea-star', side: 'right' } },
             coopThresholds: four([8, 10, 12, 13]),
             coopCheck: 'distinct-zones',
           },
         ],
       }),
-      goal('m8-g2', 'Goal 2: Shallow or Deep', 'Shallow or Deep is chosen at the Goal 2 hex. No marker there, no scoring. (+2 / +1 leader)', [2, 1], [12, 14, 17, 20], {
+      goal('m8-g2', 'Goal 2: Shallow or Deep', 'A marker on the Goal 2 space decides what counts, for everybody. Without one, this goal brings nothing', [2, 1], [12, 14, 17, 20], {
         kind: 'count', per: 'disc',
       }, {
+        counts: 'Discs in shallow or in deep water',
         options: [
           {
             id: 'shallow',
             label: 'Shallow',
-            description: '1 VP per disc at depths 2/3',
+            description: '1 point for each of your discs at depth 2 or 3',
+            counts: 'Discs at depth 2 or 3',
             rule: { kind: 'count', per: 'disc', depths: [2, 3] },
             coopThresholds: four([12, 14, 17, 20]),
           },
           {
             id: 'deep',
             label: 'Deep',
-            description: '1 VP per disc at depths 4/5',
+            description: '1 point for each of your discs at depth 4 or 5',
+            counts: 'Discs at depth 4 or 5',
             rule: { kind: 'count', per: 'disc', depths: [4, 5] },
             coopThresholds: four([5, 9, 12, 14]),
           },
         ],
       }),
-      goal('m8-g3', 'Goal 3: Narrow or Broad', 'Narrow or Broad is chosen at the Goal 3 hex. No marker there, no scoring. (+2 / +1 leader)', [2, 1], [6, 5, 5, 4], {
+      goal('m8-g3', 'Goal 3: Narrow or Broad', 'A marker on the Goal 3 space decides what counts, for everybody. Without one, this goal brings nothing', [2, 1], [6, 5, 5, 4], {
         kind: 'best-field',
       }, {
+        counts: 'Field symbols, one kind or all four',
         options: [
           {
             id: 'narrow',
             label: 'Narrow',
-            description: '1 VP per Field symbol of your most-owned type',
+            description: '1 point for each field symbol of the kind you have most of',
+            counts: 'Field symbols of one kind, for each player',
             rule: { kind: 'best-field' },
             coopThresholds: four([6, 5, 5, 4]),
             coopCheck: 'each-player',
@@ -843,7 +852,8 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
           {
             id: 'broad',
             label: 'Broad',
-            description: '3 VP per set of all four Field symbols',
+            description: '3 points for each set of all four field symbols',
+            counts: 'Sets of all four field symbols',
             rule: { kind: 'field-sets' },
             vpPer: 3,
             coopThresholds: four([2, 3, 5, 7]),
@@ -853,11 +863,11 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     ],
     printed: {
       rules: [
-        'A marker in a Goal hex picks how that goal scores, for all players. A goal with an empty hex does not score.',
-        'Each marker in your second-largest cluster is worth 1 VP more.',
-        'The infinite hex opens once every other hex is taken. It is never part of a cluster.',
-        'Field hexes count as Field symbols you own.',
-        'If the Looking Glass is discovered, it goes directly below the Sea Star. A zone already there is moved first.',
+        'Three spaces belong to the goals. Whoever puts a marker there decides what that goal counts, for everybody.',
+        'Each marker in your second-largest group is worth 1 point more.',
+        'The endless space opens when all the others are taken. It belongs to no group.',
+        'Field symbols on the Impact board count as yours.',
+        'The Looking Glass always goes right below the Sea Star. A zone that is there already moves away first.',
       ],
       impactBoard: { aspect: 1.392, hexWidth: IMPACT_HEX_WIDTH },
       shuffleStartColumns: true,
@@ -870,7 +880,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-9',
     number: 9,
     name: 'Mission 9: The Spill',
-    subtitle: 'Lead the cleanup before the oil spreads.',
+    subtitle: 'Oil is spreading. Who leads the cleanup?',
     columns: 6,
     startingZones: [
       { col: 2, depth: 1, zoneId: 'oil-rig' },
@@ -882,23 +892,23 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([20, 30, 45, 60]),
     impactHexes: IMPACT_9,
     goals: [
-      goal('m9-g1', 'Goal 1: Lead the Recovery Effort', 'VP equal to your Cleanup progress (+2 / +1 leader)', [2, 1], [6, 11, 15, 18], {
+      goal('m9-g1', 'Goal 1: Lead the Recovery Effort', '1 point for each step you made on the Cleanup track', [2, 1], [6, 11, 15, 18], {
         kind: 'cleanup',
-      }),
-      goal('m9-g2', 'Goal 2: Contain the Spill', '1 VP per disc or Vessel at depth 1 (+5 / +3 leader)', [5, 3], [14, 18, 22, 26], {
+      }, { counts: 'Steps on the Cleanup track, all together' }),
+      goal('m9-g2', 'Goal 2: Contain the Spill', '1 point for each of your discs and submarines at depth 1', [5, 3], [14, 18, 22, 26], {
         kind: 'count', per: 'disc', vessels: true, depths: [1],
-      }),
-      goal('m9-g3', 'Goal 3: Protect Habitats', '1 VP per Conservation disc at depths 2/3/4 (+4 / +2 leader)', [4, 2], [9, 12, 14, 16], {
+      }, { counts: 'Discs and submarines at depth 1' }),
+      goal('m9-g3', 'Goal 3: Protect Habitats', '1 point for each of your conserve discs at depth 2, 3 or 4', [4, 2], [9, 12, 14, 16], {
         kind: 'count', per: 'disc', sites: ['conserve'], depths: [2, 3, 4],
-      }),
+      }, { counts: 'Conserve discs at depth 2, 3 or 4' }),
     ],
     printed: {
       rules: [
-        'Six columns. Depth 5 is not used.',
-        'Your first Conserve in each zone uses an Impact marker, not a Staging disc, and moves you 1 step on the Cleanup track.',
-        'Depth 3 opens when any player reaches Cleanup 2, depth 4 at Cleanup 5.',
-        'Polluted hexes are worth −2 VP. They are worth 0 for you once your Cleanup reaches the check mark of their column.',
-        'Impact gained directly from a Conserve may go straight to the infinite hex.',
+        'This ocean has six columns, but only depths 1 to 4.',
+        'Your first Conserve in each zone needs no disc of yours, and moves you 1 step on the Cleanup track.',
+        'Zones at depth 3 can be discovered as soon as somebody has 2 steps on the Cleanup track, at depth 4 with 5 steps.',
+        'A marker on a polluted space costs you 2 points, until your Cleanup has reached the check mark of its column.',
+        'An Impact marker that a Conserve brings may go straight to the endless space.',
       ],
       impactBoard: { aspect: 1.581, hexWidth: IMPACT_HEX_WIDTH },
       removeDepths: [5],
@@ -916,7 +926,7 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     id: 'mission-10',
     number: 10,
     name: 'Mission 10: The Deepest Sea',
-    subtitle: 'Race to the bottom: deeper work makes deeper impact.',
+    subtitle: 'A race to the bottom: the deeper, the better.',
     columns: 5,
     startingZones: [
       { col: 1, depth: 1, zoneId: 'random' },
@@ -928,20 +938,20 @@ export const PRINTED_MISSIONS: ScenarioDef[] = [
     coopImpactThresholds: four([30, 45, 60, 75]),
     impactHexes: IMPACT_10,
     goals: [
-      goal('m10-g1', 'Goal 1: Discover the Bottom', '4 VP for the first player to discover a depth-5 zone, 2 VP for the second player', [4, 2], [4, 4, 4, 4], {
+      goal('m10-g1', 'Goal 1: Discover the Bottom', '4 points for the first who discovers a zone at depth 5, 2 for the second', [4, 2], [4, 4, 4, 4], {
         kind: 'milestone', key: 'discover-depth:5',
-      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'discover-depth:5' }),
-      goal('m10-g2', 'Goal 2: Reach the Floor', '4 VP for the first player to Travel to depth 5, 3 VP for the second player', [4, 3], [5, 5, 4, 4], {
+      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'discover-depth:5', counts: 'Discover a zone at depth 5' }),
+      goal('m10-g2', 'Goal 2: Reach the Floor', '4 points for the first who sails to depth 5, 3 for the second', [4, 3], [5, 5, 4, 4], {
         kind: 'milestone', key: 'travel-depth:5',
-      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'travel-depth:5' }),
-      goal('m10-g3', 'Goal 3: Journal the Abyss', '1 VP per Journal disc at depths 4/5 (+7 / +4 leader)', [7, 4], [6, 8, 9, 10], {
+      }, { vpPer: 0, coopCheck: 'by-round', coopMilestone: 'travel-depth:5', counts: 'Sail to depth 5' }),
+      goal('m10-g3', 'Goal 3: Journal the Abyss', '1 point for each of your journal discs at depth 4 or 5', [7, 4], [6, 8, 9, 10], {
         kind: 'count', per: 'disc', sites: ['journal'], depths: [4, 5],
-      }),
+      }, { counts: 'Journal discs at depth 4 or 5' }),
     ],
     printed: {
       rules: [
-        'The Impact board has one row per depth. An Impact goes in the row of the depth of the zone where you gained it.',
-        'An Impact that does not come from a zone goes in the row of any depth where you have a Vessel.',
+        'The Impact board has a row for each depth. A marker goes in the row of the zone that brought it.',
+        'A marker that no zone brought goes in the row of any depth where you have a submarine.',
       ],
       impactBoard: { aspect: 1.3761, hexWidth: IMPACT_HEX_WIDTH },
     },

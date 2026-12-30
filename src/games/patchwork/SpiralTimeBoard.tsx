@@ -1,12 +1,7 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { PATCHWORK_ASSETS } from './assets';
-import {
-  BUTTON_INCOME_SPACES,
-  LEATHER_PATCH_SPACES,
-  TRACK_LAST_SPACE,
-} from './data';
-import type { MovePreview } from './engine';
-import type { PatchworkState, PlayerId } from './types';
+import { BUTTON_INCOME_SPACES, LEATHER_PATCH_SPACES } from './data';
+import type { TrackProps } from './track';
 
 interface TrackCellGeom {
   index: number;
@@ -150,372 +145,76 @@ function buildSpiralGeometry(): {
   return { cells, wallSegments, incomeCrossings };
 }
 
-export interface SpiralTimeBoardProps {
-  state: PatchworkState;
-  previewMove: MovePreview | null;
-  previewActorId: PlayerId | null;
-  onInspectSpace?: (space: number) => void;
-  /**
-   * Phones draw the whole board about 320px wide, where the regular space numbers would be
-   * under 5px tall: roughly double them so the track can be read without zooming.
-   */
-  largeLabels?: boolean;
-}
+const { cells: CELLS, wallSegments: WALLS, incomeCrossings: CROSSINGS } = buildSpiralGeometry();
+const COLOR = { p1: '#0f766e', p2: '#c2410c' };
+const { tokens } = PATCHWORK_ASSETS;
 
-export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
-  state,
-  previewMove,
-  previewActorId,
-  onInspectSpace,
-  largeLabels = false,
-}) => {
-  const { cells, wallSegments, incomeCrossings } = useMemo(
-    () => buildSpiralGeometry(),
-    []
-  );
-
-  const p1 = state.players.p1;
-  const p2 = state.players.p2;
-  const sameSpace = p1.timePos === p2.timePos;
-
-  const p1Cell = cells[Math.min(TRACK_LAST_SPACE, p1.timePos)];
-  const p2Cell = cells[Math.min(TRACK_LAST_SPACE, p2.timePos)];
-
-  // Determine token draw order so topTokenPlayerId literally renders ON TOP!
-  const tokenDrawOrder: PlayerId[] =
-    sameSpace && state.topTokenPlayerId === 'p1' ? ['p2', 'p1'] : ['p1', 'p2'];
-
-  const previewPathPoints = useMemo(() => {
-    if (!previewMove || previewMove.steps <= 0) return null;
-    const pts: string[] = [];
-    for (let s = previewMove.fromPos; s <= previewMove.toPos; s++) {
-      const c = cells[s];
-      if (c) pts.push(`${c.cx},${c.cy}`);
-    }
-    return pts.join(' ');
-  }, [previewMove, cells]);
-
-  const previewTargetCell =
-    previewMove && previewMove.toPos <= TRACK_LAST_SPACE
-      ? cells[previewMove.toPos]
-      : null;
-
-  return (
-    <div className="pw-timeboard-wrap">
-      <img
-        src={PATCHWORK_ASSETS.timeBoardFelt}
-        alt="Patchwork felt spiral time board"
-        className="pw-timeboard-bg"
-        draggable={false}
-      />
-
-      <svg
-        viewBox="0 0 800 800"
-        className="pw-timeboard-svg"
-        role="img"
-        aria-label={`Time Board: ${p1.name} at space ${p1.timePos}, ${p2.name} at space ${p2.timePos}`}
-      >
-        <defs>
-          <filter id="pw-piece-shadow" x="-30%" y="-30%" width="160%" height="160%">
-            <feDropShadow dx="0" dy="4" stdDeviation="3.5" floodColor="#1a1109" floodOpacity="0.58" />
-          </filter>
-        </defs>
-
-        {/* Outer board stitch frame */}
+/** Everything that lies still. Only this part is drawn again when a path is shown. */
+const Track: React.FC<{ claimed: readonly number[]; from: number; to: number; by: 'p1' | 'p2'; marker: number | null }> = React.memo(({ claimed, from, to, by, marker }) => (
+  <>
+    <rect x="74" y="108" width="652" height="584" rx="10" fill="rgba(247, 239, 222, 0.22)" stroke="#5c4632" strokeWidth="3.5" />
+    {CELLS.map(({ index, x, y, w, h, cx, cy, isFinish }) => (
+      <g key={index}>
         <rect
-          x="74"
-          y="108"
-          width="652"
-          height="584"
-          rx="10"
-          fill="rgba(247, 239, 222, 0.22)"
-          stroke="#5c4632"
-          strokeWidth="3.5"
+          x={x + 1} y={y + 1} width={w - 2} height={h - 2} rx={isFinish ? 10 : 4} stroke="rgba(105, 81, 56, 0.32)" strokeWidth="1.2"
+          fill={index === 0 ? 'rgba(139, 173, 134, 0.34)' : isFinish ? 'rgba(209, 166, 78, 0.36)' : index % 2 ? 'rgba(227, 214, 189, 0.42)' : 'rgba(255, 250, 238, 0.44)'}
         />
+        {index > from && index <= to && <rect x={x + 1} y={y + 1} width={w - 2} height={h - 2} rx={4} fill={COLOR[by]} opacity={index === to ? 0.45 : 0.25} />}
+        <text
+          x={isFinish ? cx : x + 7} y={isFinish ? cy + 12 : y + 26} textAnchor={isFinish ? 'middle' : 'start'}
+          fontSize={isFinish ? 34 : index === 0 ? 21 : 24} fontWeight="800" fill={isFinish ? '#5a3610' : 'rgba(72, 52, 34, 0.78)'}
+        >
+          {index === 0 ? 'Start' : isFinish ? 'The end' : index}
+        </text>
+        {LEATHER_PATCH_SPACES.includes(index) && (
+          <g data-glide-spot={`space-${index}`}>
+            {claimed.includes(index)
+              ? <rect x={cx - 19} y={cy - 12} width="38" height="38" rx="5" fill="none" stroke="rgba(107, 63, 34, 0.35)" strokeWidth="1.5" strokeDasharray="3 3" />
+              : <image href={tokens.leatherPatch} x={cx - 24} y={cy - 17} width="48" height="48" className="pw-lies" />}
+          </g>
+        )}
+      </g>
+    ))}
+    {WALLS.map((wall, i) => <line key={i} {...wall} stroke="#4d3724" strokeWidth="4.2" strokeLinecap="round" />)}
+    {to > from && (
+      <>
+        <polyline
+          points={CELLS.slice(from, to + 1).map(({ cx, cy }) => `${cx},${cy}`).join(' ')}
+          fill="none" stroke={COLOR[by]} strokeWidth="5" strokeDasharray="8 6" strokeLinecap="round" strokeLinejoin="round"
+        />
+        <circle cx={CELLS[to].cx} cy={CELLS[to].cy} r="30" fill="none" stroke={COLOR[by]} strokeWidth="5" />
+      </>
+    )}
+    {CROSSINGS.map(({ space, x, y }) => <image key={space} href={tokens.button1} x={x - 17} y={y - 17} width="34" height="34" className="pw-lies" />)}
+    {marker !== null && <image href={tokens.bonus7x7} x={CELLS[marker].cx - 8} y={CELLS[marker].cy - 38} width="44" height="44" className="pw-lies" />}
+  </>
+));
 
-        {/* Spiral track cells */}
-        {cells.map((cell) => {
-          const isLeatherSpace = LEATHER_PATCH_SPACES.includes(cell.index);
-          const isLeatherUnclaimed =
-            isLeatherSpace && !state.claimedLeatherSpaces.includes(cell.index);
-          const isPreviewStep =
-            previewMove !== null &&
-            cell.index > previewMove.fromPos &&
-            cell.index <= previewMove.toPos;
-          const isPreviewDest =
-            previewMove !== null && cell.index === previewMove.toPos;
-
-          let fill =
-            cell.index === 0
-              ? 'rgba(139, 173, 134, 0.34)'
-              : cell.isFinish
-              ? 'rgba(209, 166, 78, 0.36)'
-              : cell.index % 2 === 0
-              ? 'rgba(255, 250, 238, 0.44)'
-              : 'rgba(227, 214, 189, 0.42)';
-
-          if (isPreviewStep) {
-            fill =
-              previewActorId === 'p1'
-                ? 'rgba(42, 157, 127, 0.28)'
-                : 'rgba(217, 119, 54, 0.28)';
-          }
-          if (isPreviewDest) {
-            fill =
-              previewActorId === 'p1'
-                ? 'rgba(42, 157, 127, 0.5)'
-                : 'rgba(217, 119, 54, 0.5)';
-          }
-
+/** The whole time track. */
+export const SpiralTimeBoard: React.FC<TrackProps & { label: string }> = ({ at, walker, top, claimed, marker, bubble, path, label }) => {
+  const front = walker ?? top;
+  const place = walker ? CELLS[at[walker]] : null;
+  const wide = bubble ? 34 + bubble.length * 17 : 0;
+  return (
+    <div className="pw-track">
+      <img src={PATCHWORK_ASSETS.timeBoardFelt} alt="" draggable={false} />
+      <svg viewBox="0 0 800 800" role="img" aria-label={label}>
+        <Track claimed={claimed} from={path?.move.fromPos ?? 0} to={path?.move.toPos ?? 0} by={path?.by ?? 'p1'} marker={marker} />
+        {[front === 'p1' ? 'p2' as const : 'p1' as const, front].map((id) => {
+          const { cx, cy } = CELLS[at[id]];
+          const aside = at.p1 === at.p2 ? (id === front ? 9 : -9) : 0;
           return (
-            <g
-              key={cell.index}
-              className="pw-track-cell"
-              onClick={() => onInspectSpace?.(cell.index)}
-              style={{ cursor: onInspectSpace ? 'pointer' : 'default' }}
-            >
-              <rect
-                x={cell.x + 1}
-                y={cell.y + 1}
-                width={cell.w - 2}
-                height={cell.h - 2}
-                rx={cell.isFinish ? 10 : 4}
-                fill={fill}
-                stroke="rgba(105, 81, 56, 0.32)"
-                strokeWidth="1.2"
-              />
-
-              {/* Subtle space number */}
-              <text
-                x={cell.isFinish ? cell.cx : cell.x + (largeLabels ? 7 : 8)}
-                y={
-                  cell.isFinish
-                    ? cell.y + (largeLabels ? 31 : 22)
-                    : cell.y + (largeLabels ? 26 : 17)
-                }
-                textAnchor={cell.isFinish ? 'middle' : 'start'}
-                fontSize={
-                  largeLabels
-                    ? cell.index === 0
-                      ? 19
-                      : 24
-                    : cell.isFinish
-                    ? 13
-                    : 11.5
-                }
-                fontWeight="800"
-                fill={cell.isFinish ? '#5a3610' : 'rgba(72, 52, 34, 0.72)'}
-              >
-                {cell.index === 0
-                  ? 'START'
-                  : cell.isFinish
-                  ? '53 · FINISH'
-                  : cell.index}
-              </text>
-
-              {/* Finish center emblem */}
-              {cell.isFinish && (
-                <g pointerEvents="none">
-                  <rect
-                    x={cell.x + 8}
-                    y={cell.y + 6}
-                    width={cell.w - 16}
-                    height={cell.h - 12}
-                    rx="7"
-                    fill="none"
-                    stroke="#8f5d1e"
-                    strokeWidth="1.6"
-                    strokeDasharray="5 4"
-                    opacity="0.7"
-                  />
-                  <text
-                    x={cell.cx}
-                    y={cell.cy + (largeLabels ? 24 : 16)}
-                    textAnchor="middle"
-                    fontSize={largeLabels ? 19 : 12}
-                    fontWeight="700"
-                    fill="#6b4214"
-                    opacity="0.88"
-                  >
-                    Final Button Income
-                  </text>
-                </g>
-              )}
-
-              {/* Leather patch cutout or claimed ghost */}
-              {isLeatherSpace && (
-                <g pointerEvents="none">
-                  {isLeatherUnclaimed ? (
-                    <image
-                      href={PATCHWORK_ASSETS.tokens.leatherPatch}
-                      x={cell.cx - 21}
-                      y={cell.cy - 16}
-                      width="42"
-                      height="42"
-                      filter="url(#pw-piece-shadow)"
-                    />
-                  ) : (
-                    <rect
-                      x={cell.cx - 17}
-                      y={cell.cy - 12}
-                      width="34"
-                      height="34"
-                      rx="5"
-                      fill="none"
-                      stroke="rgba(107, 63, 34, 0.35)"
-                      strokeWidth="1.5"
-                      strokeDasharray="3 3"
-                    />
-                  )}
-                </g>
-              )}
+            <g key={id} className="pw-token" style={{ transform: `translate(${cx + aside}px, ${cy - aside}px)` }}>
+              <image key={at[id]} className={walker === id ? 'pw-hop' : undefined} href={id === 'p1' ? tokens.tokenP1 : tokens.tokenP2} x={-28} y={-28} width={56} height={56} />
             </g>
           );
         })}
-
-        {/* Spiral stitched divider walls */}
-        <g pointerEvents="none">
-          {wallSegments.map((seg, i) => (
-            <line
-              key={i}
-              x1={seg.x1}
-              y1={seg.y1}
-              x2={seg.x2}
-              y2={seg.y2}
-              stroke="#4d3724"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-            />
-          ))}
-        </g>
-
-        {/* 9 Button Income crossing markers */}
-        <g pointerEvents="none">
-          {incomeCrossings.map((ic) => {
-            const highlighted = previewMove?.incomeTriggers.includes(ic.space);
-            return (
-              <g key={`inc-${ic.space}`}>
-                {highlighted && (
-                  <circle
-                    cx={ic.x}
-                    cy={ic.y}
-                    r="18"
-                    fill="rgba(59, 130, 246, 0.32)"
-                    stroke="#60a5fa"
-                    strokeWidth="2.5"
-                  />
-                )}
-                <image
-                  href={PATCHWORK_ASSETS.tokens.button1}
-                  x={ic.x - 14}
-                  y={ic.y - 14}
-                  width="28"
-                  height="28"
-                  filter="url(#pw-piece-shadow)"
-                />
-              </g>
-            );
-          })}
-        </g>
-
-        {/* Automa solo: the 7×7 marker button sits on its level's space until taken or removed */}
-        {state.automa && state.automa.bonusMarkerSpace !== null && cells[state.automa.bonusMarkerSpace] && (
-          <g pointerEvents="none" className="pw-automa-marker">
-            <circle
-              cx={cells[state.automa.bonusMarkerSpace].cx + 17}
-              cy={cells[state.automa.bonusMarkerSpace].cy - 9}
-              r="14"
-              fill="rgba(225, 29, 72, 0.22)"
-              stroke="#e11d48"
-              strokeWidth="2"
-            />
-            <image
-              href={PATCHWORK_ASSETS.tokens.button1}
-              x={cells[state.automa.bonusMarkerSpace].cx + 5}
-              y={cells[state.automa.bonusMarkerSpace].cy - 21}
-              width="24"
-              height="24"
-              filter="url(#pw-piece-shadow)"
-            />
-            <text
-              x={cells[state.automa.bonusMarkerSpace].cx + 17}
-              y={cells[state.automa.bonusMarkerSpace].cy + 16}
-              textAnchor="middle"
-              fontSize={largeLabels ? 15 : 10}
-              fontWeight="800"
-              fill="#9f1239"
-            >
-              7×7
-            </text>
+        {bubble && place && (
+          <g className="pw-say" key={`${at[walker!]} ${bubble}`} transform={`translate(${Math.max(70 + wide / 2, Math.min(730 - wide / 2, place.cx))} ${place.cy - 58})`}>
+            <rect x={-wide / 2} y={-26} width={wide} height={48} rx={24} />
+            <text y={9} textAnchor="middle">{bubble}</text>
           </g>
         )}
-
-        {/* Hovered move preview trail */}
-        {previewPathPoints && previewTargetCell && (
-          <g pointerEvents="none">
-            <polyline
-              points={previewPathPoints}
-              fill="none"
-              stroke={previewActorId === 'p1' ? '#0f766e' : '#c2410c'}
-              strokeWidth="4.5"
-              strokeDasharray="7 5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.88"
-            />
-            <circle
-              cx={previewTargetCell.cx}
-              cy={previewTargetCell.cy}
-              r="24"
-              fill="none"
-              stroke={previewActorId === 'p1' ? '#10b981' : '#f59e0b'}
-              strokeWidth="3.5"
-              strokeDasharray="5 3"
-            />
-          </g>
-        )}
-
-        {/* Sculpted 3D Player Time Tokens (pointer-events: none so space clicks pass through) */}
-        <g pointerEvents="none">
-          {tokenDrawOrder.map((pid) => {
-            const cell = pid === 'p1' ? p1Cell : p2Cell;
-            const isTop = sameSpace && state.topTokenPlayerId === pid;
-            const isActive = state.phase === 'playing' && state.activePlayerId === pid;
-            const offsetX = sameSpace ? (isTop ? 7 : -9) : 0;
-            const offsetY = sameSpace ? (isTop ? -7 : 7) : 0;
-            const cx = cell.cx + offsetX;
-            const cy = cell.cy + offsetY;
-            const size = isTop ? 46 : 44;
-
-            return (
-              <g key={`tok-${pid}`}>
-                {isActive && (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={size / 2 + 5}
-                    fill="none"
-                    stroke={pid === 'p1' ? '#10b981' : '#f59e0b'}
-                    strokeWidth="3.2"
-                    className="pw-token-pulse"
-                  />
-                )}
-                <image
-                  href={
-                    pid === 'p1'
-                      ? PATCHWORK_ASSETS.tokens.tokenP1
-                      : PATCHWORK_ASSETS.tokens.tokenP2
-                  }
-                  x={cx - size / 2}
-                  y={cy - size / 2}
-                  width={size}
-                  height={size}
-                  filter="url(#pw-piece-shadow)"
-                />
-              </g>
-            );
-          })}
-        </g>
       </svg>
     </div>
   );

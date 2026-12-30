@@ -9,17 +9,16 @@ const BloodOnTheClocktowerApp = React.lazy(() =>
 export const bloodOnTheClocktowerModule: GameModule = {
   id: 'blood-on-the-clocktower',
   name: 'Blood on the Clocktower',
-  shortBadge: 'TV + PHONES',
-  category: 'SOCIAL DEDUCTION • TV + PHONES',
+  shortBadge: 'Lies & Votes',
+  category: 'Social deduction',
   genreGroup: 'party',
   coverImage: '/assets/hub/cover-blood-on-the-clocktower.webp',
   architectureSummary:
-    'A town square with a clock on the TV and a secret phone for every player (scan the code to join). All three base-box scripts with 15 Travellers, the app or one of you as the Storyteller, first-time help on the phone, and computer players for empty places.',
-  playersLabel: '5–20 Players · TV + Phones & AI',
+    'All three scripts of the box, 15 Travellers, and computer players for empty places.',
+  playersLabel: '5–20 players · TV + phones',
   description:
     'A Demon lives among you and kills by night. By day you talk, accuse and vote until you find them, or until it is too late. The town square is on the TV; who you are is on your phone. New players are shown how it works as they go.',
   features: [
-    'TV board + phones: scan the code and play',
     'First time? Your phone shows you how',
     'The clock hand counts every vote',
     'The app tells the story, or one of you does',

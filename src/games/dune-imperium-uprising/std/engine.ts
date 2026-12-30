@@ -7,15 +7,16 @@
  * becomes `prompt`. `applyAction` answers the prompt or takes a turn.
  */
 import { nextStateRandom, shuffleArray } from '../../../hub/random';
-import { CONTRACTS, FEYD_TRACK, INTRIGUES, SPECIALS, intrigueText } from '../six/data';
-import type { CardInst, Cond, Cost, Eff, FactionIcon, LeaderId, PostId, WonCard } from '../six/types';
+import { CONTRACTS, FEYD_TRACK, INTRIGUES, REVEREND_MOTHER, SPECIALS } from '../six/data';
+import type { CardInst, Cond, Cost, Eff, FactionIcon, LeaderId, PointKind, PostId, WonCard } from '../six/types';
+import { changeSeat } from '../table/seats';
 import {
   BATTLE_ICON_NAMES, CARDS, CITY_POSTS, CONFLICTS, CONFLICT_ONE, FACTIONS, FACTION_NAMES, FACTION_POSTS, FOUR_BONUS,
   LANDSRAAD_POSTS, LEADERS, MAKER_SPACES, OBJECTIVES, POST_FACTION, POST_IDS, POST_NAMES, SPACES, SPACE_IDS, STARTER_DECK,
-  condText, contractDeck, costText, effText, effsText, imperiumDeck, intrigueDeck, objectivesFor, spacesAtPost,
+  condText, contractDeck, contractText, costText, intrigueLines, effText, effsText, imperiumDeck, intrigueDeck, objectivesFor, payText, spacesAtPost,
 } from './data';
 import type {
-  Seat, StdAction, StdGroup, StdOption, StdPlayer, StdPrompt, StdSetup, StdSpaceId, StdState, StdTask, StdTurn,
+  Seat, StdAction, StdGroup, StdOption, StdPlayer, StdPrompt, StdSetup, StdSpaceDef, StdSpaceId, StdState, StdTask, StdTurn,
 } from './types';
 
 type Task = StdTask;
@@ -32,6 +33,7 @@ const rnd = (s: S) => () => nextStateRandom(s);
 const uid = (s: S, p: string): string => `${p}${s.nextId++}`;
 const inst = (s: S, id: string): CardInst => ({ uid: uid(s, 'c'), id });
 export const nameOf = (s: S, seat: Seat): string => s.players[seat]?.name ?? `Seat ${seat + 1}`;
+const intrigueText = (id: string, how: 'plot' | 'combat' | 'endgame') => intrigueLines(id, how).map((l) => `${l.text}.`).join(' ');
 const cardName = (id: string) => CARDS[id]?.name ?? INTRIGUES[id]?.name ?? CONTRACTS[id]?.name ?? id;
 const P = (s: S, seat: Seat): StdPlayer => s.players[seat]!;
 const push = (s: S, ...tasks: Task[]) => {
@@ -39,13 +41,15 @@ const push = (s: S, ...tasks: Task[]) => {
 };
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const small = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+const iconName = (i: StdSpaceDef['icon']) => (i === 'C' ? 'City' : i === 'L' ? 'Landsraad' : i === 'S' ? 'Spice Trade' : FACTION_NAMES[i as FactionIcon]);
 export const seatsOf = (s: S): Seat[] => s.players.map((p) => p.seat);
 /** Everyone else, clockwise from the player's left. */
 export const opponentsFrom = (s: S, seat: Seat): Seat[] => range(1, s.players.length - 1).map((d) => (seat + d) % s.players.length);
 const clockwise = (s: S, from: Seat): Seat[] => range(0, s.players.length - 1).map((d) => (from + d) % s.players.length);
 
 function log(s: S, seat: Seat | null, text: string) {
-  s.log.push({ id: uid(s, 'l'), round: s.round, seat, text });
+  s.log.push({ id: uid(s, 'l'), round: s.round, seat, text, step: s.step });
   if (s.log.length > 260) s.log.splice(0, s.log.length - 260);
 }
 const isTurn = (s: S, seat: Seat) => s.turn?.seat === seat;
@@ -82,7 +86,7 @@ export function createStdGame(setup: StdSetup): S {
   if (!setup.choam && leaders.includes('shaddam')) throw new Error('Shaddam Corrino IV is used only with the CHOAM Module.');
   const seed = setup.seed >>> 0 || 1;
   const s: S = {
-    mode: 'std', version: 2, seed, rng: seed, nextId: 1, round: 0, phase: 'turns', choam: setup.choam,
+    mode: 'std', version: 2, seed, rng: seed, nextId: 1, step: 0, round: 0, phase: 'turns', choam: setup.choam,
     first: 0, active: 0, players: [], agents: {}, posts: {}, bonusSpice: {},
     control: { arrakeen: null, spiceRefinery: null, imperialBasin: null }, shieldWall: true,
     alliances: { E: null, G: null, B: null, F: null },
@@ -95,7 +99,7 @@ export function createStdGame(setup: StdSetup): S {
     const list = x.leader === 'staban' ? STARTER_DECK.filter((c) => c !== 'diplomacy') : STARTER_DECK;
     return {
       seat, leader: x.leader, name: x.name?.trim() || LEADERS[x.leader].name, human: x.human,
-      vp: n === 4 ? 1 : 0, solari: 0, spice: 0, water: 1,
+      vp: n === 4 ? 1 : 0, points: n === 4 ? { start: 1 } : {}, solari: 0, spice: 0, water: 1,
       deck: shuffleArray(list.map((id) => inst(s, id)), r), hand: [], discard: [], play: [], intrigues: [],
       supply: 9, garrison: 3, troops: 0, worms: 0, swords: 0, spies: 3, agents: 2, agentsTotal: 2,
       swordmaster: false, council: false, hooks: false, revealed: false, influence: { E: 0, G: 0, B: 0, F: 0 },
@@ -121,7 +125,7 @@ export function createStdGame(setup: StdSetup): S {
   dealt.forEach((id, seat) => P(s, seat).won.push({ id, icon: OBJECTIVES[id]!.icon, faceUp: true, objective: true }));
   s.first = Math.max(0, dealt.indexOf('desertMouse'));
   s.active = s.first;
-  log(s, s.first, 'Holds the First Player marker');
+  log(s, s.first, 'Got the First Player marker');
   push(s, { t: 'round', seat: s.first });
   run(s);
   return s;
@@ -134,7 +138,7 @@ const H: Record<string, Handler> = {};
 function run(s: S) {
   let guard = 0;
   while (!s.prompt && s.stack.length) {
-    if (++guard > 4000) throw new Error('The rules engine did not settle.');
+    if (++guard > 4000) throw new Error('This move does not come to an end. Please choose another one.');
     const t = s.stack.pop()!;
     const h = H[t.t];
     if (!h) throw new Error(`Unknown task ${t.t}`);
@@ -143,10 +147,10 @@ function run(s: S) {
 }
 
 function ask(s: S, task: Task, title: string, text: string, options: PromptOption[], kind: StdPrompt['kind'] = 'choice') {
+  if (!options.some((o) => !o.disabled)) return false;
   const opts = [...options];
   // A choice opened from the turn menu can be put back.
   if (task.g && (kind === 'choice' || kind === 'post')) opts.push({ id: 'back', label: 'Back', detail: 'Choose something else first' });
-  if (!opts.some((o) => !o.disabled)) return false;
   s.prompt = { id: uid(s, 'q'), seat: task.seat, kind, title, text, options: opts, task: { ...task } };
   return true;
 }
@@ -173,9 +177,14 @@ function gain(s: S, seat: Seat, r: { solari?: number; spice?: number; water?: nu
   if (parts.length) log(s, seat, `Gained ${parts.join(' and ')}${why ? ` (${why})` : ''}`);
 }
 
-function score(s: S, seat: Seat, n: number, why: string) {
-  P(s, seat).vp = Math.max(0, P(s, seat).vp + n);
-  log(s, seat, `${n > 0 ? 'Gained' : 'Lost'} ${plural(Math.abs(n), 'Victory Point')} (${why})`);
+function score(s: S, seat: Seat, n: number, why: string, kind: PointKind) {
+  const p = P(s, seat);
+  const before = p.vp;
+  p.vp = Math.max(0, before + n);
+  // A match from before the list was kept starts it with what it has.
+  p.points ??= { before };
+  p.points[kind] = (p.points[kind] ?? 0) + p.vp - before;
+  log(s, seat, `${n > 0 ? 'Gained' : 'Lost'} ${plural(Math.abs(n), 'point')} (${why})`);
 }
 
 function recruit(s: S, seat: Seat, n: number) {
@@ -200,7 +209,7 @@ function deploy(s: S, seat: Seat, n: number) {
     s.turn!.fromGarrison += k - fresh;
     s.turn!.deployed += k;
   }
-  log(s, seat, `Deployed ${plural(k, 'troop')} to the Conflict`);
+  log(s, seat, `Sent ${plural(k, 'troop')} into the fight`);
 }
 
 function retreat(s: S, seat: Seat, n: number) {
@@ -208,7 +217,7 @@ function retreat(s: S, seat: Seat, n: number) {
   const k = Math.min(n, p.troops);
   p.troops -= k;
   p.garrison += k;
-  if (k) log(s, seat, `Retreated ${plural(k, 'troop')}`);
+  if (k) log(s, seat, `Pulled ${plural(k, 'troop')} back from the fight`);
   settleSwords(s, seat);
 }
 /** Swords count only while the player has units in the Conflict. */
@@ -300,15 +309,15 @@ function moveInfluence(s: S, seat: Seat, f: FactionIcon, delta: number) {
   const from = p.influence[f];
   const to = Math.max(0, Math.min(6, from + delta));
   if (to === from) {
-    if (delta > 0) log(s, seat, `Is already at the top of the ${FACTION_NAMES[f]} track`);
+    if (delta > 0) log(s, seat, `Stayed at the top of the ${FACTION_NAMES[f]} track`);
     return;
   }
   p.influence[f] = to;
-  log(s, seat, `${delta > 0 ? 'Gained' : 'Lost'} ${Math.abs(to - from)} Influence: ${FACTION_NAMES[f]} ${to}`);
+  log(s, seat, `${delta > 0 ? 'Gained' : 'Lost'} ${Math.abs(to - from)} Influence with the ${FACTION_NAMES[f]} (now ${to})`);
   const step = delta > 0 ? 1 : -1;
   for (let v = from + step; delta > 0 ? v <= to : v >= to; v += step) {
     if (step > 0) reached(s, seat, f, v);
-    else if (v === 1) score(s, seat, -1, `below 2 ${FACTION_NAMES[f]} Influence`);
+    else if (v === 1) score(s, seat, -1, `below 2 Influence with the ${FACTION_NAMES[f]}`, 'influence');
   }
   updateAlliance(s, seat, f, delta);
 }
@@ -316,7 +325,7 @@ function moveInfluence(s: S, seat: Seat, f: FactionIcon, delta: number) {
 function reached(s: S, seat: Seat, f: FactionIcon, v: number) {
   const p = P(s, seat);
   if (v === 2) {
-    score(s, seat, 1, `2 ${FACTION_NAMES[f]} Influence`);
+    score(s, seat, 1, `2 Influence with the ${FACTION_NAMES[f]}`, 'influence');
     if (f === 'B' && p.leader === 'margot') gain(s, seat, { spice: 2 }, 'Loyalty');
     if (f === 'E' && p.leader === 'irulan') drawIntrigue(s, seat, 1);
   }
@@ -328,8 +337,8 @@ function setAlliance(s: S, f: FactionIcon, to: Seat | null) {
   const from = s.alliances[f];
   if (from === to) return;
   s.alliances[f] = to;
-  if (from != null) score(s, from, -1, `lost the ${FACTION_NAMES[f]} Alliance`);
-  if (to != null) score(s, to, 1, `${FACTION_NAMES[f]} Alliance`);
+  if (from != null) score(s, from, -1, `lost the Alliance with the ${FACTION_NAMES[f]}`, 'alliance');
+  if (to != null) score(s, to, 1, `Alliance with the ${FACTION_NAMES[f]}`, 'alliance');
 }
 function updateAlliance(s: S, mover: Seat, f: FactionIcon, delta: number) {
   const holder = s.alliances[f];
@@ -349,15 +358,29 @@ function updateAlliance(s: S, mover: Seat, f: FactionIcon, delta: number) {
 }
 H.passAlliance = (s, t) => {
   if (t.pick) return setAlliance(s, t.x as FactionIcon, Number(t.pick));
-  ask(s, t, `${FACTION_NAMES[t.x as FactionIcon]} Alliance`, 'You lost the Alliance and several players are tied for it. Choose who takes it.', t.seats!.map((o) => ({ id: String(o), label: nameOf(s, o), seat: o })));
+  ask(s, t, `Alliance with the ${FACTION_NAMES[t.x as FactionIcon]}`, 'You lost the Alliance, and several players are tied for it. Who gets it?', t.seats!.map((o) => ({ id: String(o), label: nameOf(s, o), seat: o })));
 };
 
-const factionOption = (s: S, seat: Seat, f: FactionIcon, verb: 'gain' | 'lose'): PromptOption => {
+/** "1 → 2: 1 point": what steps on a Faction's track are worth. */
+function stepText(s: S, seat: Seat, f: FactionIcon, delta: number): string {
+  const from = P(s, seat).influence[f];
+  const to = Math.max(0, Math.min(6, from + delta));
+  const holder = s.alliances[f];
+  const best = Math.max(...opponentsFrom(s, seat).map((o) => P(s, o).influence[f]));
+  const worth: string[] = [];
+  if (from < 2 && to >= 2) worth.push('1 point');
+  if (from < 4 && to >= 4) worth.push(small(FOUR_BONUS[f].text));
+  if (to >= 4 && delta > 0 && holder !== seat && (holder == null || to > P(s, holder).influence[f])) worth.push(holder == null ? 'the Alliance, 1 point' : `the Alliance from ${nameOf(s, holder)}, 1 point`);
+  if (from >= 2 && to < 2) worth.push('lose 1 point');
+  if (delta < 0 && holder === seat && (to < 4 || best > to)) worth.push('lose the Alliance and 1 point');
+  return `${from} → ${to}${worth.length ? `: ${worth.join(', ')}` : ''}`;
+}
+const factionOption = (s: S, seat: Seat, f: FactionIcon, delta: number): PromptOption => {
   const v = P(s, seat).influence[f];
   return {
-    id: f, faction: f, label: FACTION_NAMES[f], detail: `${v} → ${verb === 'gain' ? Math.min(6, v + 1) : v - 1}`,
-    ...(verb === 'lose' && v < 1 ? { disabled: 'No Influence to lose' } : {}),
-    ...(verb === 'gain' && v >= 6 ? { disabled: 'Already at the top' } : {}),
+    id: f, faction: f, label: FACTION_NAMES[f], detail: v + delta < 0 || v >= 6 && delta > 0 ? undefined : stepText(s, seat, f, delta),
+    ...(delta < 0 && v < 1 ? { disabled: 'No Influence to lose' } : {}),
+    ...(delta > 0 && v >= 6 ? { disabled: 'Already at the top' } : {}),
   };
 };
 
@@ -404,8 +427,8 @@ export function cantPay(s: S, seat: Seat, c: Cost, cuid?: string): string | null
   if (c.trashIntrigue && p.intrigues.length < c.trashIntrigue) return 'Needs an Intrigue card';
   if (c.loseInfluence && totalInfluence(p) < c.loseInfluence) return `Needs ${c.loseInfluence} Influence to lose`;
   if (c.recallSpies && spiesOut(s, seat).length < c.recallSpies) return `Needs ${plural(c.recallSpies, 'Spy', 'Spies')} on the board`;
-  if (c.retreat && p.troops < c.retreat) return `Needs ${c.retreat} troops in the Conflict`;
-  if (c.retreatUpTo && p.troops < 1) return 'Needs a troop in the Conflict';
+  if (c.retreat && p.troops < c.retreat) return `Needs ${c.retreat} troops in the fight`;
+  if (c.retreatUpTo && p.troops < 1) return 'Needs a troop in the fight';
   if (c.trashEmperorInPlay && !emperorInPlay(s, seat, cuid).length) return 'Needs another Emperor card in play';
   if (c.trashEmperorFromHand && !emperorInHand(s, seat).length) return 'Needs an Emperor card in hand';
   return null;
@@ -436,7 +459,8 @@ H.discard = (s, t) => {
   const p = P(s, t.seat);
   if (t.pick) return discardFromHand(s, t.seat, t.pick);
   if (p.hand.length === 1) return discardFromHand(s, t.seat, p.hand[0]!.uid);
-  ask(s, t, 'Discard a card', t.src ? `${t.src}: choose a card from your hand.` : 'Choose a card from your hand.', cardOptions(p.hand));
+  const by = s.turn && s.turn.seat !== t.seat && t.src ? `${nameOf(s, s.turn.seat)} used ${t.src}: everybody else discards a card. ` : '';
+  ask(s, t, 'Discard a card', `${by}It comes back when you shuffle.`, cardOptions(p.hand));
 };
 H.trashIntrigue = (s, t) => {
   const p = P(s, t.seat);
@@ -450,15 +474,19 @@ H.trashIntrigue = (s, t) => {
 };
 H.loseInfluence = (s, t) => {
   if (t.pick) return moveInfluence(s, t.seat, t.pick as FactionIcon, -1);
-  ask(s, t, 'Lose one Influence', 'Choose the Faction.', FACTIONS.map((f) => factionOption(s, t.seat, f, 'lose')));
+  ask(s, t, 'Lose 1 Influence', 'With which Faction?', FACTIONS.map((f) => factionOption(s, t.seat, f, -1)));
 };
 H.recallSpy = (s, t) => {
   if (t.pick) return recallSpyFrom(s, t.seat, t.pick as PostId);
   const out = spiesOut(s, t.seat);
   if (out.length === 1) return recallSpyFrom(s, t.seat, out[0]!);
-  ask(s, t, 'Recall a Spy', 'Choose which Spy returns to your supply.', postOptions(out), 'post');
+  ask(s, t, 'Take back a Spy', 'Which one?', postOptions(out), 'post');
 };
-const postOptions = (posts: PostId[]): PromptOption[] => posts.map((p) => ({ id: p, label: POST_NAMES[p] ?? p, post: p, detail: spacesAtPost(p).map((x) => SPACES[x].name).join(', ') }));
+const postOptions = (posts: PostId[]): PromptOption[] => posts.map((p) => {
+  const label = POST_NAMES[p] ?? p;
+  const detail = spacesAtPost(p).map((x) => SPACES[x].name).join(', ');
+  return { id: p, label, post: p, ...(detail && detail !== label ? { detail } : {}) };
+});
 function recallSpyFrom(s: S, seat: Seat, post: PostId) {
   const list = s.posts[post] ?? [];
   const i = list.indexOf(seat);
@@ -467,13 +495,13 @@ function recallSpyFrom(s: S, seat: Seat, post: PostId) {
   s.posts[post] = list;
   P(s, seat).spies++;
   if (isTurn(s, seat)) s.turn!.recalledSpy = true;
-  log(s, seat, `Recalled a Spy from ${POST_NAMES[post]}`);
+  log(s, seat, `Took back a Spy from ${POST_NAMES[post]}`);
 }
 H.retreatN = (s, t) => {
   if (t.pick) return retreat(s, t.seat, Number(t.pick));
   const [lo, hi] = t.nums!;
   const max = Math.min(hi!, P(s, t.seat).troops);
-  ask(s, t, 'Retreat troops', 'They return to your garrison.', range(lo!, max).map((n) => ({ id: String(n), label: plural(n, 'troop') })));
+  ask(s, t, 'Pull troops back', 'How many troops do you take out of the fight? They go back to your garrison.', range(lo!, max).map((n) => ({ id: String(n), label: plural(n, 'troop') })));
 };
 H.trashFrom = (s, t) => {
   if (t.pick) {
@@ -481,7 +509,7 @@ H.trashFrom = (s, t) => {
     return;
   }
   const list = t.x === 'emperorPlay' ? emperorInPlay(s, t.seat, t.uid) : emperorInHand(s, t.seat);
-  ask(s, t, 'Trash an Emperor card', t.x === 'emperorPlay' ? 'Choose another Emperor card you have in play.' : 'Choose an Emperor card from your hand.', cardOptions(list));
+  ask(s, t, 'Trash an Emperor card', `${t.x === 'emperorPlay' ? 'Another Emperor card you have in play' : 'An Emperor card from your hand'}. It leaves the game.`, cardOptions(list));
 };
 
 // ---- Effects ------------------------------------------------------------------------
@@ -494,7 +522,10 @@ H.eff = (s, t) => {
     case 'troops': return recruit(s, seat, e.n);
     case 'draw': return drawEffect(s, seat, e.n);
     case 'intrigue': return drawIntrigue(s, seat, e.n);
-    case 'vp': return score(s, seat, e.n, src || 'card effect');
+    case 'vp': {
+      const prize = s.phase === 'combat' && s.combat && src.startsWith(CONFLICTS[s.combat.conflict]!.name);
+      return score(s, seat, e.n, src || 'card effect', prize ? 'fight' : src === cardName('theSpiceMustFlow') ? 'spice' : 'card');
+    }
     case 'persuasion': if (s.turn) s.turn.persuasion += e.n; return;
     case 'swords': {
       P(s, seat).swords += e.n;
@@ -504,7 +535,7 @@ H.eff = (s, t) => {
     case 'influence': {
       if (t.pick) return moveInfluence(s, seat, t.pick as FactionIcon, e.n ?? 1);
       if (e.f !== 'any') return moveInfluence(s, seat, e.f, e.n ?? 1);
-      ask(s, t, `Gain ${e.n ?? 1} Influence`, src || 'Choose a Faction.', FACTIONS.map((f) => factionOption(s, seat, f, 'gain')));
+      ask(s, t, `Gain ${e.n ?? 1} Influence`, `${src ? `${src}. ` : ''}With which Faction?`, FACTIONS.map((f) => factionOption(s, seat, f, e.n ?? 1)));
       return;
     }
     case 'influencePick': {
@@ -514,8 +545,8 @@ H.eff = (s, t) => {
         if (chosen.length < e.count) return push(s, { ...commit(t), list: chosen });
         return push(s, ...chosen.map((f) => eff(seat, { k: 'influence', f: f as FactionIcon }, { src })));
       }
-      const opts = e.of.filter((f) => !list.includes(f)).map((f): PromptOption => ({ id: f, label: FACTION_NAMES[f], faction: f }));
-      ask(s, t, e.count === 1 ? 'Gain one Influence' : `Choose ${e.count} Factions (${list.length + 1} of ${e.count})`, src, opts);
+      const opts = e.of.filter((f) => !list.includes(f)).map((f): PromptOption => ({ id: f, label: FACTION_NAMES[f], faction: f, detail: stepText(s, seat, f, 1) }));
+      ask(s, t, e.count === 1 ? 'Gain 1 Influence' : `Choose ${e.count} Factions (${list.length + 1} of ${e.count})`, `${src ? `${src}. ` : ''}${e.count === 1 ? 'With which Faction?' : 'You gain 1 Influence with each of them.'}`, opts);
       return;
     }
     case 'spy': return placeSpy(s, t);
@@ -523,7 +554,7 @@ H.eff = (s, t) => {
       if (t.pick === 'skip') return;
       if (t.pick) { trashCard(s, seat, t.pick); return; }
       const opts = trashOptions(s, seat);
-      if (opts.length) ask(s, t, 'Trash a card', 'It leaves the game. You may keep them all.', [...opts, { id: 'skip', label: 'Trash nothing' }]);
+      if (opts.length) ask(s, t, 'Trash a card', 'It leaves the game, so you draw your better cards more often. You may keep them all.', [...opts, { id: 'skip', label: 'Keep them all' }]);
       return;
     }
     case 'trashSelf': if (t.uid) trashCard(s, seat, t.uid); return;
@@ -534,7 +565,7 @@ H.eff = (s, t) => {
       if (!wormAllowed(s)) return log(s, seat, 'Could not summon a sandworm');
       P(s, seat).worms += e.n;
       if (isTurn(s, seat)) s.turn!.deployed += e.n;
-      return log(s, seat, `Summoned ${plural(e.n, 'sandworm')} to the Conflict`);
+      return log(s, seat, `Summoned ${plural(e.n, 'sandworm')} into the fight`);
     }
     case 'wall': {
       if (!s.shieldWall) return;
@@ -543,7 +574,7 @@ H.eff = (s, t) => {
         return log(s, seat, 'Removed the Shield Wall');
       }
       if (t.pick === 'no') return;
-      ask(s, t, 'Remove the Shield Wall?', 'Sandworms may then be summoned to any Conflict for the rest of the game.', [{ id: 'yes', label: 'Remove it' }, { id: 'no', label: 'Leave it' }]);
+      ask(s, t, 'Remove the Shield Wall?', 'It keeps sandworms out of the fights for Arrakeen, Spice Refinery and Imperial Basin. Once removed, it is gone for the rest of the game.', [{ id: 'yes', label: 'Remove it' }, { id: 'no', label: 'Leave it' }]);
       return;
     }
     case 'control': {
@@ -561,10 +592,11 @@ H.eff = (s, t) => {
         return payCost(s, seat, e.cost, t.uid);
       }
       if (t.pick || why) return;
-      const opts: PromptOption[] = [{ id: 'yes', label: `Pay: ${costText(e.cost)}`, detail: effsText(e.e) }];
+      const money = Boolean(e.cost.solari || e.cost.spice || e.cost.water);
+      const opts: PromptOption[] = [{ id: 'yes', label: payText(e.cost), detail: effsText(e.e) }];
       // An Intrigue card played for this cost has to pay it (FAQ: costs on played cards are not optional).
-      if (!t.must) opts.push({ id: 'no', label: "Don't pay" });
-      ask(s, t, effsText(e.e), `${src ? `${src}. ` : ''}Cost: ${costText(e.cost)}.`, opts);
+      if (!t.must) opts.push({ id: 'no', label: money ? "Don't pay" : 'No, thanks' });
+      ask(s, t, t.must && src ? src : `${effsText(e.e)}?`, `${src && !t.must ? `${src}. ` : ''}For this you ${small(payText(e.cost))}.`, opts);
       return;
     }
     case 'or': {
@@ -576,7 +608,7 @@ H.eff = (s, t) => {
         if (o.cost) payCost(s, seat, o.cost, t.uid);
         return;
       }
-      const opts = e.o.map((o, i): PromptOption => ({ id: String(i), label: effsText(o.e), detail: o.cost ? `Cost: ${costText(o.cost)}` : undefined, ...(why[i] ? { disabled: why[i]! } : {}) }));
+      const opts = e.o.map((o, i): PromptOption => ({ id: String(i), label: effsText(o.e), detail: o.cost ? payText(o.cost) : undefined, ...(why[i] ? { disabled: why[i]! } : {}) }));
       if (e.o.every((o) => o.cost) && !t.must) opts.push({ id: 'no', label: 'Do neither' });
       ask(s, t, 'Choose one', src, opts);
       return;
@@ -589,10 +621,12 @@ H.eff = (s, t) => {
   }
 };
 
+/** The cards somebody may trash, the starting cards first: those are the ones to get rid of. */
 const trashOptions = (s: S, seat: Seat): PromptOption[] => {
   const p = P(s, seat);
   const zone = (list: CardInst[], where: string) => cardOptions(list).map((o) => ({ ...o, detail: where }));
-  return [...zone(p.hand, 'In hand'), ...zone(p.discard, 'In discard pile'), ...zone(p.play, 'In play')];
+  return [...zone(p.hand, 'In your hand'), ...zone(p.discard, 'In your discard pile'), ...zone(p.play, 'Played this round')]
+    .sort((a, b) => CARDS[a.card!]!.cost - CARDS[b.card!]!.cost);
 };
 
 function placeSpy(s: S, t: Task) {
@@ -612,7 +646,7 @@ function placeSpy(s: S, t: Task) {
     }
     const out = spiesOut(s, seat);
     if (!out.length) return;
-    ask(s, t, 'Recall a Spy first?', 'All your Spies are on the board. Recall one to place it again.', [...postOptions(out), { id: 'skip', label: 'Leave them', detail: 'Place no Spy' }], 'post');
+    ask(s, t, 'Take back a Spy first?', 'All your Spies are on the board. Take one back to place it somewhere else.', [...postOptions(out), { id: 'skip', label: 'Leave them', detail: 'Place no Spy' }], 'post');
     return;
   }
   if (t.pick) {
@@ -623,8 +657,8 @@ function placeSpy(s: S, t: Task) {
     if (t.x === 'staban') push(s, { t: 'stabanSpy', seat, x: post });
     return;
   }
-  if (!open.length) return log(s, seat, 'Had no open observation post for a Spy');
-  ask(s, t, 'Place a Spy', `${t.src ? `${t.src}. ` : ''}Choose an observation post${e.onText ? ` (${e.onText})` : ''}.`, [...postOptions(open), { id: 'skip', label: 'Place no Spy' }], 'post');
+  if (!open.length) return log(s, seat, 'Had no free place for a Spy');
+  ask(s, t, 'Place a Spy', `Tap a glowing circle${e.onText ? ` (${e.onText})` : ''}. Take the Spy back later to enter a space that is taken, or to draw a card.`, [...postOptions(open), { id: 'skip', label: 'Place no Spy' }], 'post');
 }
 
 // Contracts (CHOAM Module)
@@ -647,7 +681,7 @@ function completeContract(s: S, seat: Seat, cuid: string) {
 }
 function takeContract(s: S, t: Task) {
   // Without the CHOAM Module a contract icon gives 2 Solari instead.
-  if (!s.choam) return gain(s, t.seat, { solari: 2 }, 'contract icon');
+  if (!s.choam) return gain(s, t.seat, { solari: 2 }, 'instead of a contract');
   const extra = P(s, t.seat).leader === 'shaddam' ? s.sardaukarContracts : [];
   if (t.pick === 'solari') return gain(s, t.seat, { solari: 2 }, 'no contracts left');
   if (t.pick) {
@@ -661,9 +695,9 @@ function takeContract(s: S, t: Task) {
     return;
   }
   if (!s.contracts.length && !extra.length) return gain(s, t.seat, { solari: 2 }, 'no contracts left');
-  const opts = [...s.contracts, ...extra].map((c): PromptOption => ({ id: c.uid, label: CONTRACTS[c.id]!.name, contract: c.id, detail: effsText(CONTRACTS[c.id]!.reward) }));
-  if (!s.contracts.length) opts.push({ id: 'solari', label: 'Gain 2 Solari', detail: 'No face-up contracts are left' });
-  ask(s, t, 'Take a contract', t.src ?? '', opts);
+  const opts = [...s.contracts, ...extra].map((c): PromptOption => ({ id: c.uid, label: CONTRACTS[c.id]!.name, contract: c.id, detail: contractText(c.id) }));
+  if (!s.contracts.length) opts.push({ id: 'solari', label: 'Gain 2 Solari', detail: 'No other contracts are left' });
+  ask(s, t, 'Take a contract', 'Do what it says in a later turn, and you get its reward.', opts);
 }
 
 function otherAgents(s: S, seat: Seat): StdSpaceId[] {
@@ -676,9 +710,9 @@ function recallAgent(s: S, t: Task) {
   if (choice) {
     s.agents[choice] = agentsAt(s, choice).filter((a) => a !== t.seat);
     P(s, t.seat).agents++;
-    return log(s, t.seat, `Recalled an Agent from ${SPACES[choice].name}`);
+    return log(s, t.seat, `Took back an Agent from ${SPACES[choice].name}`);
   }
-  ask(s, t, 'Recall an Agent', 'It returns to you and can be sent again this round.', list.map((a) => ({ id: a, label: SPACES[a].name, space: a })));
+  ask(s, t, 'Take back an Agent', 'You can send it again this round.', list.map((a) => ({ id: a, label: SPACES[a].name, space: a })));
 }
 
 // ---- One-off effects ----------------------------------------------------------------
@@ -714,7 +748,7 @@ SP.swordmaster = (s, t) => {
   p.agentsTotal = 3;
   p.agents++;
   s.swordmasterTaken = true;
-  log(s, t.seat, 'Gained a Swordmaster, a third Agent');
+  log(s, t.seat, 'Got the Swordmaster, a third Agent');
 };
 SP.assembly = () => undefined;
 SP.hooks = (s, t) => {
@@ -756,24 +790,24 @@ SP.treacherous = (s, t) => {
     if (t.uid) trashCard(s, t.seat, t.uid);
     return;
   }
-  if (list.length) ask(s, t, 'Treacherous Maneuver', 'Trash this card and an Emperor card from your hand to gain two Influence instead of one.', [...cardOptions(list), { id: 'no', label: "Don't trash" }]);
+  if (list.length) ask(s, t, 'Treacherous Maneuver', 'Trash this card and an Emperor card from your hand to gain 2 Influence instead of 1. Which Emperor card?', [...cardOptions(list), { id: 'no', label: 'Keep them all' }]);
 };
 SP.returnToHand = (s, t) => {
   const p = P(s, t.seat);
   const i = p.play.findIndex((c) => c.uid === t.uid);
   if (i < 0) return;
   p.hand.push(...p.play.splice(i, 1));
-  log(s, t.seat, 'Returned a card from play to hand');
+  log(s, t.seat, 'Took the card back into the hand');
 };
 SP.bondMove = (s, t) => {
   const p = P(s, t.seat);
   if (t.pick === 'no') return;
   if (t.pick === 'retreat') return retreat(s, t.seat, 1);
   if (t.pick === 'deploy') return deploy(s, t.seat, 1);
-  ask(s, t, 'Fremen Bond', 'You may deploy or retreat one troop.', [
-    { id: 'deploy', label: 'Deploy a troop', ...(!p.garrison ? { disabled: 'No troops in your garrison' } : s.turn?.noDeploy ? { disabled: "Units can't be deployed this turn" } : {}) },
-    { id: 'retreat', label: 'Retreat a troop', ...(!p.troops ? { disabled: 'No troops in the Conflict' } : {}) },
-    { id: 'no', label: 'Do neither' },
+  ask(s, t, 'Move a troop?', 'You may send one into the fight or pull one back.', [
+    { id: 'deploy', label: 'Send 1 troop into the fight', ...(!p.garrison ? { disabled: 'No troops in your garrison' } : s.turn?.noDeploy ? { disabled: 'No troops go into the fight this turn' } : {}) },
+    { id: 'retreat', label: 'Pull 1 troop back', ...(!p.troops ? { disabled: 'No troops in the fight' } : {}) },
+    { id: 'no', label: 'Neither' },
   ]);
 };
 SP.discardAll = (s, t) => push(s, ...opponentsFrom(s, t.seat).filter((o) => P(s, o).hand.length).map((o): Task => ({ t: 'discard', seat: o, src: 'Covert Operation' })));
@@ -813,19 +847,19 @@ H.topThree = (s, t) => {
     return act(c, t.n!);
   }
   if (t.n === 2) return act(cards[0]!, 2);
-  ask(s, t, `${verbs[t.n!]} one of these cards`, t.n === 0 ? 'Then discard one and trash the last.' : 'The last card is trashed.', cardOptions(cards));
+  ask(s, t, `${verbs[t.n!]} one of these cards`, t.n === 0 ? 'After that you discard one and trash the last one.' : 'The other one is trashed: it leaves the game.', cardOptions(cards));
 };
 
 // Acquiring cards
 export interface Offer { id: string; card: string; cost: number; where: string }
 export function marketFor(s: S, seat: Seat): Offer[] {
-  const out: Offer[] = s.row.map((c) => ({ id: c.uid, card: c.id, cost: CARDS[c.id]!.cost, where: 'Imperium Row' }));
-  if (s.manipulated?.seat === seat) out.push({ id: s.manipulated.card.uid, card: s.manipulated.card.id, cost: Math.max(0, CARDS[s.manipulated.card.id]!.cost - 1), where: 'Set aside' });
-  if (s.prepareTheWay > 0) out.push({ id: 'prepareTheWay', card: 'prepareTheWay', cost: 2, where: 'Reserve' });
-  if (s.spiceMustFlow > 0) out.push({ id: 'theSpiceMustFlow', card: 'theSpiceMustFlow', cost: 9, where: 'Reserve' });
+  const out: Offer[] = s.row.map((c) => ({ id: c.uid, card: c.id, cost: CARDS[c.id]!.cost, where: 'Market' }));
+  if (s.manipulated?.seat === seat) out.push({ id: s.manipulated.card.uid, card: s.manipulated.card.id, cost: Math.max(0, CARDS[s.manipulated.card.id]!.cost - 1), where: 'Set aside for you' });
+  if (s.prepareTheWay > 0) out.push({ id: 'prepareTheWay', card: 'prepareTheWay', cost: 2, where: 'Always there' });
+  if (s.spiceMustFlow > 0) out.push({ id: 'theSpiceMustFlow', card: 'theSpiceMustFlow', cost: 9, where: 'Always there' });
   return out;
 }
-function acquire(s: S, seat: Seat, offerId: string, toHand = false) {
+function acquire(s: S, seat: Seat, offerId: string, how: 'Bought' | 'Got', toHand = false) {
   let c: CardInst | undefined;
   if (offerId === 'prepareTheWay') { s.prepareTheWay--; c = inst(s, offerId); }
   else if (offerId === 'theSpiceMustFlow') { s.spiceMustFlow--; c = inst(s, offerId); }
@@ -837,7 +871,7 @@ function acquire(s: S, seat: Seat, offerId: string, toHand = false) {
   }
   const p = P(s, seat);
   (toHand ? p.hand : p.discard).push(c!);
-  log(s, seat, `Acquired ${cardName(c!.id)}${toHand ? ' to hand' : ''}`);
+  log(s, seat, `${how} ${cardName(c!.id)}${toHand ? ' into the hand' : ''}`);
   const q = effs(seat, CARDS[c!.id]!.acquire ?? [], { src: cardName(c!.id) });
   if (c!.id === 'theSpiceMustFlow') {
     const done = p.contracts.filter((x) => CONTRACTS[x.id]!.acquire);
@@ -850,9 +884,9 @@ function acquire(s: S, seat: Seat, offerId: string, toHand = false) {
   push(s, ...q);
 }
 const acquireUpTo = (max: number, hand: (s: S, seat: Seat) => boolean): Handler => (s, t) => {
-  if (t.pick) return acquire(s, t.seat, t.pick, hand(s, t.seat));
-  const list = marketFor(s, t.seat).map((o) => ({ ...o, cost: CARDS[o.card]!.cost })).filter((o) => o.where !== 'Set aside' && (max === 1 ? o.cost === 1 : o.cost <= max));
-  if (list.length) ask(s, t, 'Acquire a card', `Cost ${max === 1 ? '1' : `${max} or less`}${hand(s, t.seat) ? ', to your hand' : ''}.`, list.map((o) => ({ id: o.id, label: cardName(o.card), card: o.card, detail: `${o.where}, cost ${o.cost}` })));
+  if (t.pick) return acquire(s, t.seat, t.pick, 'Got', hand(s, t.seat));
+  const list = marketFor(s, t.seat).map((o) => ({ ...o, cost: CARDS[o.card]!.cost })).filter((o) => o.where !== 'Set aside for you' && (max === 1 ? o.cost === 1 : o.cost <= max));
+  if (list.length) ask(s, t, 'Get a card for free', `One that costs ${max === 1 ? '1' : `${max} or less`}. It goes ${hand(s, t.seat) ? 'into your hand' : 'to your discard pile'}.`, list.map((o) => ({ id: o.id, label: cardName(o.card), card: o.card, detail: `Costs ${o.cost}` })));
 };
 SP.acquire3 = acquireUpTo(3, () => false);
 SP.acquire3hand = acquireUpTo(3, (s, seat) => P(s, seat).worms > 0);
@@ -860,17 +894,17 @@ SP.acquire1hand = acquireUpTo(1, () => true);
 SP.acquireSolari = (s, t) => {
   if (t.pick === 'no') return;
   const p = P(s, t.seat);
-  const list = marketFor(s, t.seat).filter((o) => o.where !== 'Set aside');
+  const list = marketFor(s, t.seat).filter((o) => o.where !== 'Set aside for you');
   if (t.pick) {
     const o = list.find((x) => x.id === t.pick)!;
     p.solari -= o.cost;
     log(s, t.seat, `Paid ${o.cost} Solari`);
-    return acquire(s, t.seat, o.id, true);
+    return acquire(s, t.seat, o.id, 'Bought', true);
   }
   if (!list.some((o) => o.cost <= p.solari)) return;
-  ask(s, t, 'Price Is No Object', `Acquire a card to your hand with Solari. You have ${p.solari}.`, [
+  ask(s, t, 'Price Is No Object', `Buy a card with Solari. It goes into your hand. You have ${p.solari}.`, [
     ...list.map((o): PromptOption => ({ id: o.id, label: cardName(o.card), card: o.card, detail: `${o.cost} Solari`, ...(o.cost > p.solari ? { disabled: `Needs ${o.cost} Solari` } : {}) })),
-    { id: 'no', label: "Don't acquire" },
+    { id: 'no', label: "Don't buy" },
   ]);
 };
 SP.irulanTrash = (s, t) => {
@@ -880,7 +914,7 @@ SP.irulanTrash = (s, t) => {
     if (c && CARDS[c.id]!.cost >= 1) gain(s, t.seat, { spice: 2 }, "Chronicler's Insight");
     return;
   }
-  if (p.hand.length) ask(s, t, "Chronicler's Insight", 'Trash a card from your hand. If it costs 1 or more, gain 2 spice.', cardOptions(p.hand).map((o) => ({ ...o, detail: `Cost ${CARDS[o.card!]!.cost}` })));
+  if (p.hand.length) ask(s, t, "Chronicler's Insight", 'Trash a card from your hand. If it costs 1 or more, you gain 2 spice.', cardOptions(p.hand).map((o) => ({ ...o, detail: `Costs ${CARDS[o.card!]!.cost}` })));
 };
 SP.trashForDraw = (s, t) => {
   if (t.pick === 'no') return;
@@ -890,7 +924,7 @@ SP.trashForDraw = (s, t) => {
     return;
   }
   const opts = trashOptions(s, t.seat);
-  if (opts.length) ask(s, t, 'Shishakli', 'Trash a card to draw a card.', [...opts, { id: 'no', label: "Don't trash" }]);
+  if (opts.length) ask(s, t, 'Trash a card to draw one?', 'It leaves the game. You may keep them all.', [...opts, { id: 'no', label: 'Keep them all' }]);
 };
 SP.manipulate = (s, t) => {
   if (t.pick) {
@@ -899,7 +933,7 @@ SP.manipulate = (s, t) => {
     s.manipulated = { seat: t.seat, card: c! };
     return log(s, t.seat, `Set ${cardName(c!.id)} aside with Manipulate`);
   }
-  ask(s, t, 'Manipulate', 'Remove a card from the Imperium Row. You may acquire it for 1 less in your Reveal turn this round.', cardOptions(s.row));
+  ask(s, t, 'Manipulate', 'Set a card from the Market aside. Only you can buy it, for 1 less, when you reveal this round.', cardOptions(s.row));
 };
 SP.callToArms = (s, t) => { P(s, t.seat).callToArms = true; };
 SP.garrison4 = (s, t) => {
@@ -908,28 +942,33 @@ SP.garrison4 = (s, t) => {
 };
 H.deployN = (s, t) => {
   if (t.pick) return deploy(s, t.seat, Number(t.pick));
-  ask(s, t, 'Deploy troops', 'From your garrison to the Conflict.', range(0, t.n!).reverse().map(deployOption));
+  ask(s, t, 'Send troops into the fight?', deployText(t.n!), range(0, t.n!).reverse().map((n) => deployOption(s, t.seat, n)));
 };
-const deployOption = (n: number): PromptOption => ({ id: String(n), label: n ? `Deploy ${plural(n, 'troop')}` : 'Deploy none' });
+const deployText = (n: number) => `Up to ${plural(n, 'troop')} can go now. Troops you send are used up after the fight.`;
+const deployOption = (s: S, seat: Seat, n: number): PromptOption => {
+  const p = P(s, seat);
+  const strength = p.troops + n + p.worms ? (p.troops + n) * 2 + p.worms * 3 + p.swords : 0;
+  return { id: String(n), label: n ? `Send ${plural(n, 'troop')}` : 'Send none', detail: `Strength ${strength}` };
+};
 SP.retreatAny = (s, t) => {
   if (t.pick) return retreat(s, t.seat, Number(t.pick));
-  ask(s, t, 'Retreat troops', 'Choose any number.', range(0, P(s, t.seat).troops).map((n) => ({ id: String(n), label: plural(n, 'troop') })));
+  ask(s, t, 'Pull troops back', 'How many troops do you take out of the fight? They go back to your garrison.', range(0, P(s, t.seat).troops).map((n) => ({ id: String(n), label: n ? plural(n, 'troop') : 'None' })));
 };
 SP.retreatOne = (s, t) => {
   if (!P(s, t.seat).troops || t.pick === 'no') return;
   if (t.pick) return retreat(s, t.seat, 1);
-  yesNo(s, t, 'Desert Scouts', 'Retreat one of your troops?', 'Retreat one troop');
+  yesNo(s, t, 'Pull a troop back?', 'It leaves the fight and goes back to your garrison.', 'Pull 1 troop back');
 };
 const flip = (icon: 'mouse' | 'ornithopter' | 'crysknife'): Handler => (s, t) => {
   const list = P(s, t.seat).won;
   const can = list.map((w, i) => ({ w, i })).filter(({ w }) => w.faceUp && (w.icon === icon || w.icon === 'wild'));
   const do_ = (i: number) => {
     list[i]!.faceUp = false;
-    score(s, t.seat, 1, `${BATTLE_ICON_NAMES[icon]} Intrigue card`);
+    score(s, t.seat, 1, `Intrigue card ${cardName(icon === 'mouse' ? 'desertMouse' : icon)}`, 'card');
   };
   if (t.pick) return do_(Number(t.pick));
   if (can.length === 1) return do_(can[0]!.i);
-  if (can.length) ask(s, t, 'Flip a card', 'Choose a face-up card to turn face down.', can.map(({ w, i }) => ({ id: String(i), label: wonName(w), detail: BATTLE_ICON_NAMES[w.icon] })));
+  if (can.length) ask(s, t, 'Turn a card face down', 'Which one? You gain 1 point for it.', can.map(({ w, i }) => ({ id: String(i), label: wonName(w), detail: BATTLE_ICON_NAMES[w.icon] })));
 };
 export const wonName = (w: WonCard) => CONFLICTS[w.id]?.name ?? OBJECTIVES[w.id]?.name ?? w.id;
 SP.flipMouse = flip('mouse');
@@ -939,11 +978,11 @@ export const shadowAllianceMet = (s: S, seat: Seat): boolean => FACTIONS.some((f
   const h = s.alliances[f];
   return h != null && h !== seat && P(s, seat).influence[f] >= 4;
 });
-SP.shadowAlliance = (s, t) => { if (shadowAllianceMet(s, t.seat)) score(s, t.seat, 1, 'Shadow Alliance'); };
+SP.shadowAlliance = (s, t) => { if (shadowAllianceMet(s, t.seat)) score(s, t.seat, 1, 'Shadow Alliance', 'card'); };
 export const spiceCards = (p: StdPlayer) => [...p.deck, ...p.hand, ...p.discard, ...p.play].filter((c) => c.id === 'theSpiceMustFlow').length;
 SP.spiceTrade = (s, t) => {
   if (spiceCards(P(s, t.seat)) < 2) return;
-  score(s, t.seat, 1, 'Secure Spice Trade');
+  score(s, t.seat, 1, 'Secure Spice Trade', 'card');
   gain(s, t.seat, { spice: 2 });
 };
 SP.intrigueSwap = (s, t) => {
@@ -956,7 +995,7 @@ SP.intrigueSwap = (s, t) => {
     log(s, t.seat, `Discarded the Intrigue card ${cardName(c!.id)}`);
     return drawIntrigue(s, t.seat, 1);
   }
-  ask(s, t, 'Imperial Privilege', 'You may discard an Intrigue card to draw a new one.', [...p.intrigues.map((c): PromptOption => ({ id: c.uid, label: cardName(c.id), intrigue: c.id })), { id: 'no', label: 'Keep them' }]);
+  ask(s, t, 'Swap an Intrigue card?', 'Discard one of them to draw a new one.', [...p.intrigues.map((c): PromptOption => ({ id: c.uid, label: cardName(c.id), intrigue: c.id })), { id: 'no', label: 'Keep them' }]);
 };
 
 // Leader abilities
@@ -990,25 +1029,28 @@ SP.shaddamSignet = (s, t) => {
 SP.irulanSignet = (s, t) => {
   if (t.pick === 'no') return;
   if (t.pick) return push(s, eff(t.seat, { k: 'sp', id: t.pick }));
-  const ones = marketFor(s, t.seat).some((o) => CARDS[o.card]!.cost === 1 && o.where !== 'Set aside');
+  const ones = marketFor(s, t.seat).some((o) => CARDS[o.card]!.cost === 1 && o.where !== 'Set aside for you');
   ask(s, t, "Chronicler's Insight", 'Choose one.', [
-    { id: 'acquire1hand', label: 'Acquire a card that costs 1 to your hand', ...(ones ? {} : { disabled: 'No card costs 1' }) },
-    { id: 'irulanTrash', label: 'Trash a card from your hand', detail: 'If it costs 1 or more, gain 2 spice', ...(P(s, t.seat).hand.length ? {} : { disabled: 'Your hand is empty' }) },
+    { id: 'acquire1hand', label: 'Get a card that costs 1 for free', detail: 'It goes into your hand', ...(ones ? {} : { disabled: 'No card costs 1' }) },
+    { id: 'irulanTrash', label: 'Trash a card from your hand', detail: 'If it costs 1 or more, you gain 2 spice', ...(P(s, t.seat).hand.length ? {} : { disabled: 'Your hand is empty' }) },
     { id: 'no', label: 'Do neither' },
   ]);
 };
 SP.feydSignet = (s, t) => {
   const p = P(s, t.seat);
   const next = FEYD_TRACK[p.feydStep]!.next;
-  if (!next.length) return log(s, t.seat, 'Has finished the Training track');
+  if (!next.length) return log(s, t.seat, 'Had already finished the Training track');
   const go = (n: number) => {
     p.feydStep = n;
-    log(s, t.seat, `Moved along the Training track: ${FEYD_TRACK[n]!.text}`);
+    log(s, t.seat, `Moved along the Training track (${small(FEYD_TRACK[n]!.text)})`);
     push(s, ...effs(t.seat, FEYD_TRACK[n]!.reward, { src: 'Personal Training' }));
   };
   if (t.pick) return go(Number(t.pick));
   if (next.length === 1) return go(next[0]!);
-  ask(s, t, 'Personal Training', 'Choose the next space on your Training track.', next.map((n) => ({ id: String(n), label: FEYD_TRACK[n]!.text })));
+  ask(s, t, 'Personal Training', 'Choose the next step on your Training track.', next.map((n): PromptOption => {
+    const [e] = FEYD_TRACK[n]!.reward;
+    return { id: String(n), label: FEYD_TRACK[n]!.text, detail: e?.k === 'pay' && cantPay(s, t.seat, e.cost) ? 'You have no Solari, so this gives you nothing' : undefined };
+  }));
 };
 H.stabanSpy = (s, t) => {
   const post = t.x as PostId;
@@ -1025,7 +1067,7 @@ SP.jessicaFlip = (s, t) => {
     log(s, t.seat, 'Became Reverend Mother');
     return drawEffect(s, t.seat, n);
   }
-  if (!t.pick) yesNo(s, t, 'Other Memories', `Return ${p.memories} memor${p.memories === 1 ? 'y' : 'ies'} to draw ${plural(p.memories, 'card')}, then flip your Leader for the rest of the game?`, 'Return them and flip');
+  if (!t.pick) yesNo(s, t, 'Other Memories', `Give up your ${plural(p.memories, 'memory', 'memories')} and draw ${plural(p.memories, 'card')}? Your leader then turns over for the rest of the game.`, `Draw ${plural(p.memories, 'card')} and turn over`, 'Not now');
 };
 SP.repeatSpace = (s, t) => {
   if (t.pick === 'yes') {
@@ -1034,7 +1076,7 @@ SP.repeatSpace = (s, t) => {
     addGroups(s, SPACES[s.turn!.space!].eff, `${SPACES[s.turn!.space!].name} again`);
     return;
   }
-  if (!t.pick) yesNo(s, t, 'Reverend Mother', `Pay 1 water to repeat the effects of ${SPACES[s.turn!.space!].name}?`, 'Pay 1 water');
+  if (!t.pick) yesNo(s, t, 'Reverend Mother', `Pay 1 water to get what ${SPACES[s.turn!.space!].name} gives once more?`, 'Pay 1 water', "Don't pay");
 };
 
 // ---- Agent turns --------------------------------------------------------------------
@@ -1059,18 +1101,18 @@ export function checkSend(s: S, seat: Seat, cuid: string, space: StdSpaceId): Se
   const def = CARDS[c.id]!;
   const sp = SPACES[space];
   if (!p.agents) return no('No Agents left');
-  if (!def.icons.length) return no('This card has no Agent icons');
+  if (!def.icons.length) return no('This card cannot send an Agent. Keep it for the reveal');
   const mySpyPosts = sp.posts.filter((x) => s.posts[x]?.includes(seat));
   if (!def.icons.includes(sp.icon) && !(def.icons.includes('Y') && mySpyPosts.length)) {
-    return no(def.icons.includes('Y') ? `Needs the ${sp.icon === 'C' ? 'City' : sp.icon === 'L' ? 'Landsraad' : sp.icon === 'S' ? 'Spice Trade' : FACTION_NAMES[sp.icon as FactionIcon]} icon or your Spy next to the space` : `Needs the ${sp.icon === 'C' ? 'City' : sp.icon === 'L' ? 'Landsraad' : sp.icon === 'S' ? 'Spice Trade' : FACTION_NAMES[sp.icon as FactionIcon]} icon`);
+    return no(`Needs a card with the ${iconName(sp.icon)} symbol${def.icons.includes('Y') ? ', or your Spy next to the space' : ''}`);
   }
-  if (sp.need && !def.ignoreInfluence && influenceWith(s, seat, sp.need[0]) < sp.need[1]) return no(`Needs ${sp.need[1]} ${FACTION_NAMES[sp.need[0]]} Influence`);
+  if (sp.need && !def.ignoreInfluence && influenceWith(s, seat, sp.need[0]) < sp.need[1]) return no(`Needs ${sp.need[1]} Influence with the ${FACTION_NAMES[sp.need[0]]}`);
   if (space === 'swordmaster' && p.swordmaster) return no('You already have your Swordmaster');
   const cost = cantPay(s, seat, spaceCost(s, space));
   if (cost) return no(cost);
   const here = agentsAt(s, space);
   if (here.includes(seat)) return no('You already have an Agent there');
-  if (here.length && !mySpyPosts.length) return no(`Occupied by ${here.map((a) => nameOf(s, a)).join(' and ')}`);
+  if (here.length && !mySpyPosts.length) return no(`${here.map((a) => nameOf(s, a)).join(' and ')} ${here.length === 1 ? 'is' : 'are'} there already. Only a Spy next to it would let you in`);
   return { ok: true, infiltrate: here.length ? mySpyPosts : [] };
 }
 
@@ -1088,7 +1130,7 @@ function doSend(s: S, a: Extract<StdAction, { type: 'send' }>) {
     const post = a.recall ?? (chk.infiltrate.length === 1 ? chk.infiltrate[0] : undefined);
     if (!post) {
       // Two of your Spies could open the space: ask which one is recalled.
-      ask(s, { t: 'infiltrate', seat, uid: a.uid, x: a.space }, 'Infiltrate', `Recall which Spy to enter ${sp.name}?`, [...postOptions(chk.infiltrate), { id: 'cancel', label: 'Back' }], 'post');
+      ask(s, { t: 'infiltrate', seat, uid: a.uid, x: a.space }, 'Infiltrate', `Somebody is at ${sp.name} already. Which Spy do you take back to get in?`, [...postOptions(chk.infiltrate), { id: 'cancel', label: 'Back' }], 'post');
       return;
     }
     if (!chk.infiltrate.includes(post)) throw new Error('Choose a Spy to recall');
@@ -1137,7 +1179,7 @@ H.gather = (s, t) => {
     return drawEffect(s, t.seat, 1);
   }
   const posts = SPACES[s.turn!.space!].posts.filter((x) => s.posts[x]?.includes(t.seat));
-  if (posts.length) ask(s, t, 'Gather Intelligence?', 'Recall a connected Spy to draw a card.', [...postOptions(posts), { id: 'no', label: 'Keep your Spies in place' }], 'post');
+  if (posts.length) ask(s, t, 'Take back your Spy?', 'Your Spy watches this space. Take it back to draw a card, or leave it there for later.', [...postOptions(posts), { id: 'no', label: 'Leave it there' }], 'post');
 };
 
 // ---- The menu of effects still to resolve --------------------------------------------
@@ -1176,7 +1218,7 @@ function groupState(s: S, g: Group, interactive: boolean): GroupState {
       if (AUTO_SP.has(e.id)) return 'auto';
       if (e.id === 'contractDone') return contractIsSimple(p, g.uid!) ? 'auto' : 'open';
       if (e.id === 'treacherous') return emperorInHand(s, seat).length ? 'open' : 'waiting';
-      if (e.id === 'acquireSolari') return marketFor(s, seat).some((o) => o.where !== 'Set aside' && o.cost <= p.solari) ? 'open' : 'waiting';
+      if (e.id === 'acquireSolari') return marketFor(s, seat).some((o) => o.where !== 'Set aside for you' && o.cost <= p.solari) ? 'open' : 'waiting';
       if (e.id === 'intrigueSwap') return p.intrigues.length ? 'open' : 'waiting';
       if (e.id === 'repeatSpace') return p.water >= 1 && !s.turn!.repeated ? 'open' : 'waiting';
       if (e.id === 'discardOne' || e.id === 'irulanTrash') return p.hand.length ? 'open' : 'waiting';
@@ -1208,9 +1250,22 @@ export function groupLabel(s: S, g: Group): string {
     return p.leader === 'jessica' && p.reverendMother ? 'Signet Ring: Water of Life' : `Signet Ring: ${LEADERS[p.leader].signetName}`;
   }
   if (isSp(g, 'spaceInfluence')) return `Gain 1 Influence with the ${FACTION_NAMES[g.uid as FactionIcon]}`;
-  if (g.eff.k === 'contract' && !s.choam) return 'Gain 2 Solari (contract icon)';
-  return effText(g.eff);
+  if (g.eff.k === 'contract' && !s.choam) return 'Gain 2 Solari';
+  // The choice itself says what each part needs.
+  return effText(g.eff.k === 'or' ? { k: 'or', o: g.eff.o.map((o) => ({ ...o, c: undefined })) } : g.eff);
 }
+
+/** Where the effect comes from; the Signet Ring says what it does. */
+const groupDetail = (s: S, g: Group): string => {
+  const p = P(s, s.turn!.seat);
+  return isSp(g, 'signet') ? (p.leader === 'jessica' && p.reverendMother ? REVEREND_MOTHER : LEADERS[p.leader]).signetText.replace(/\.$/, '') : g.src;
+};
+
+/** What has to be done before the turn can end. */
+const endFirst = (s: S, g: Group): string => {
+  const what = small(groupLabel(s, g));
+  return what.length > 40 ? `First take what ${g.src} gives` : `First: ${what}`;
+};
 
 /** A task for one group, with its effect's printed card. */
 const groupTask = (s: S, g: Group, link: boolean): Task => {
@@ -1257,18 +1312,19 @@ H.menu = (s, t) => {
       return push(s, groupTask(s, open[0]!, false), t);
     }
   }
-  const opts: PromptOption[] = open.map((g) => ({ id: `g:${g.id}`, label: groupLabel(s, g), detail: `${g.src}${optional(g) ? ' · optional' : ''}` }));
+  const opts: PromptOption[] = open.map((g) => ({ id: `g:${g.id}`, label: groupLabel(s, g), detail: `${groupDetail(s, g)}${optional(g) ? ' · optional' : ''}` }));
   for (const g of turn.groups) if (!open.includes(g) && (g.eff.k === 'pay' || isSp(g, 'treacherous', 'acquireSolari', 'repeatSpace'))) {
     const why = g.eff.k === 'pay' ? cantPay(s, t.seat, g.eff.cost, g.uid) : null;
-    opts.push({ id: `g:${g.id}`, label: groupLabel(s, g), detail: g.src, disabled: why ?? 'You can’t do this now' });
+    opts.push({ id: `g:${g.id}`, label: groupLabel(s, g), detail: groupDetail(s, g), disabled: why ?? 'You can’t do this now' });
   }
-  if (limit > 0) opts.push({ id: 'deploy', label: `Deploy up to ${plural(limit, 'troop')}`, detail: 'Combat space · optional' });
+  if (limit > 0) opts.push({ id: 'deploy', label: `Send up to ${plural(limit, 'troop')} into the fight`, detail: 'Optional' });
   if (turn.kind === 'reveal') {
     for (const o of marketFor(s, t.seat)) opts.push({ id: `buy:${o.id}`, label: cardName(o.card), card: o.card, detail: `${o.where}, ${o.cost} persuasion`, ...(o.cost > turn.persuasion ? { disabled: `Needs ${o.cost} persuasion` } : {}) });
   }
-  for (const c of plots) opts.push({ id: `plot:${c.uid}`, label: `Play ${cardName(c.id)}`, intrigue: c.id, detail: intrigueText(c.id) });
-  opts.push({ id: 'end', label: 'End turn', ...(must.length ? { disabled: `First: ${groupLabel(s, must[0]!)}` } : {}) });
-  ask(s, t, turn.kind === 'reveal' ? 'Reveal turn' : 'Your Agent turn', turn.kind === 'reveal' ? `${turn.persuasion} persuasion left.` : 'Resolve these in any order.', opts, turn.kind === 'reveal' ? 'reveal' : 'menu');
+  for (const c of plots) opts.push({ id: `plot:${c.uid}`, label: `Play ${cardName(c.id)}`, intrigue: c.id, detail: intrigueText(c.id, 'plot') });
+  opts.push({ id: 'end', label: 'End turn', ...(must.length ? { disabled: endFirst(s, must[0]!) } : {}) });
+  if (turn.kind === 'agent') return void ask(s, t, 'Your Agent turn', 'Take what it gives, in any order.', opts, 'menu');
+  ask(s, t, 'Your reveal', turn.persuasion ? `Buy cards with your ${turn.persuasion} persuasion. They go to your discard pile and come back when you shuffle.` : 'You have no persuasion left.', opts, 'reveal');
 };
 
 function menuPick(s: S, t: Task) {
@@ -1285,7 +1341,7 @@ function menuPick(s: S, t: Task) {
     const o = marketFor(s, t.seat).find((x) => x.id === id)!;
     turn.persuasion -= o.cost;
     push(s, back);
-    return acquire(s, t.seat, id);
+    return acquire(s, t.seat, id, 'Bought');
   }
   if (kind === 'plot') {
     push(s, back);
@@ -1305,7 +1361,7 @@ H.deploy = (s, t) => {
     return;
   }
   if (limit <= 0) return;
-  ask(s, t, 'Deploy troops', `${plural(s.turn!.recruited, 'troop')} recruited this turn, and up to 2 from your garrison. The Conflict is ${CONFLICTS[s.conflict!]!.name}.`, range(0, limit).reverse().map(deployOption));
+  ask(s, t, 'Send troops into the fight?', deployText(limit), range(0, limit).reverse().map((n) => deployOption(s, t.seat, n)));
 };
 
 // ---- Intrigue cards -----------------------------------------------------------------
@@ -1336,10 +1392,10 @@ function usable(s: S, seat: Seat, list: Eff[]): boolean {
 }
 export function plotReason(s: S, seat: Seat, id: string): string | null {
   const def = INTRIGUES[id];
-  if (!def?.plot) return def?.combat ? 'Played in combat' : 'Played at the end of the game';
-  if (!s.choam && def.choam) return 'CHOAM Module card';
-  if (id === 'distraction' && (s.turn?.deployed ?? 0) < 3) return 'Deploy three or more units in one turn first';
-  if (!usable(s, seat, def.plot)) return 'It would have no effect now';
+  if (!def?.plot) return def?.combat ? 'Keep it for the fight' : 'Keep it for the end of the game';
+  if (!s.choam && def.choam) return 'Only with contracts';
+  if (id === 'distraction' && (s.turn?.deployed ?? 0) < 3) return 'First send 3 or more troops into the fight in one turn';
+  if (!usable(s, seat, def.plot)) return 'It would do nothing now';
   return null;
 }
 const playablePlots = (s: S, seat: Seat) => P(s, seat).intrigues.filter((c) => !plotReason(s, seat, c.id));
@@ -1368,6 +1424,8 @@ function revealCards(s: S, seat: Seat, cards: CardInst[]) {
   s.turn!.revealed.push(...cards.map((c) => c.uid));
   for (const c of cards) addGroups(s, CARDS[c.id]!.reveal, cardName(c.id), c.uid);
 }
+/** Gurney gains 1 persuasion when he reveals with this much strength in the fight. */
+const ALWAYS_SMILING: Cond = { strength: 6 };
 function doReveal(s: S, seat: Seat) {
   const p = P(s, seat);
   const t = s.turn!;
@@ -1375,14 +1433,14 @@ function doReveal(s: S, seat: Seat) {
   const hand = p.hand;
   p.hand = [];
   s.revealOrder.push(seat);
-  log(s, seat, `Took a Reveal turn with ${plural(hand.length, 'card')}`);
+  log(s, seat, hand.length ? `Revealed ${plural(hand.length, 'card')}` : 'Revealed an empty hand');
   revealCards(s, seat, hand);
   if (p.council) addGroups(s, [{ k: 'persuasion', n: 2 }], 'High Council');
   if (agentsAt(s, 'assemblyHall').includes(seat)) addGroups(s, [{ k: 'persuasion', n: 1 }], 'Assembly Hall');
   const lead: Partial<Record<LeaderId, Eff>> = {
     muaddib: { k: 'if', c: { worm: true }, e: [{ k: 'intrigue', n: 1 }] },
     amber: { k: 'sp', id: 'retreatOne' },
-    gurney: { k: 'if', c: { strength: 6 }, e: [{ k: 'persuasion', n: 1 }] },
+    gurney: { k: 'if', c: ALWAYS_SMILING, e: [{ k: 'persuasion', n: 1 }] },
     feyd: { k: 'pay', cost: { recallSpies: 1 }, e: [{ k: 'swords', n: 2 }] },
   };
   if (lead[p.leader]) addGroups(s, [lead[p.leader]!], LEADERS[p.leader].abilityName);
@@ -1420,7 +1478,6 @@ H.round = (s) => {
   s.phase = 'turns';
   s.passes = 0;
   s.revealOrder = [];
-  s.combat = null;
   s.conflict = s.conflictDeck.shift() ?? null;
   const c = CONFLICTS[s.conflict!]!;
   log(s, null, `Round ${s.round}: ${c.name}`);
@@ -1438,9 +1495,10 @@ H.defend = (s, t) => {
   if (t.pick) {
     P(s, t.seat).supply--;
     P(s, t.seat).troops++;
-    return log(s, t.seat, 'Deployed a troop from supply to defend');
+    return log(s, t.seat, 'Sent a troop from the supply into the fight');
   }
-  yesNo(s, t, 'Defend your control', `You control ${SPACES[CONFLICTS[s.conflict!]!.at!].name}. You may deploy one troop from your supply.`, 'Deploy one troop', 'Deploy none');
+  const at = SPACES[CONFLICTS[s.conflict!]!.at!].name;
+  yesNo(s, t, `Defend ${at}?`, `The fight is about ${at}, and you control it. You may send 1 troop from your supply for free.`, 'Send 1 troop', 'Send none');
 };
 
 // ---- Combat -------------------------------------------------------------------------
@@ -1474,13 +1532,13 @@ H.combatTurn = (s, t) => {
     if (!def.combat) continue;
     const probe: S = { ...s, turn: emptyTurn(seat, 'combat') };
     const ok = usable(probe, seat, def.combat);
-    opts.push({ id: c.uid, label: def.name, intrigue: c.id, detail: intrigueText(c.id), ...(ok ? {} : { disabled: 'It would have no effect now' }) });
+    opts.push({ id: c.uid, label: def.name, intrigue: c.id, detail: intrigueText(c.id, 'combat'), ...(ok ? {} : { disabled: 'It would do nothing now' }) });
   }
   if (!opts.some((o) => !o.disabled)) {
     s.passes++;
     return push(s, next);
   }
-  ask(s, t, 'Combat', `Your strength: ${strengthOf(s, seat)}. Play a Combat Intrigue card or pass. Combat ends when everyone passes in a row.`, [...opts, { id: 'pass', label: 'Pass' }], 'combat');
+  ask(s, t, 'The fight', 'Play an Intrigue card to get stronger, or pass. The fight ends when everybody passes in a row.', [...opts, { id: 'pass', label: 'Pass' }], 'combat');
 };
 H.endCombatCard = (s) => {
   for (const seat of seatsOf(s)) settleSwords(s, seat);
@@ -1535,13 +1593,15 @@ H.rewards = (s) => {
       .sort((x, y) => (x.place || 9) - (y.place || 9) || y.strength - x.strength),
   };
   const c = CONFLICTS[s.conflict!]!;
-  if (!s.combat.ranks.length) log(s, null, 'Nobody fought for the Conflict');
+  const winner = s.combat.ranks.find((x) => x.place === 1);
+  s.combat.pair = Boolean(winner && pairFor(s, winner.seat, c.id));
+  if (!s.combat.ranks.length) log(s, null, 'Nobody sent troops into the fight');
   const q: Task[] = [];
   const order = [1, 2, 3].flatMap((pl) => clockwise(s, s.first).filter((seat) => places[seat] === pl));
   for (const seat of order) {
     const pl = places[seat]!;
     const list = pl === 1 ? c.first : pl === 2 ? c.second : c.third;
-    log(s, seat, `Took the ${['', 'first', 'second', 'third'][pl]} reward with ${str[seat]!.strength} strength`);
+    log(s, seat, `Took the ${['', 'first', 'second', 'third'][pl]} prize with ${str[seat]!.strength} strength`);
     q.push(...effs(seat, list, { src: c.name }));
     // Sandworms double the rewards, except control of a location.
     if (P(s, seat).worms > 0) q.push(...effs(seat, list.filter((e) => e.k !== 'control'), { src: `${c.name} (sandworm)` }));
@@ -1549,15 +1609,20 @@ H.rewards = (s) => {
   }
   push(s, ...q, { t: 'afterCombat', seat: s.first });
 };
+/** The face-up card of a player that makes a pair with this Conflict card. */
+export const pairFor = (s: S, seat: Seat, conflict: string): WonCard | undefined => {
+  const { icon } = CONFLICTS[conflict]!;
+  return icon === 'wild' ? undefined : P(s, seat).won.find((w) => w.faceUp && w.icon === icon);
+};
 H.takeConflict = (s, t) => {
   const c = CONFLICTS[s.conflict!]!;
   const p = P(s, t.seat);
-  const match = c.icon === 'wild' ? undefined : p.won.find((w) => w.faceUp && w.icon === c.icon);
+  const match = pairFor(s, t.seat, c.id);
   p.won.push({ id: c.id, icon: c.icon, faceUp: !match });
-  log(s, t.seat, `Won ${c.name}`);
+  log(s, t.seat, `Kept the card ${c.name}`);
   if (match) {
     match.faceUp = false;
-    score(s, t.seat, 1, `matched ${BATTLE_ICON_NAMES[c.icon]} battle icons`);
+    score(s, t.seat, 1, `two ${small(BATTLE_ICON_NAMES[c.icon])} pictures`, 'pair');
   }
 };
 H.afterCombat = (s) => {
@@ -1573,7 +1638,7 @@ H.afterCombat = (s) => {
   // Phase 5: Recall.
   if (s.players.some((p) => p.vp >= 10) || !s.conflictDeck.length) {
     s.phase = 'endgame';
-    log(s, null, 'The Endgame begins');
+    log(s, null, 'The last fight is over');
     return push(s, ...clockwise(s, s.first).map((seat): Task => ({ t: 'endgame', seat })), { t: 'final', seat: s.first });
   }
   s.agents = {};
@@ -1596,13 +1661,13 @@ H.endgame = (s, t) => {
     return playIntrigue(s, t.seat, t.pick, 'endgame');
   }
   const opts = p.intrigues.filter((c) => INTRIGUES[c.id]!.endgame).map((c): PromptOption => ({
-    id: c.uid, label: cardName(c.id), intrigue: c.id, detail: intrigueText(c.id),
-    ...(usable(s, t.seat, INTRIGUES[c.id]!.endgame!) ? {} : { disabled: 'You don’t meet its condition' }),
+    id: c.uid, label: cardName(c.id), intrigue: c.id, detail: intrigueText(c.id, 'endgame'),
+    ...(usable(s, t.seat, INTRIGUES[c.id]!.endgame!) ? {} : { disabled: 'You don’t have what it asks for' }),
   }));
   const wild = p.won.some((w) => w.faceUp && w.icon === 'wild') && p.won.some((w) => w.faceUp && w.icon !== 'wild');
-  if (wild) opts.push({ id: 'wild', label: 'Match your wild battle icon', detail: 'Flip it with any face-up icon: 1 Victory Point' });
+  if (wild) opts.push({ id: 'wild', label: 'Match your wild picture', detail: 'It makes a pair with any other card: 1 point' });
   if (!opts.some((o) => !o.disabled)) return;
-  ask(s, t, 'Endgame', 'Play your Endgame Intrigue cards.', [...opts, { id: 'done', label: 'Done' }], 'endgame');
+  ask(s, t, 'The last points', 'Play your Endgame cards for more points, then tap Done.', [...opts, { id: 'done', label: 'Done' }], 'endgame');
 };
 H.matchWild = (s, t) => {
   const p = P(s, t.seat);
@@ -1610,14 +1675,14 @@ H.matchWild = (s, t) => {
   const go = (i: number) => {
     p.won[i]!.faceUp = false;
     p.won.find((w) => w.faceUp && w.icon === 'wild')!.faceUp = false;
-    score(s, t.seat, 1, 'matched the wild battle icon');
+    score(s, t.seat, 1, 'a picture matched with the wild one', 'pair');
   };
   if (t.pick) return go(Number(t.pick));
   if (can.length === 1) return go(can[0]!.i);
-  ask(s, t, 'Match the wild icon', 'Choose a face-up card.', can.map(({ w, i }) => ({ id: String(i), label: wonName(w), detail: BATTLE_ICON_NAMES[w.icon] })));
+  ask(s, t, 'Match the wild picture', 'Which card makes the pair?', can.map(({ w, i }) => ({ id: String(i), label: wonName(w), detail: BATTLE_ICON_NAMES[w.icon] })));
 };
-const TIEBREAKS = [['vp', 'Victory Points'], ['spice', 'spice'], ['solari', 'Solari'], ['water', 'water'], ['garrison', 'garrisoned troops']] as const;
-/** Standing: Victory Points, then spice, Solari, water, garrison; last, who revealed most recently (FAQ). */
+const TIEBREAKS = [['vp', 'points'], ['spice', 'spice'], ['solari', 'Solari'], ['water', 'water'], ['garrison', 'troops in the garrison']] as const;
+/** Standing: points, then spice, Solari, water, garrison; last, who revealed most recently (FAQ). */
 export function standings(s: S): { order: Seat[]; decidedBy: string } {
   const last = (seat: Seat) => s.revealOrder.lastIndexOf(seat);
   const cmp = (a: Seat, b: Seat) => {
@@ -1625,7 +1690,7 @@ export function standings(s: S): { order: Seat[]; decidedBy: string } {
     return last(b) - last(a);
   };
   const order = [...seatsOf(s)].sort(cmp);
-  let decidedBy = 'Victory Points';
+  let decidedBy = 'points';
   if (order.length > 1) {
     const [a, b] = [P(s, order[0]!), P(s, order[1]!)];
     const k = TIEBREAKS.find(([key]) => a[key] !== b[key]);
@@ -1638,7 +1703,7 @@ H.final = (s) => {
   s.final = { order, winners: [order[0]!], decidedBy };
   s.phase = 'over';
   s.turn = null;
-  log(s, order[0]!, `Wins the game with ${plural(P(s, order[0]!).vp, 'Victory Point')}${decidedBy === 'Victory Points' ? '' : ` (tiebreaker: ${decidedBy})`}`);
+  log(s, order[0]!, `Won the game with ${plural(P(s, order[0]!).vp, 'point')}${decidedBy === 'points' ? '' : ` (tie-break: ${decidedBy})`}`);
 };
 
 // ---- Public API ---------------------------------------------------------------------
@@ -1652,8 +1717,14 @@ export function applyAction(state: S, a: StdAction): S {
 }
 /** Same as `applyAction`, but changes the given state. The AI uses it on its own copies. */
 export function applyInPlace(s: S, a: StdAction) {
+  if (a.type === 'stand-in' || a.type === 'take-over') {
+    const news = s.phase === 'over' ? null : changeSeat(s.players, a);
+    if (news) log(s, null, news);
+    return;
+  }
   if (s.phase === 'over') throw new Error('The game is over');
   if (a.seat !== waitingSeat(s)) throw new Error(`It is ${nameOf(s, waitingSeat(s)!)}’s decision`);
+  s.step = (s.step ?? 0) + 1;
   if (a.type === 'choose') {
     const q = s.prompt;
     const o = q?.options.find((x) => x.id === a.id);
@@ -1720,6 +1791,8 @@ export function revealPreview(s: S, seat: Seat): { persuasion: number; swords: n
   hand.forEach((x) => add(CARDS[x.id]!.reveal, x.uid));
   if (p.council) persuasion += 2;
   if (agentsAt(c, 'assemblyHall').includes(seat)) persuasion += 1;
+  p.swords += swords;
+  if (p.leader === 'gurney' && condMet(c, seat, ALWAYS_SMILING)) persuasion += 1;
   return { persuasion, swords };
 }
 

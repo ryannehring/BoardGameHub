@@ -5,6 +5,7 @@ import type { GameState, LandState } from '../engine/types';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import type { MapTone } from './mapChanges';
 import type { PaintedLand } from './islandCartography';
+import type { PieceTrack } from './pieceTrack';
 
 // Sculpted 3D cutouts for Invaders, Dahan, Blight, and Presence.
 const molds = {
@@ -35,12 +36,25 @@ export interface PieceLayout {
   anchors: Partial<Record<MapTone, [number, number]>>;
 }
 
-export function PieceFigure({ piece }: { piece: MapPiece }) {
+/** One piece of a group. With a name it travels to its new place (useGlide). */
+function Token({ id, from, children }: { id?: string; from: PieceTrack['from']; children: React.ReactNode }) {
+  return <g data-glide={id} data-glide-from={id && from[id]}>{children}</g>;
+}
+
+/** Draws at most two pieces of a group, the newest in front. The number says how many there are. */
+export function PieceFigure({ piece, ids = [], from = {} }: { piece: MapPiece; ids?: string[]; from?: PieceTrack['from'] }) {
   const { kind, count, sacred } = piece;
+  const doubled = count > 1;
+  const newest = ids.at(-1);
   const rawFilterId = useId();
   if (kind === 'presence') {
     const tint = piece.color ?? '#54b7c2';
     const filterId = 'si-pres-' + rawFilterId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const low = sacred ? ids[0] : newest;
+    const disc = {
+      href: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence, preserveAspectRatio: 'xMidYMid meet',
+      style: { filter: `url(#${filterId}) drop-shadow(.45px .75px .55px #18231e99)` },
+    };
     return <g>
       <defs>
         <filter id={filterId} colorInterpolationFilters="sRGB">
@@ -57,38 +71,27 @@ export function PieceFigure({ piece }: { piece: MapPiece }) {
       </defs>
       <ellipse cx="1.2" cy=".9" rx="9.4" ry="3.3" fill="#142321" opacity=".4" />
       {sacred && <ellipse cx="0" cy="-2.8" rx="11.2" ry="5.1" fill="none" stroke="#ffe298" strokeWidth="1.5" />}
-      <ellipse cx="0" cy="-4.2" rx="9.3" ry="4.7" fill={tint} opacity=".45" />
-      <image
-        href={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence}
-        x="-10.5"
-        y="-14.5"
-        width="21"
-        height="16.5"
-        preserveAspectRatio="xMidYMid meet"
-        style={{ filter: `url(#${filterId}) drop-shadow(.45px .75px .55px #18231e99)` }}
-      />
-      {sacred && (
-        <image
-          href={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence}
-          x="-10"
-          y="-18.8"
-          width="20"
-          height="15.8"
-          preserveAspectRatio="xMidYMid meet"
-          style={{ filter: `url(#${filterId}) drop-shadow(.45px .75px .55px #18231e99)` }}
-        />
-      )}
-      {(count > 1 || sacred) && <text className="si-piece-count" x="7.8" y=".8">{count}</text>}
+      <Token key={low ?? 'low'} id={low} from={from}>
+        <ellipse cx="0" cy="-4.2" rx="9.3" ry="4.7" fill={tint} opacity=".45" />
+        <image {...disc} x="-10.5" y="-14.5" width="21" height="16.5" />
+      </Token>
+      {sacred && <Token key={(doubled && newest) || 'top'} id={doubled ? newest : undefined} from={from}>
+        <image {...disc} x="-10" y="-18.8" width="20" height="15.8" />
+      </Token>}
+      {(doubled || sacred) && <text className="si-piece-count" x="7.8" y=".8">{count}</text>}
     </g>;
   }
   const { image, width, height } = molds[kind];
-  const doubled = count > 1;
   return <g>
     <ellipse className="si-mini-shadow" cx={doubled ? 1.8 : .8} cy="-.4" rx={width * (doubled ? .5 : .38)} ry={width * .12}
       fill="#1e2c29" opacity=".34" />
     {piece.protected && <ellipse cy="-.6" rx={width * .56} ry={width * .19} fill="none" stroke="#eed7ff" strokeWidth="1.5" />}
-    {doubled && <image className="si-miniature" href={image} x={-width / 2 + 5} y={-height - 2.5} width={width} height={height} preserveAspectRatio="xMidYMid meet" />}
-    <image className="si-miniature" href={image} x={-width / 2 - (doubled ? 3.2 : 0)} y={-height} width={width} height={height} preserveAspectRatio="xMidYMid meet" />
+    {doubled && <Token key={ids[0] ?? 'back'} id={ids[0]} from={from}>
+      <image className="si-miniature" href={image} x={-width / 2 + 5} y={-height - 2.5} width={width} height={height} preserveAspectRatio="xMidYMid meet" />
+    </Token>}
+    <Token key={newest ?? 'front'} id={newest} from={from}>
+      <image className="si-miniature" href={image} x={-width / 2 - (doubled ? 3.2 : 0)} y={-height} width={width} height={height} preserveAspectRatio="xMidYMid meet" />
+    </Token>
     {piece.wounded && <path d={'M' + (-width * .38) + ',-2 l3.4,-5 m-.4,6 l3.2,-4.4'}
       fill="none" stroke="#8c3032" strokeWidth="1.7" strokeLinecap="round" />}
     {doubled && <text className="si-piece-count" x={width / 2 + 1} y=".9">{count}</text>}
@@ -145,29 +148,29 @@ export function arrangePieces(state: GameState, land: LandState, geometry: Paint
 }
 
 export function BoardPieces({
+  landId,
   layout,
+  track,
   getPieceSetup,
 }: {
+  landId: string;
   layout: PieceLayout;
+  track: PieceTrack;
   getPieceSetup?: (
     piece: MapPiece,
     index: number
   ) => { className?: string; style?: React.CSSProperties } | undefined;
 }) {
-  return <g aria-hidden="true" pointerEvents="none">
+  return <>
     {layout.slots.map(({ piece, x, y }, index) => {
       const setup = getPieceSetup?.(piece, index);
+      const group = `${landId}/${piece.key}`;
+      const figure = <PieceFigure piece={piece} ids={track.groups[group]} from={track.from} />;
       return (
-        <g key={piece.key} transform={'translate(' + x + ' ' + y + ') scale(' + layout.scale + ')'} data-map-piece={piece.kind}>
-          {setup?.className ? (
-            <g className={`si-piece-setup ${setup.className}`} style={setup.style}>
-              <PieceFigure piece={piece} />
-            </g>
-          ) : (
-            <PieceFigure piece={piece} />
-          )}
+        <g key={piece.key} transform={'translate(' + x + ' ' + y + ') scale(' + layout.scale + ')'} data-map-piece={piece.kind} data-glide-spot={group}>
+          {setup?.className ? <g className={`si-piece-setup ${setup.className}`} style={setup.style}>{figure}</g> : figure}
         </g>
       );
     })}
-  </g>;
+  </>;
 }

@@ -16,6 +16,8 @@ function duel(attacker: UnitKind, target: UnitKind, figures: number, badge?: 'ew
   const side = attacker === 'echo' || attacker === 'speeder' ? 'rebel' : 'empire';
   return {
     ...base,
+    // Nobody is asked to roll again here.
+    players: base.players.map((player) => ({ ...player, campaign: [] as string[] })) as HothState['players'],
     active: side === 'rebel' ? 0 : 1,
     phase: 'battle',
     terrain: {},

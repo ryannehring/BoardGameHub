@@ -12,8 +12,6 @@ export type GamePhase =
   | 'race_summary'
   | 'game_over';
 
-export type PresentationMode = 'tabletop' | 'screen' | 'phone';
-
 export type RacerId =
   // Original Base Game (36)
   | 'alchemist'
@@ -195,6 +193,8 @@ export interface PlayerState {
   permanentExtraIds: RacerId[];
   trophies: TrophyAward[];
   bronzePoints: number;
+  /** The computer plays this seat while its player is away. */
+  standIn?: boolean;
 }
 
 export interface ActiveRacer {
@@ -356,7 +356,6 @@ export type PendingPrompt =
       /** Suckerfish: the space it rides from. */
       fromSpace?: number;
       matchedRoll?: number;
-      label: string;
     }
   | {
       kind: 'swap_meet_pick';
@@ -365,15 +364,16 @@ export type PendingPrompt =
       offeredRacerId: RacerId;
     }
   | {
+      /** The Hose rolls for its spray after its move: a roll of its own, so its player sees both. */
+      kind: 'hose_spray';
+      actorPlayerId: string;
+      racerInstanceId: string;
+    }
+  | {
       kind: 'magical_athlete_target';
       actorPlayerId: string;
       racerInstanceId: string;
       targetInstanceIds: string[];
-    }
-  | {
-      kind: 'the_hose_spray';
-      actorPlayerId: string;
-      racerInstanceId: string;
     };
 
 export interface TurnContext {
@@ -457,7 +457,8 @@ export interface SeasonFinaleState {
   secondId: string | null;
 }
 
-export type CutsceneKind = 'podium' | 'elimination' | 'duel' | 'twist' | 'twist_result' | 'victory';
+/** 'victory' only exists in matches saved before the final count replaced it. */
+export type CutsceneKind = 'lineup' | 'podium' | 'elimination' | 'duel' | 'swap' | 'twist' | 'twist_result' | 'victory';
 
 /** What a Twist card did to one racer. */
 export interface TwistOutcome {
@@ -496,8 +497,19 @@ export interface CutsceneEvent {
   /** What the Twist card did to the race as a whole. */
   notes?: string[];
   useWeremouthToken?: boolean;
-  winnerPlayerId?: string;
-  winnerName?: string;
+  /** Everybody who runs, in turn order, as the secret picks are turned over. */
+  lineup?: Array<{ instanceId: string; racerId: RacerId; ownerId: string }>;
+  /** What the left and the right one rolled in a duel. */
+  dice?: [number, number];
+  /** Whose racers it is about. Beside a TV, only their phones show it as well. */
+  playerIds?: string[];
+  /** The table before what this pop-up tells, up to that move (`leg`) and log entry (`event`): the board waits there until it is over. */
+  before?: {
+    leg: number;
+    event: number;
+    monster: number | null;
+    racers: Record<string, Pick<ActiveRacer, 'space' | 'tripped' | 'eliminated' | 'finishedPlace'>>;
+  };
 }
 
 export interface LogEntry {
@@ -505,6 +517,21 @@ export interface LogEntry {
   race: number;
   kind: 'info' | 'roll' | 'power' | 'hazard' | 'score' | 'twist' | 'podium';
   text: string;
+  /** The same, said to the players it happened to ("Banana tripped your Blimp: …"), by player id. */
+  you?: Record<string, string>;
+}
+
+/** How a roll became a walk: "5 + 3 (Blimp) = 8 spaces". */
+export interface WalkSum {
+  id: number;
+  instanceId: string;
+  /** The roll it belongs to (`LastDieInfo.seq`), null when nobody rolled (Legs, Mole). */
+  dieSeq: number | null;
+  text: string;
+  /** Spaces forward; negative means backward. */
+  total: number;
+  /** Something changed the number that was rolled. */
+  changed: boolean;
 }
 
 export interface LastDieInfo {
@@ -591,6 +618,8 @@ export interface MagicalAthleteState {
   secondPlaceId: string | null;
   /** Latest animated die roll for RollingDie display */
   lastDie: LastDieInfo | null;
+  /** The latest main move, worked out (absent in older saves). */
+  lastWalk?: WalkSum;
   /** Structured cutscene pop-up event */
   lastCutscene: CutsceneEvent | null;
   /** The latest pop-ups, oldest first: one action can set off several (absent in older saves). */
@@ -615,7 +644,6 @@ export type MagicalAthleteAction =
   | { type: 'COPY_CAT_PICK'; playerId: string; targetInstanceId: string }
   | { type: 'MASTERMIND_PICK'; playerId: string; targetInstanceId: string }
   | { type: 'ROLL_MAIN_MOVE'; playerId: string }
-  | { type: 'ROLL_THE_HOSE'; playerId: string }
   | { type: 'USE_LEGS'; playerId: string }
   | { type: 'USE_MOLE'; playerId: string }
   | { type: 'USE_FLIP_FLOP'; playerId: string; targetInstanceId: string }
@@ -639,5 +667,9 @@ export type MagicalAthleteAction =
   | { type: 'CRITIC_DECIDE'; playerId: string; forceReroll: boolean }
   | { type: 'REACTION_DECIDE'; playerId: string; accept: boolean; targetInstanceId?: string }
   | { type: 'SWAP_MEET_DECIDE'; playerId: string; accept: boolean }
+  | { type: 'HOSE_SPRAY'; playerId: string }
   | { type: 'MAGICAL_ATHLETE_PICK_TARGET'; playerId: string; targetInstanceId: string }
-  | { type: 'START_NEXT_RACE' };
+  | { type: 'START_NEXT_RACE' }
+  | { type: 'STAND_IN'; playerId: string; on: boolean }
+  /** Somebody new plays for a computer player from now on. */
+  | { type: 'TAKE_OVER'; playerId: string; name: string };

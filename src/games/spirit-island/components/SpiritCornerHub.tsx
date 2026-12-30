@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import {
   Bird,
   Check,
+  ChevronUp,
   Layers,
-  Minus,
   MoveHorizontal,
-  RefreshCw,
+  Play,
+  Sprout,
   Turtle,
   ZoomIn,
 } from 'lucide-react';
@@ -16,15 +17,16 @@ import {
   meetsElementThreshold,
   unsetAnyElements,
 } from '../engine/coreOps';
-import { getPowerAvailability } from '../engine/gameEngine';
 import { ALL_POWERS } from '../engine/powers';
 import { spiritInnates, SPIRITS } from '../engine/spirits';
 import { ALL_ELEMENTS, type GameState, type PlayerState } from '../engine/types';
-import { powerRangeLabel, powerTargetLabel } from '../powerPresentation';
-import { cardAtTable, growthStepLabel } from '../tableRules';
+import { handCardCommand, innateCommand, powerRangeLabel, powerTargetLabel } from '../powerPresentation';
+import { cardAtTable } from '../tableRules';
+import { count } from '../tableTalk';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
+import { GrowthPicker } from './GrowthPicker';
 import { SpiritCardArt } from './SpiritCardArt';
 import { SpiritPortrait } from './SpiritPortrait';
 
@@ -45,12 +47,14 @@ interface SpiritCornerHubProps {
   isActive: boolean;
   /** True when this spirit's hand drawer is currently open. */
   handOpen?: boolean;
+  /** The ways to grow lie open. On a shared device only for one spirit at a time. */
+  mayGrow: boolean;
   readOnly: boolean;
+  onActivate: (playerIndex: number) => void;
   onOpenSheet: (playerIndex: number) => void;
   onOpenHand: (playerIndex: number) => void;
   onChooseGrowth: (playerId: string, growthId: string) => void;
   onTogglePlayCard: (playerId: string, cardId: string) => void;
-  onToggleReady: (playerId: string) => void;
   onBeginUsePower: (playerId: string, kind: 'card' | 'innate', powerId: string) => void;
   onZoomPower: (playerId: string, cardId: string) => void;
   onAnyElement: (playerId: string) => void;
@@ -65,12 +69,13 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   position,
   isActive,
   handOpen = false,
+  mayGrow,
   readOnly,
+  onActivate,
   onOpenSheet,
   onOpenHand,
   onChooseGrowth,
   onTogglePlayCard,
-  onToggleReady,
   onBeginUsePower,
   onZoomPower,
   onAnyElement,
@@ -80,16 +85,14 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   const [growthCollapsed, setGrowthCollapsed] = useState(false);
   const spirit = SPIRITS[player.spiritId];
   const elements = getPlayerElements(player);
+  const shownElements = ALL_ELEMENTS.filter((el) => elements[el] > 0);
   const income = getMaxEnergyPerTurn(player);
   const maxPlays = getMaxCardPlays(player);
   const playsRemaining = Math.max(0, maxPlays - cardPlaysUsed(player));
   const spiritPhase = state.phase === 'spirit_phase';
-  const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
-
   const anyElements = unsetAnyElements(player);
-
-  const showGrowthCard =
-    spiritPhase && !player.growthDone && !readOnly && !state.pending && !growthCollapsed;
+  const growing = spiritPhase && !player.growthDone && !readOnly;
+  const showGrowthCard = growing && mayGrow && !growthCollapsed;
 
   return (
     <div
@@ -97,23 +100,22 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
       style={{ '--spirit-color': player.color, ...setupStyle } as React.CSSProperties}
       aria-label={`${player.name} (${spirit.name})`}
     >
-      {/* Circular Spirit Portrait Medallion (clean perimeter with zero icon collisions) */}
       <div className="si-medallion-shell">
         <button
           type="button"
           className={`si-medallion-disc ${isActive ? 'is-active' : ''}`}
           onClick={() => onOpenSheet(playerIndex)}
-          title={`${player.name} — ${spirit.name} (click to open Spirit Board & Hand)`}
+          title={`${player.name}: ${spirit.name}. Click for the spirit board and the cards.`}
         >
           <SpiritPortrait id={spirit.id} />
           <span className="si-medallion-name">
-            {player.name} · {spirit.id === 'green' ? 'Green' : spirit.name.split(' ')[0]}
+            {player.name}<small>{spirit.id}</small>
           </span>
         </button>
 
         {/* Energy & Income Coins */}
         <div className="si-coin-stack">
-          <span className="si-energy-coin" title={`${player.energy} Energy available`}>
+          <span className="si-energy-coin" title={`${player.energy} Energy to pay for cards`}>
             <img
               src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.energy}
               alt=""
@@ -121,31 +123,30 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
             />
             <span>{player.energy}</span>
           </span>
-          <span className="si-income-coin" title={`+${income} Energy per turn`}>
+          <span className="si-income-coin" title={`${income} more Energy each turn`}>
             +{income}
           </span>
         </div>
 
-        {/* Plays Left & Cards in Hand Mini Badges */}
+        {/* Cards still to play, and cards in hand */}
         <div className="si-card-counters">
           <span
             className="si-mini-card-pill plays"
-            title={`${playsRemaining} of ${maxPlays} card plays remaining`}
+            title={`${count(playsRemaining, 'card')} still to play this turn, of ${maxPlays}`}
           >
-            {playsRemaining}
+            <Play size={10} />{playsRemaining}
           </span>
           <span
             className="si-mini-card-pill"
-            title={`${player.hand.length} cards in hand`}
+            title={`${count(player.hand.length, 'card')} in hand`}
           >
-            {player.hand.length}
+            <Layers size={10} />{player.hand.length}
           </span>
         </div>
 
-        {/* Mini Presence Track Dots */}
         <div
           className="si-mini-tracks"
-          title={`Energy track: ${player.energyTrackRevealed}/${spirit.energyTrack.length} • Plays track: ${player.playsTrackRevealed}/${spirit.playsTrack.length}`}
+          title={`Presence that waits on the spirit board: ${spirit.energyTrack.length - player.energyTrackRevealed} in the row for Energy, ${spirit.playsTrack.length - player.playsTrackRevealed} in the row for cards`}
         >
           <div className="si-mini-track-row">
             {spirit.energyTrack.map((_, i) => (
@@ -165,167 +166,79 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
           </div>
         </div>
 
-        {/* Spirit Phase Ready Chip */}
-        {spiritPhase && player.growthDone && (
-          <button
-            type="button"
-            className={`si-ready-chip ${player.readyForNextPhase ? '' : 'pending'}`}
-            disabled={readOnly || Boolean(state.pending)}
-            onClick={() => !readOnly && onToggleReady(player.id)}
-            title={
-              player.readyForNextPhase
-                ? 'Ready for Fast Powers (click to unready)'
-                : 'Click when finished playing cards'
-            }
-          >
-            {player.readyForNextPhase ? '✓ Ready' : 'Playing...'}
-          </button>
+        {spiritPhase && (
+          <span className={`si-ready-chip ${player.readyForNextPhase ? '' : 'pending'}`}>
+            {player.readyForNextPhase ? <><Check size={12} /> Ready</> : player.growthDone ? 'Playing cards' : 'Growing'}
+          </span>
         )}
       </div>
 
-      {/* Right/Left Body Stack: Clean Aligned 8-Element Strip + Growth / Played Cards / Innate */}
       <div className="si-corner-body">
-        <div className="si-element-bar" aria-label={`${player.name} gathered elements`}>
-          {ALL_ELEMENTS.map((el) => {
-            const count = elements[el];
-            return (
-              <div
-                key={el}
-                className={`si-bar-el ${count > 0 ? 'active' : 'inactive'}`}
-                title={`${el}: ${count}`}
-              >
-                <ElementIcon element={el} size={15} />
-                {count > 0 && <span className="si-orbit-count">{count}</span>}
-              </div>
-            );
-          })}
-        </div>
+        {shownElements.length > 0 && <div className="si-element-bar" aria-label={`Elements of ${player.name}`}>
+          {shownElements.map((el) => (
+            <div key={el} className="si-bar-el" title={`${elements[el]} ${el}`}>
+              <ElementIcon element={el} size={18} />
+              <span className="si-orbit-count">{elements[el]}</span>
+            </div>
+          ))}
+        </div>}
 
         {(anyElements > 0 || player.drowned) && (
           <div className="si-corner-extras">
             {anyElements > 0 && !readOnly && (
               <button type="button" className="si-steam-cta emerald" disabled={Boolean(state.pending)} onClick={() => onAnyElement(player.id)}
-                title="Your Presence track gives 1 Element of your choice each turn">
-                Choose any Element
+                title="Your spirit board gives you 1 element of your choice each turn">
+                Choose an element
               </button>
             )}
-            {player.drowned ? <span title={`Every ${state.players.length} Health of drowned Invaders gives 1 Energy`}>
-              Drowned {player.drowned}/{state.players.length} Health
+            {player.drowned ? <span title={`Every ${state.players.length} health of drowned Invaders gives 1 Energy`}>
+              Drowned: {player.drowned} of {state.players.length} health
             </span> : null}
           </div>
         )}
 
-        {/* Floating Tray Beside Medallion: Growth Panel OR Played Cards + Innate Power */}
+        {/* Beside the medallion: the ways to grow, or the played cards and the innate powers */}
         <div className="si-corner-tray">
-        {/* Spirit Phase: Inline Floating Parchment Growth Picker (si_2.jpg!) */}
         {showGrowthCard && (
           <div className="si-growth-float">
-            <div className="si-growth-float-head">
-              <span>GROWTH (PICK ONE)</span>
-              <button
-                type="button"
-                className="si-medallion-expand"
-                style={{ position: 'static', width: 20, height: 20 }}
-                onClick={() => setGrowthCollapsed(true)}
-                title="Minimize Growth options"
-              >
-                <Minus size={12} />
+            <GrowthPicker state={state} player={player} readOnly={readOnly} onChoose={id => onChooseGrowth(player.id, id)} title="Choose how to grow">
+              <button type="button" className="is-fold" onClick={() => setGrowthCollapsed(true)} aria-label="Hide the ways to grow" title="Hide this, to see more of the island">
+                <ChevronUp size={18} />
               </button>
-            </div>
-            <div className="si-growth-float-row" data-options={spirit.growthOptions.length}>
-              {spirit.growthOptions.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className="si-growth-tile"
-                  disabled={Boolean(player.chosenGrowthId || state.pending)}
-                  onClick={() => onChooseGrowth(player.id, opt.id)}
-                  title={opt.description}
-                >
-                  <strong>{opt.label}</strong>
-                  <div className="si-growth-tile-actions">
-                    {opt.actions.map((act, ai) => {
-                      if (act.type === 'reclaim_all') {
-                        return (
-                          <span key={ai} className="si-growth-chip">
-                            <RefreshCw size={10} /> Reclaim
-                          </span>
-                        );
-                      }
-                      if (act.type === 'gain_power') {
-                        return (
-                          <span key={ai} className="si-growth-chip">
-                            <Layers size={10} /> +1 Power
-                          </span>
-                        );
-                      }
-                      if (act.type === 'gain_energy') {
-                        return (
-                          <span key={ai} className="si-growth-chip">
-                            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.energy} alt="" className="si-growth-tok" /> +{act.amount}
-                          </span>
-                        );
-                      }
-                      return (
-                        <span key={ai} className="si-growth-chip">
-                          {act.type === 'reclaim_one'
-                            ? <RefreshCw size={10} />
-                            : <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence} alt="" className="si-growth-tok" />}{' '}
-                          {act.type === 'add_presence' && !act.into ? `+Pres (R${act.range})` : growthStepLabel(act)}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </button>
-              ))}
-            </div>
+            </GrowthPicker>
           </div>
         )}
-
-        {/* Collapsed Growth Restore Pill */}
-        {spiritPhase && !player.growthDone && !readOnly && growthCollapsed && (
-          <button
-            type="button"
-            className="si-steam-cta secondary"
-            onClick={() => setGrowthCollapsed(false)}
-          >
-            Choose Growth
+        {growing && !showGrowthCard && (
+          <button type="button" className="si-steam-cta secondary" onClick={() => { setGrowthCollapsed(false); onActivate(playerIndex); }}>
+            <Sprout size={14} /> Choose how to grow
           </button>
         )}
 
-        {/* Played Power Cards (Visible for ALL Teammates simultaneously — si_0.jpg!) */}
+        {/* Played cards, also those of the others */}
         {!showGrowthCard &&
           player.played.map((cardId) => {
             const card = ALL_POWERS[cardId] && cardAtTable(state, ALL_POWERS[cardId]);
             if (!card) return null;
-            const avail = getPowerAvailability(state, player, 'card', cardId);
-            const speed = avail.usesSlowAsFast ? 'fast' : card.speed;
+            const command = handCardCommand(state, player, card, readOnly);
+            const speed = command.usesSlowAsFast ? 'fast' : card.speed;
             const resolved = player.resolvedPowers.includes(cardId);
-            const ready = !readOnly && powersPhase && avail.canUse;
-            const canUnplay = !readOnly && spiritPhase && !state.pending && !player.readyForNextPhase;
             const artUrl = workshopCardArt(card.name) ?? card.imageUrl;
 
             return (
               <div
                 key={cardId}
-                className={`si-table-power speed-${speed} ${ready ? 'ready' : ''} ${
-                  resolved ? 'used' : ''
-                } ${powersPhase && !ready && !resolved ? 'off-speed' : ''}`}
+                className={`si-table-power speed-${speed} ${command.kind === 'resolve' ? 'ready' : ''} ${resolved && !command.kind ? 'used' : ''}`}
               >
                 <button
                   type="button"
                   className="si-table-power-hit"
                   onClick={() => {
-                    if (ready) onBeginUsePower(player.id, 'card', cardId);
-                    else if (canUnplay) onTogglePlayCard(player.id, cardId);
+                    if (command.kind === 'resolve') onBeginUsePower(player.id, 'card', cardId);
+                    else if (command.kind) onTogglePlayCard(player.id, cardId);
                     else onZoomPower(player.id, cardId);
                   }}
-                  title={`${card.name} (${card.cost} Energy, ${speed}) — ${card.description}${
-                    ready ? ' — Click to use!' : canUnplay ? ' — Click to return to hand' : ''
-                  }`}
-                  aria-label={`${card.name} (${card.cost} Energy, ${speed})${
-                    ready ? ' — Use power' : canUnplay ? ' — Return to hand' : ' — Inspect'
-                  }`}
+                  title={card.description}
+                  aria-label={`${command.kind ? command.label : 'Read'}: ${card.name}, ${card.cost} Energy, ${speed}`}
                 >
                   <span className={`si-tp-cost ${speed}`}>{card.cost}</span>
                   <div className="si-tp-head">{card.name}</div>
@@ -338,89 +251,62 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                     )}
                     <div className="si-tp-elems">
                       {card.elements.map((el, ei) => (
-                        <ElementIcon key={`${el}-${ei}`} element={el} size={10} />
+                        <ElementIcon key={`${el}-${ei}`} element={el} size={12} />
                       ))}
                     </div>
                   </div>
-                  <div className="si-tp-foot">
-                    <span>
-                      <MoveHorizontal size={10} style={{ verticalAlign: '-1px' }} />{' '}
-                      {powerRangeLabel(card.target)}
-                    </span>
-                    <span>{resolved ? <Check size={11} color="#2c7a20" /> : powerTargetLabel(card.target)}</span>
+                  <div className="si-tp-foot" data-kind={command.kind}>
+                    {readOnly
+                      ? resolved ? <><Check size={12} />Used</> : <><MoveHorizontal size={11} />{powerRangeLabel(card.target)}<span>{powerTargetLabel(card.target)}</span></>
+                      : command.label}
                   </div>
                 </button>
                 <button
                   type="button"
                   className="si-tp-zoom"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onZoomPower(player.id, cardId);
-                  }}
-                  title={`Inspect ${card.name}`}
-                  aria-label={`Inspect ${card.name}`}
+                  onClick={() => onZoomPower(player.id, cardId)}
+                  title={`Read ${card.name}`}
+                  aria-label={`Read ${card.name}`}
                 >
-                  <ZoomIn size={11} />
+                  <ZoomIn size={13} />
                 </button>
               </div>
             );
           })}
 
-        {/* Circular Innate Power Medallion (Visible for ALL Teammates — si_0.jpg!) */}
+        {/* Innate powers. Only the portrait opens the spirit board: this button uses the power, or says why it cannot. */}
         {!showGrowthCard && spiritInnates(player.spiritId).map((innate) => {
-          const innateAvail = getPowerAvailability(state, player, 'innate', innate.id);
-          const innateReady = !readOnly && innateAvail.canUse;
-          const innateSpeed = innateAvail.usesSlowAsFast || state.scenario === 'blitz' ? 'fast' : innate.speed;
-          const innateMetCount = innate.tiers.filter((t) => meetsElementThreshold(elements, t.elements)).length;
+          const { canUse, label, speed } = innateCommand(state, player, innate, readOnly);
+          const met = innate.tiers.filter((tier) => meetsElementThreshold(elements, tier.elements)).length;
+          // The island needs the room, so what the others cannot use yet stays on their spirit boards.
+          if (!met && !isActive) return null;
           return <button
             key={innate.id}
             type="button"
-            className={`si-innate-orb speed-${innateSpeed} ${
-              innateReady ? 'ready' : innateMetCount === 0 ? 'locked' : ''
-            }`}
-            onClick={() => {
-              // Only the Spirit portrait opens the Spirit Board; the innate orb just uses the power.
-              if (innateReady) onBeginUsePower(player.id, 'innate', innate.id);
-            }}
-            aria-disabled={!innateReady}
-            title={`${innate.name} (${innateSpeed}) — ${
-              innateReady
-                ? 'Threshold met! Click to use innate power.'
-                : `${innateMetCount}/${innate.tiers.length} tiers met`
-            }`}
+            className={`si-innate-orb speed-${speed} ${canUse ? 'ready' : met === 0 ? 'locked' : ''}`}
+            onClick={() => { if (canUse) onBeginUsePower(player.id, 'innate', innate.id); }}
+            aria-disabled={!canUse}
+            title={`${innate.name}: ${met} of ${innate.tiers.length} lines work with these elements. The spirit board shows them all.`}
           >
-            {innateSpeed === 'fast' ? (
-              <Bird size={15} color="#c74a22" />
-            ) : (
-              <Turtle size={15} color="#2869a8" />
-            )}
-            <span className="si-innate-orb-range">
-              {powerRangeLabel(innate.target)} · {powerTargetLabel(innate.target)}
-            </span>
+            {speed === 'fast' ? <Bird size={16} color="#c74a22" /> : <Turtle size={16} color="#2869a8" />}
             <span className="si-innate-orb-name">{innate.name}</span>
-            <div className="si-innate-tier-dots">
-              {innate.tiers.map((t) => (
-                <span
-                  key={t.tierIndex}
-                  className={`si-innate-tier-dot ${
-                    meetsElementThreshold(elements, t.elements) ? 'met' : ''
-                  }`}
-                />
+            <span className="si-innate-tier-dots">
+              {innate.tiers.map((tier) => (
+                <span key={tier.tierIndex} className={`si-innate-tier-dot ${meetsElementThreshold(elements, tier.elements) ? 'met' : ''}`} />
               ))}
-            </div>
+            </span>
+            {!readOnly && <span className="si-innate-orb-say">{label}</span>}
           </button>;
         })}
 
-        {/* Quick Hand Trigger during Spirit Phase after Growth */}
-        {spiritPhase && player.growthDone && !readOnly && (
+        {spiritPhase && player.growthDone && !readOnly && !handOpen && (
           <button
             type="button"
             className="si-steam-cta secondary"
             onClick={() => onOpenHand(playerIndex)}
-            aria-pressed={handOpen}
-            title={handOpen ? 'Hide your Power Cards hand (H)' : 'Open your Power Cards hand (H)'}
+            title="Show the cards in hand. Shortcut: H"
           >
-            <Layers size={13} /> {handOpen ? 'Hide Hand' : `Hand (${player.hand.length})`}
+            <Layers size={14} /> Cards ({player.hand.length})
           </button>
         )}
         </div>

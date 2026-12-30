@@ -1,347 +1,180 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { BookOpen, Factory, MapPin, Scale, X } from 'lucide-react';
+import React, { useState } from 'react';
 import { BRASS_ASSETS } from './assets';
-import {
-  ALL_INDUSTRY_TYPES,
-  INDUSTRY_META,
-  INDUSTRY_TILES,
-  LINK_EDGES,
-  LOCATION_BY_ID,
-} from './data';
-import { isMerchantLocationActive } from './engine';
-import type { BrassState, IndustryType } from './types';
+import { TilePicture } from './BrassBoard';
+import { Back, BrassWindow } from './components/BrassWindow';
+import { BrassMarkets, coalPrice, ironPrice } from './components/BrassMarkets';
+import { costText } from './components/BrassModals';
+import { ALL_INDUSTRY_TYPES, edgeEnds, INDUSTRY_META, INDUSTRY_TILES, LINK_EDGES, LOCATION_BY_ID } from './data';
+import { pounds } from './engine';
+import { buildingIn, cityName, giftText, incomeAfter, pointsText, whoseText } from './tell';
+import type { BrassState, BuiltTile, IndustryTileDef, IndustryType, PlayerState } from './types';
 
-export interface BrassHelpCardProps {
-  state: BrassState;
-  initialTab?: 'rules' | 'industries' | 'markets' | 'inspect';
-  inspectLocationId?: string | null;
+export type HelpPage = { page: 'rules' } | { page: 'buildings'; type?: IndustryType } | { page: 'market' } | { page: 'town'; id: string };
+
+const RULES = (rounds: number | null): { title: string; text: string }[] => [
+  { title: 'What you play for', text: 'The most points win. Points come from buildings that have turned over, and from canals and railways. They are counted twice: when the canals end, and at the end of the game. Money brings no points.' },
+  { title: 'Your turn', text: 'You do two things on your turn. In the very first round it is only one. Each costs a card from your hand, whatever the card says. After your turn you draw new cards until you hold 8, as long as there are any.' },
+  { title: 'The round', text: `After the last player of a round, everybody gets their income. Whoever has spent least money in the round begins the next one. ${rounds ? `There are ${rounds} rounds with canals and ${rounds} with railways.` : 'With 2 players there are 10 rounds with canals and 10 with railways, with 3 players 9 and 9, with 4 players 8 and 8.'}` },
+  { title: 'Build', text: 'Put a building from your stock on the map. It is always the lowest level that you have left. A card with a city builds in that city. A card with a building builds it where you have a building or a link already. While there are canals, you can have only one building in each city. A space just for this building is used before a space that takes two kinds.' },
+  { title: 'Build over', text: 'You can put a better building of the same kind over one of yours. Over the coal mine or the iron works of somebody else you can build only when there is no coal or iron left on the map and in the market.' },
+  { title: 'Link', text: 'A canal costs £3. A railway costs £5 and 1 coal. Two railways at once cost £15, 2 coal and 1 beer. A link has to touch a town where you have a building or a link. Everybody may use it.' },
+  { title: 'Develop', text: 'Take one or two old tiles out of your stock, so that you can build the better ones below them. Each costs 1 iron. A tile with a light bulb cannot go this way.' },
+  { title: 'Sell', text: 'Cotton mills, manufacturers and potteries sell to a merchant town that buys what they make. They need a way to it along any canals or railways, and most of them need beer. You can sell from several buildings with one card.' },
+  { title: 'Loan, Scout and Pass', text: 'A loan brings £30, and you earn £3 less in every round after it. To scout, you give 3 cards for 2 jokers: one for any city, one for any building. That is not possible while you hold a joker. To pass, you give a card and do nothing.' },
+  { title: 'Coal and iron', text: 'Coal comes along canals and railways from the nearest coal mine, no matter whose it is, and it is free. If no mine is linked, it comes from the market, but only with a link to a merchant town. Iron needs no links: it comes free from any iron works on the map, or from the market.' },
+  { title: 'Beer', text: 'It comes from your own breweries, wherever they are, or from other breweries that are linked. When you sell, you can also take the beer of the merchant. That brings a gift, and the merchant has it only once until the railways begin.' },
+  { title: 'When a building turns over', text: 'Cotton mills, manufacturers and potteries turn over when you sell. Coal mines, iron works and breweries turn over when they are empty, no matter who has used it all. Then their owner earns more in every round, and they bring points.' },
+  { title: 'When the canals end', text: 'The points are counted. Then all canals and all level I buildings leave the map. Level II and higher stay, and count again at the end. The merchants get new beer, and everybody gets 8 new cards.' },
+  { title: 'Points for links', text: 'A canal or a railway counts what stands at its two ends: 1 or 2 points for most buildings that have turned over, and 2 points for a merchant town.' },
+  { title: 'Interest', text: 'With loans your income can fall below zero. Then you pay after every round. If your money is not enough, you have to sell buildings for half their price. If you have none left, every £1 that is missing costs you a point.' },
+  { title: 'If two have as many points', text: 'Then the higher income wins, and after that more money.' },
+];
+
+const notesOf = (def: IndustryTileDef): string[] => [
+  ...(def.level === 1 ? ['Leaves the map when the canals end.'] : []),
+  ...(def.railOnly ? ['Only once there are railways.'] : []),
+  ...(def.cannotDevelop ? ['Light bulb: cannot be developed away.'] : []),
+];
+
+/** What each building costs and brings, for the one who reads it. */
+const Buildings: React.FC<{ first: IndustryType; me: PlayerState | null }> = ({ first, me }) => {
+  const [type, setType] = useState(first);
+  const { label, many, sellable, goods, description } = INDUSTRY_META[type];
+  return (
+    <>
+      <div className="bb-tabs" role="group" aria-label="Which building">
+        {ALL_INDUSTRY_TYPES.map((t) => (
+          <button key={t} type="button" aria-pressed={t === type} onClick={() => setType(t)}><img src={BRASS_ASSETS.industries[t]} alt="" draggable={false} /> {INDUSTRY_META[t].label}</button>
+        ))}
+      </div>
+      <p className="bb-window-text">{description}</p>
+      <ul className="bb-levels" aria-label={`All ${many}`}>
+        {INDUSTRY_TILES[type].map((def) => {
+          const { from, to } = me ? incomeAfter(me, def.incomeSteps) : { from: 0, to: 0 };
+          return (
+            <li key={def.id}>
+              <TilePicture type={type} level={def.level} color={me?.color ?? '#e0a938'} size={46} />
+              <div>
+                <b>{costText(def)}</b> {pointsText(def.vp)}{me && `, income ${pounds(from)} → ${pounds(to)}`}
+                <small>
+                  {[
+                    sellable ? (def.beerToSell ? `Takes ${def.beerToSell} beer to sell.` : 'Needs no beer to sell.')
+                      : `Gives ${def.resourceProduced} ${goods}${def.railEraResourceProduced && def.railEraResourceProduced !== def.resourceProduced ? `, with railways ${def.railEraResourceProduced}` : ''}.`,
+                    ...(def.linkVp ? [`Links to it count ${pointsText(def.linkVp)} more.`] : []),
+                    ...notesOf(def),
+                  ].join(' ')}
+                </small>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {me && <p className="bb-window-text">The income is what this {label.toLowerCase()} would bring you now.</p>}
+    </>
+  );
+};
+
+/** What a building on the map does now. */
+function tileText(state: BrassState, tile: BuiltTile, youId: string | null): string {
+  const whose = whoseText(state, tile.ownerId, youId);
+  const { goods, sellable } = INDUSTRY_META[tile.type];
+  const links = tile.linkVp ? ` Links to it count ${pointsText(tile.linkVp)} more.` : '';
+  if (tile.flipped) return `It is ${whose === 'your' ? 'yours' : `${whose}`} and has turned over: ${pointsText(tile.vp)}.${links}`;
+  return `It is ${whose === 'your' ? 'yours' : `${whose}`}. ${sellable ? `It waits for a buyer${tile.beerToSell ? `, and for ${tile.beerToSell} beer` : ''}.` : `It has ${tile.resources} ${goods} left.`} When it turns over: ${pointsText(tile.vp)}.`;
+}
+
+const Town: React.FC<{ state: BrassState; id: string; youId: string | null }> = ({ state, id, youId }) => {
+  const loc = LOCATION_BY_ID[id];
+  const buyers = state.merchants[id] ?? [];
+  const links = LINK_EDGES.filter((e) => edgeEnds(e).includes(id));
+  return (
+    <>
+      {loc.isMerchant ? (
+        <>
+          <p className="bb-window-text">
+            {buyers.some((b) => b.demand !== 'blank') ? 'A merchant town. You can sell here what it buys.' : 'Nobody buys anything here in this game.'} Every link to it counts 2 points, and whoever is linked to it can buy coal from the market.
+          </p>
+          <ul className="bb-spaces">
+            {buyers.map((b) => (
+              <li key={b.slotIndex}>
+                {b.demand === 'blank' ? <i /> : b.demand === 'wild' ? <strong>All</strong> : <img src={BRASS_ASSETS.industries[b.demand]} alt="" draggable={false} />}
+                <div>
+                  <b>{b.demand === 'blank' ? 'No buyer in this game' : b.demand === 'wild' ? 'Buys cotton, goods and pottery' : `Buys ${INDUSTRY_META[b.demand].goods}`}</b>
+                  {b.demand !== 'blank' && <small>{b.beerAvailable ? `Has 1 beer. If you use it to sell, you get a gift: ${giftText(id)}.` : 'The beer is gone.'}</small>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <p className="bb-window-text">{loc.isFarmBrewery ? 'A farm with room for a brewery. You build here with a brewery card, or with the joker for any building.' : `${loc.slots.length === 1 ? 'One building fits' : `${loc.slots.length} buildings fit`} into this city.`}</p>
+          <ul className="bb-spaces">
+            {loc.slots.map(({ slotIndex, allowed }) => {
+              const tile = state.boardTiles[id]?.[slotIndex];
+              return (
+                <li key={slotIndex}>
+                  {tile ? <TilePicture type={tile.type} level={tile.level} color={state.players.find((p) => p.id === tile.ownerId)?.color ?? '#888'} /> : <img src={BRASS_ASSETS.industries[allowed[0]]} alt="" draggable={false} />}
+                  <div>
+                    <b>{tile ? buildingIn(tile.type, tile.level, id) : `Free for ${allowed.map((a) => INDUSTRY_META[a].label.toLowerCase()).join(' or ')}`}</b>
+                    {tile && <small>{tileText(state, tile, youId)}</small>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <h3>Links</h3>
+      <ul className="bb-links">
+        {links.map((edge) => {
+          const built = state.links[edge.id];
+          const what = built?.era === 'canal' ? 'canal' : 'railway';
+          return (
+            <li key={edge.id}>
+              <b>{edgeEnds(edge).filter((end) => end !== id).map(cityName).join(' and ')}</b>
+              <span>{built ? `${whoseText(state, built.ownerId, youId)} ${what}` : edge.modes.length === 2 ? 'free' : edge.modes[0] === 'rail' ? 'free, only for a railway' : 'free, only for a canal'}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+};
+
+const TITLES = { rules: 'Rules', buildings: 'Buildings', market: 'Market' } as const;
+
+interface BrassHelpCardProps {
+  /** Without a match, there are only the rules. */
+  state: BrassState | null;
+  me: PlayerState | null;
+  youId: string | null;
+  start: HelpPage;
   onClose: () => void;
 }
 
-export const BrassHelpCard: React.FC<BrassHelpCardProps> = ({
-  state,
-  initialTab = 'rules',
-  inspectLocationId = null,
-  onClose,
-}) => {
-  const [tab, setTab] = useState<'rules' | 'industries' | 'markets' | 'inspect'>(
-    inspectLocationId ? 'inspect' : initialTab
-  );
-  const [selectedIndustry, setSelectedIndustry] = useState<IndustryType>('cotton');
-
-  useEffect(() => {
-    if (inspectLocationId) setTab('inspect');
-  }, [inspectLocationId]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
-
-  const loc = inspectLocationId ? LOCATION_BY_ID[inspectLocationId] : null;
-  const connectedEdges = loc
-    ? LINK_EDGES.filter((e) => e.from === loc.id || e.to === loc.id)
-    : [];
-
-  const portalTarget = typeof document !== 'undefined' ? document.body : null;
-  const modal = (
-    <div
-      className="bb-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Brass: Birmingham Rules and Inspector"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="bb-help-modal">
-        <div className="bb-help-head">
-          <div className="bb-help-title-wrap">
-            <span className="bb-help-kicker">VICTORIAN INDUSTRIAL COMPENDIUM</span>
-            <h2>{loc && tab === 'inspect' ? loc.name : 'Brass: Birmingham — Rules & Reference'}</h2>
-          </div>
-          <button
-            type="button"
-            className="bb-icon-close"
-            onClick={onClose}
-            aria-label="Close Brass reference"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="bb-help-tabs" role="tablist">
-          {loc && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'inspect'}
-              className={`bb-help-tab${tab === 'inspect' ? ' is-active' : ''}`}
-              onClick={() => setTab('inspect')}
-            >
-              <MapPin size={14} /> {loc.name}
-            </button>
-          )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'rules'}
-            className={`bb-help-tab${tab === 'rules' ? ' is-active' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            <BookOpen size={14} /> Rules &amp; Actions
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'industries'}
-            className={`bb-help-tab${tab === 'industries' ? ' is-active' : ''}`}
-            onClick={() => setTab('industries')}
-          >
-            <Factory size={14} /> 45 Industry Tiles
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'markets'}
-            className={`bb-help-tab${tab === 'markets' ? ' is-active' : ''}`}
-            onClick={() => setTab('markets')}
-          >
-            <Scale size={14} /> Markets &amp; Scoring
-          </button>
-        </div>
-
-        <div className="bb-help-body">
-          {tab === 'inspect' && loc && (
-            <div className="bb-inspect-pane">
-              <div className="bb-inspect-summary">
-                <span className="bb-pill">
-                  {loc.isMerchant ? 'External Merchant Town' : loc.isFarmBrewery ? 'Countryside Farm Brewery' : 'West Midlands Industrial City'}
-                </span>
-                {loc.isMerchant && (
-                  <span className="bb-pill is-gold">
-                    Merchant Beer Bonus: {loc.merchantBonusLabel}
-                  </span>
-                )}
-              </div>
-
-              {loc.isMerchant ? (
-                <div className="bb-inspect-section">
-                  <h4>Merchant Demand Tiles</h4>
-                  {!isMerchantLocationActive(state, loc.id) ? (
-                    <p className="bb-muted">Inactive at {state.playerCount} players (opens at {loc.merchantMinPlayers}+ players).</p>
-                  ) : (
-                    <div className="bb-inspect-slot-grid">
-                      {(state.merchants[loc.id] ?? []).map((ms) => (
-                        <div key={ms.slotIndex} className="bb-inspect-slot-card">
-                          <div className="bb-inspect-slot-title">
-                            Slot {ms.slotIndex + 1}:{' '}
-                            <strong>
-                              {ms.demand === 'wild'
-                                ? 'Wild (Any Good)'
-                                : ms.demand === 'blank'
-                                ? 'Blank (Coal Access Only)'
-                                : INDUSTRY_META[ms.demand].label}
-                            </strong>
-                          </div>
-                          <div className="bb-inspect-slot-meta">
-                            {ms.beerAvailable ? '🍺 Merchant Beer Available' : 'No Beer remaining'}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="bb-inspect-section">
-                  <h4>Build Slots ({loc.slots.length})</h4>
-                  <div className="bb-inspect-slot-grid">
-                    {loc.slots.map((slot) => {
-                      const tile = state.boardTiles[loc.id]?.[slot.slotIndex];
-                      const owner = tile ? state.players.find((p) => p.id === tile.ownerId) : null;
-                      return (
-                        <div key={slot.slotIndex} className="bb-inspect-slot-card">
-                          <div className="bb-inspect-slot-title">
-                            Slot {slot.slotIndex + 1}:{' '}
-                            {tile ? (
-                              <span style={{ color: owner?.color }}>
-                                {owner?.name}&apos;s L{tile.level} {INDUSTRY_META[tile.type].label}
-                              </span>
-                            ) : (
-                              <span>{slot.allowed.map((a) => INDUSTRY_META[a].label).join(' / ')}</span>
-                            )}
-                          </div>
-                          {tile ? (
-                            <div className="bb-inspect-slot-meta">
-                              {tile.flipped ? `Flipped · ${tile.vp} VP · ${tile.linkVp} Link VP` : `Unflipped · Needs ${tile.beerToSell > 0 ? `${tile.beerToSell} Beer to Sell` : 'Resource Depletion'}`}
-                              {tile.resources > 0 ? ` · ${tile.resources} ${INDUSTRY_META[tile.type].resourceName} on tile` : ''}
-                            </div>
-                          ) : (
-                            <div className="bb-inspect-slot-meta">Open slot</div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="bb-inspect-section">
-                <h4>Connected Routes ({connectedEdges.length})</h4>
-                <div className="bb-route-chips">
-                  {connectedEdges.map((edge) => {
-                    const otherId = edge.from === loc.id ? edge.to : edge.from;
-                    const other = LOCATION_BY_ID[otherId];
-                    const placed = state.links[edge.id];
-                    const owner = placed ? state.players.find((p) => p.id === placed.ownerId) : null;
-                    return (
-                      <div key={edge.id} className="bb-route-chip">
-                        <strong>{other?.name}</strong>
-                        <span>{edge.modes.join(' + ')}</span>
-                        {owner && <em style={{ color: owner.color }}>{owner.name}</em>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'rules' && (
-            <div className="bb-rules-grid">
-              <div className="bb-rule-card">
-                <h4>Two Eras &amp; Turn Order</h4>
-                <p>
-                  Play across the <strong>Canal Era</strong> and <strong>Rail Era</strong> ({state.maxRoundsPerEra} rounds each at {state.playerCount} players).
-                  In <strong>Canal Round 1</strong> each player takes <strong>1 action</strong>; every round after grants <strong>2 actions</strong>.
-                  At round end, turn order sorts by <strong>least money spent</strong> this round (ties preserve order), then everyone collects Income!
-                </p>
-              </div>
-              <div className="bb-rule-card">
-                <h4>The 6 Actions (Discard 1 Card Each)</h4>
-                <ul>
-                  <li><strong>Build (B):</strong> Location card builds in that city (no network needed); Industry card builds that type anywhere in your network; Wilds match any city/industry.</li>
-                  <li><strong>Network (N):</strong> Canal Era: 1 Canal (£3). Rail Era: 1 Rail (£5 + 1 Coal) or 2 Rails (£15 + 2 Coal + 1 Beer).</li>
-                  <li><strong>Develop (D):</strong> Discard 1–2 lowest tiles from your mat (1 Iron each). Pottery L1 &amp; L3 (lightbulb) cannot be Developed!</li>
-                  <li><strong>Sell (S):</strong> Flip 1+ unflipped Cotton/Mfg/Pottery tiles connected to a matching Merchant, spending Beer (own Brewery anywhere, connected opponent Brewery, or Merchant Beer for its bonus!).</li>
-                  <li><strong>Loan (O):</strong> Take +£30 immediately and drop 3 income levels (to the highest space of that level).</li>
-                  <li><strong>Scout (C):</strong> Discard 3 cards (if holding no Wilds) to take 1 Wild Location + 1 Wild Industry.</li>
-                </ul>
-              </div>
-              <div className="bb-rule-card">
-                <h4>Resource Flow Rules</h4>
-                <ul>
-                  <li><strong>Coal (Networked):</strong> Must take from the closest connected Coal Mine first (free), then Coal Market (only if connected to an active Merchant!). New Coal Mines connected to a Merchant auto-sell to the market.</li>
-                  <li><strong>Iron (Global):</strong> Takes from any Iron Works on the board (no connection needed!), then Iron Market. New Iron Works immediately auto-sell to the market.</li>
-                  <li><strong>Beer:</strong> Your own Breweries supply Beer anywhere on the map; opponent Breweries require a link connection.</li>
-                </ul>
-              </div>
-              <div className="bb-rule-card">
-                <h4>Canal → Rail Transition</h4>
-                <p>
-                  After Canal Era scoring (Links + Flipped Industries), all <strong>Level 1 industries</strong> and all <strong>Canals</strong> are removed,
-                  Merchant Beer is restocked, and the full deck reshuffles for 8 fresh cards per player. Level 2+ industries survive and score <em>twice</em>!
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'industries' && (
-            <div className="bb-ind-catalog">
-              <div className="bb-ind-pills">
-                {ALL_INDUSTRY_TYPES.map((ind) => (
-                  <button
-                    key={ind}
-                    type="button"
-                    className={`bb-ind-pill${selectedIndustry === ind ? ' is-active' : ''}`}
-                    onClick={() => setSelectedIndustry(ind)}
-                  >
-                    <img src={BRASS_ASSETS.industries[ind]} alt={INDUSTRY_META[ind].label} className="bb-tiny-icon" />
-                    {INDUSTRY_META[ind].label}
-                  </button>
-                ))}
-              </div>
-              <p className="bb-ind-desc">{INDUSTRY_META[selectedIndustry].description}</p>
-              <table className="bb-tile-table">
-                <thead>
-                  <tr>
-                    <th>Lv</th>
-                    <th>Qty</th>
-                    <th>Cost</th>
-                    <th>Coal / Iron</th>
-                    <th>Prod / Beer</th>
-                    <th>VP</th>
-                    <th>Inc</th>
-                    <th>Link</th>
-                    <th>Notes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {INDUSTRY_TILES[selectedIndustry].map((t) => (
-                    <tr key={t.id}>
-                      <td><strong>L{t.level}</strong></td>
-                      <td>×{t.copies}</td>
-                      <td>£{t.cost}</td>
-                      <td>{t.coalCost}C / {t.ironCost}I</td>
-                      <td>
-                        {t.resourceProduced > 0
-                          ? `${t.resourceProduced}${t.railEraResourceProduced && t.railEraResourceProduced !== t.resourceProduced ? ` (${t.railEraResourceProduced} Rail)` : ''}`
-                          : t.beerToSell > 0
-                          ? `${t.beerToSell} Beer`
-                          : '0 Beer'}
-                      </td>
-                      <td><strong>{t.vp}</strong></td>
-                      <td>+{t.incomeSteps}</td>
-                      <td>{t.linkVp}</td>
-                      <td>
-                        {t.canalOnly ? 'Canal Only' : t.railOnly ? 'Rail Only' : t.cannotDevelop ? '💡 No Develop' : 'Both Eras'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {tab === 'markets' && (
-            <div className="bb-rules-grid">
-              <div className="bb-rule-card">
-                <h4>Income Track Brackets</h4>
-                <ul>
-                  <li><strong>Spaces 0–10:</strong> Levels -10 to 0 (1 space per level)</li>
-                  <li><strong>Spaces 11–30:</strong> Levels +1 to +10 (2 spaces per level)</li>
-                  <li><strong>Spaces 31–60:</strong> Levels +11 to +20 (3 spaces per level)</li>
-                  <li><strong>Spaces 61–99:</strong> Levels +21 to +30 (4 spaces per level)</li>
-                </ul>
-              </div>
-              <div className="bb-rule-card">
-                <h4>Coal &amp; Iron Markets</h4>
-                <ul>
-                  <li><strong>Coal Market:</strong> 14 spaces (£1–£7 pairs, £8 overflow). Starts with 13 cubes.</li>
-                  <li><strong>Iron Market:</strong> 10 spaces (£1–£5 pairs, £6 overflow). Starts with 8 cubes.</li>
-                  <li>Auto-sold cubes fill the highest-priced empty slots first for instant cash!</li>
-                </ul>
-              </div>
-              <div className="bb-rule-card">
-                <h4>Era Scoring &amp; Tiebreakers</h4>
-                <p>
-                  At the end of each Era, each of your Links scores the total <strong>Link VP icons</strong> printed on all flipped industries (and active Merchants = 2) at both ends.
-                  Then every flipped Industry scores its printed VP. Tiebreakers: Highest Income Level → Most Money → Turn Order.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
+export const BrassHelpCard: React.FC<BrassHelpCardProps> = ({ state, me, youId, start, onClose }) => {
+  const [{ page }, setPage] = useState<{ page: HelpPage['page'] }>(start);
+  const footer = <Back label={state ? 'Back to the game' : 'Back'} onBack={onClose} />;
+  if (page === 'town' && start.page === 'town' && state) {
+    return <BrassWindow title={cityName(start.id)} onClose={onClose} footer={footer}><Town state={state} id={start.id} youId={youId} /></BrassWindow>;
+  }
+  return (
+    <BrassWindow title={page === 'town' ? 'Rules' : TITLES[page]} wide onClose={onClose} footer={footer}>
+      <div className="bb-tabs" role="group" aria-label="What to read">
+        {(['rules', 'buildings', ...(state ? ['market' as const] : [])] as const).map((p) => <button key={p} type="button" aria-pressed={p === page} onClick={() => setPage({ page: p })}>{TITLES[p]}</button>)}
       </div>
-    </div>
+      {page === 'rules' && <div className="bb-rules">{RULES(state?.maxRoundsPerEra ?? null).map(({ title, text }) => <section key={title}><h3>{title}</h3><p>{text}</p></section>)}</div>}
+      {page === 'buildings' && <Buildings first={(start.page === 'buildings' && start.type) || 'cotton'} me={me} />}
+      {page === 'market' && state && (
+        <>
+          <p className="bb-window-text">
+            The next coal costs £{coalPrice(state)}, the next iron £{ironPrice(state)}. Each one that somebody buys makes the next one dearer or as dear. When somebody builds a coal mine with a link to a merchant town, or an iron works anywhere, the market buys what it has room for, and pays these prices.
+          </p>
+          <BrassMarkets state={state} />
+          <p className="bb-window-text">You need the market only when no mine or iron works on the map can help you: what stands on the map is free.</p>
+        </>
+      )}
+    </BrassWindow>
   );
-  return portalTarget ? createPortal(modal, portalTarget) : modal;
 };

@@ -11,71 +11,66 @@ import type {
 
 export interface MineralMarketInfo {
   name: string;
+  /** "took a ruby", "3 rubies" */
+  one: string;
+  many: string;
   credits: number;
   marketSlots: readonly number[];
   overflowCredits: number;
   vp: number;
   color: string;
-  glow: string;
-  short: string;
-  iconUrl: string;
 }
 
 export const MINERAL_INFO: Record<MineralType, MineralMarketInfo> = {
   silver: {
     name: 'Silver',
+    one: 'silver',
+    many: 'silver',
     credits: 2,
     marketSlots: [2, 3, 3, 4],
     overflowCredits: 1,
     vp: 1,
     color: '#cbd5e1',
-    glow: '#94a3b8',
-    short: 'Ag',
-    iconUrl: '/assets/drillers/tokens/mineral-silver.webp',
   },
   gold: {
     name: 'Gold',
+    one: 'gold',
+    many: 'gold',
     credits: 3,
     marketSlots: [3, 4, 5, 5],
     overflowCredits: 2,
     vp: 1,
     color: '#facc15',
-    glow: '#eab308',
-    short: 'Au',
-    iconUrl: '/assets/drillers/tokens/mineral-gold.webp',
   },
   sapphire: {
     name: 'Sapphire',
+    one: 'a sapphire',
+    many: 'sapphires',
     credits: 5,
     marketSlots: [5, 6, 7],
     overflowCredits: 3,
     vp: 2,
     color: '#38bdf8',
-    glow: '#0284c7',
-    short: 'Sa',
-    iconUrl: '/assets/drillers/tokens/mineral-sapphire.webp',
   },
   emerald: {
     name: 'Emerald',
+    one: 'an emerald',
+    many: 'emeralds',
     credits: 7,
     marketSlots: [7, 8, 9],
     overflowCredits: 4,
     vp: 3,
     color: '#34d399',
-    glow: '#059669',
-    short: 'Em',
-    iconUrl: '/assets/drillers/tokens/mineral-emerald.webp',
   },
   ruby: {
     name: 'Ruby',
+    one: 'a ruby',
+    many: 'rubies',
     credits: 10,
     marketSlots: [10, 12],
     overflowCredits: 5,
     vp: 4,
     color: '#fb7185',
-    glow: '#e11d48',
-    short: 'Ru',
-    iconUrl: '/assets/drillers/tokens/mineral-ruby.webp',
   },
 };
 
@@ -108,52 +103,20 @@ export const FLOOR_STRANDED_PENALTY: readonly number[] = [0, -1, -1, -2, -3, -4,
 
 export const MECHS: readonly MechDef[] = [
   {
-    id: 'titan',
-    mechColor: 'yellow',
-    name: 'TITAN-IV',
-    subtitle: 'Yellow Heavy Bore Rig',
-    color: '#f59e0b',
-    spriteUrl: '/assets/drillers/mechs/mech-yellow.webp',
-    torsoTitle: 'Rotary Overbore (1/turn)',
-    torsoDescription: 'Spend 1 Fuel during Operations to gain +1 Drill.',
-    startFuelCap: 10,
-    startCargoCap: 3,
+    id: 'titan', mechColor: 'yellow', name: 'Titan', color: '#f59e0b', startFuelCap: 10, startCargoCap: 3,
+    ability: { gain: '+1 Drill', price: '1 fuel', text: 'Once a turn, you get 1 Drill for only 1 fuel.' },
   },
   {
-    id: 'strider',
-    mechColor: 'blue',
-    name: 'STRIDER-X',
-    subtitle: 'Blue Turbo Climber',
-    color: '#38bdf8',
-    spriteUrl: '/assets/drillers/mechs/mech-blue.webp',
-    torsoTitle: 'Spider Leg Servo (1/turn)',
-    torsoDescription: 'Spend 1 Fuel during Operations to gain +1 Move.',
-    startFuelCap: 10,
-    startCargoCap: 3,
+    id: 'strider', mechColor: 'blue', name: 'Strider', color: '#38bdf8', startFuelCap: 10, startCargoCap: 3,
+    ability: { gain: '+1 Move', price: '1 fuel', text: 'Once a turn, you get 1 Move for only 1 fuel.' },
   },
   {
-    id: 'hauler',
-    mechColor: 'red',
-    name: 'HAULER-9',
-    subtitle: 'Red Deep Freight Chassis',
-    color: '#ef4444',
-    spriteUrl: '/assets/drillers/mechs/mech-red.webp',
-    torsoTitle: 'Bulk Sorter (1/turn)',
-    torsoDescription: 'Once per turn on Floor 2+: gain +1 Credit.',
-    startFuelCap: 10,
-    startCargoCap: 3,
+    id: 'hauler', mechColor: 'red', name: 'Hauler', color: '#ef4444', startFuelCap: 10, startCargoCap: 3,
+    ability: { gain: '+1 credit', price: 'Floor 2+', text: 'Once a turn, you get 1 credit for free on Floor 2 or deeper.' },
   },
   {
-    id: 'vector',
-    mechColor: 'purple',
-    name: 'VECTOR-7',
-    subtitle: 'Purple Autonomous Relay',
-    color: '#c084fc',
-    spriteUrl: '/assets/drillers/mechs/mech-purple.webp',
-    torsoTitle: 'Telemetry Pulse (1/turn)',
-    torsoDescription: 'Spend 2 Fuel during Operations to gain +1 Drill and +1 Move.',
-    startFuelCap: 10,
-    startCargoCap: 3,
+    id: 'vector', mechColor: 'purple', name: 'Vector', color: '#c084fc', startFuelCap: 10, startCargoCap: 3,
+    ability: { gain: '+1 Drill, +1 Move', price: '2 fuel', text: 'Once a turn, you get 1 Drill and 1 Move for 2 fuel.' },
   },
 ];
 
@@ -162,43 +125,13 @@ export const MECH_BY_ID: Record<MechId, MechDef> = Object.fromEntries(
 ) as Record<MechId, MechDef>;
 
 export const MILESTONES: readonly MilestoneDef[] = [
-  {
-    id: 'ms-deep-pioneer',
-    name: 'Progress Milestone I',
-    vp: 3,
-    progressThreshold: 3,
-    otherPlayersCredits: 2,
-    description: 'Cross 3 spaces on your Progress Track (+3 VP; other players gain +2 Credits).',
-  },
-  {
-    id: 'ms-barrier-breaker',
-    name: 'Progress Milestone II',
-    vp: 4,
-    progressThreshold: 5,
-    otherPlayersCredits: 2,
-    description: 'Cross 5 spaces on your Progress Track (+4 VP; other players gain +2 Credits).',
-  },
-  {
-    id: 'ms-gem-baron',
-    name: 'Progress Milestone III',
-    vp: 5,
-    progressThreshold: 7,
-    otherPlayersCredits: 3,
-    description: 'Cross 7 spaces on your Progress Track (+5 VP; other players gain +3 Credits).',
-  },
-  {
-    id: 'ms-max-rig',
-    name: 'Driller of Legend IV',
-    vp: 6,
-    progressThreshold: 9,
-    otherPlayersCredits: 3,
-    description: 'Reach the final Milestone line (+6 VP; other players gain +3 Credits).',
-  },
+  { id: 'ms-deep-pioneer', vp: 3, progressThreshold: 3, otherPlayersCredits: 2 },
+  { id: 'ms-barrier-breaker', vp: 4, progressThreshold: 5, otherPlayersCredits: 2 },
+  { id: 'ms-gem-baron', vp: 5, progressThreshold: 7, otherPlayersCredits: 3 },
+  { id: 'ms-max-rig', vp: 6, progressThreshold: 9, otherPlayersCredits: 3 },
 ];
 
-export const MILESTONE_BY_ID: Record<string, MilestoneDef> = Object.fromEntries(
-  MILESTONES.map((m) => [m.id, m])
-);
+export const MILESTONE_BY_ID: Record<string, MilestoneDef> = Object.fromEntries(MILESTONES.map((m) => [m.id, m]));
 
 export const DRILLER_CARDS: readonly DrillerCardDef[] = [
   {
@@ -211,7 +144,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 0,
     effect: { moves: 1, drills: 1 },
-    description: 'Placed on TOP of deck at setup. Gain +2 Fuel  |  Pay 2 Fuel: +1 Move & +1 Drill.',
     copiesInShop: 0,
   },
   {
@@ -224,7 +156,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: -1,
     effect: { moves: 2 },
-    description: 'Gain +2 Fuel  |  Pay 2 Fuel: +2 Moves. (-1 VP)',
     copiesInShop: 0,
   },
   {
@@ -237,7 +168,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 4,
     vp: -1,
     effect: { drills: 2 },
-    description: 'Gain +2 Fuel  |  Pay 4 Fuel: +2 Drills. (-1 VP)',
     copiesInShop: 0,
   },
   {
@@ -250,7 +180,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: -1,
     effect: { drills: 1 },
-    description: 'Gain +3 Fuel  |  Pay 2 Fuel: +1 Drill. (-1 VP)',
     copiesInShop: 0,
   },
   {
@@ -263,7 +192,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 3,
     vp: -1,
     effect: { moves: 1, drills: 1 },
-    description: 'Gain +1 Fuel  |  Pay 3 Fuel: +1 Move, +1 Drill. (-1 VP)',
     copiesInShop: 0,
   },
   {
@@ -276,7 +204,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 1,
     vp: -2,
     effect: { draw: 1 },
-    description: 'Gain +1 Fuel  |  Pay 1 Fuel: Draw 1 card. (-2 VP; returns to Damage stack if Repaired)',
     copiesInShop: 0,
   },
   {
@@ -289,7 +216,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 1,
     effect: { drills: 2 },
-    description: 'Gain +2 Fuel  |  Pay 2 Fuel: +2 Drills.',
     copiesInShop: 3,
   },
   {
@@ -302,7 +228,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 1,
     effect: { moves: 2 },
-    description: 'Gain +2 Fuel  |  Pay 2 Fuel: +2 Moves.',
     copiesInShop: 3,
   },
   {
@@ -315,7 +240,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 1,
     effect: { fuelGain: 4 },
-    description: 'Gain +4 Fuel.',
     copiesInShop: 3,
   },
   {
@@ -328,7 +252,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 1,
     effect: { repair: 1, drills: 1 },
-    description: 'Gain +2 Fuel  |  Pay 2 Fuel: +1 Drill & Repair 1 card.',
     copiesInShop: 2,
   },
   {
@@ -341,7 +264,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 1,
     effect: { draw: 2, moves: 1 },
-    description: 'Gain +2 Fuel  |  Pay 2 Fuel: +1 Move & Draw 2 cards.',
     copiesInShop: 2,
   },
   {
@@ -354,7 +276,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 1,
     vp: 1,
     effect: { remoteSell: true, credits: 1 },
-    description: 'Gain +2 Fuel  |  Pay 1 Fuel: +1 Credit & Sell 1 mineral remotely.',
     copiesInShop: 2,
   },
   {
@@ -367,7 +288,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 2,
     effect: { passiveTag: 'sell-bonus-1' },
-    description: 'Landscape Permanent: Gain +1 extra Credit every time you sell a mineral.',
     copiesInShop: 2,
   },
   {
@@ -380,7 +300,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 2,
     effect: { passiveTag: 'cheap-hold' },
-    description: 'Landscape Permanent: Hold 1 extra card in hand for free during Upkeep.',
     copiesInShop: 2,
   },
   {
@@ -394,7 +313,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 1,
     vp: 2,
     effect: { drills: 2, moves: 1 },
-    description: '0 Cr + 1 Battery. Gain +3 Fuel  |  Pay 1 Fuel: +2 Drills & +1 Move.',
     copiesInShop: 2,
   },
   {
@@ -408,7 +326,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 3,
     vp: 2,
     effect: { drills: 4 },
-    description: '1 Battery. Gain +3 Fuel  |  Pay 3 Fuel: +4 Drills.',
     copiesInShop: 3,
   },
   {
@@ -422,7 +339,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 2,
     effect: { moves: 3, draw: 1 },
-    description: '1 Battery. Gain +3 Fuel  |  Pay 2 Fuel: +3 Moves & Draw 1 card.',
     copiesInShop: 2,
   },
   {
@@ -436,7 +352,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 2,
     effect: { overflowMineralCost: true, drills: 3, moves: 1 },
-    description: '1 Battery. Gain +3 Fuel  |  Move 1 Storage mineral to Overflow: +3 Drills, +1 Move.',
     copiesInShop: 2,
   },
   {
@@ -450,7 +365,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 2,
     effect: { fuelGain: 5, draw: 1 },
-    description: '1 Battery. Gain +5 Fuel & Draw 1 card.',
     copiesInShop: 2,
   },
   {
@@ -464,7 +378,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 3,
     effect: { rechargeDrone: true, drills: 2, moves: 1 },
-    description: '1 Battery. Gain +3 Fuel  |  Pay 2 Fuel: +2 Drills, +1 Move & Flip 1 Drone active.',
     copiesInShop: 2,
   },
   {
@@ -478,7 +391,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 2,
     vp: 3,
     effect: { repair: 2, credits: 2 },
-    description: '1 Battery. Gain +3 Fuel  |  Pay 2 Fuel: +2 Credits & Repair up to 2 cards.',
     copiesInShop: 2,
   },
   {
@@ -492,7 +404,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 3,
     vp: 4,
     effect: { drills: 3, moves: 2, draw: 1 },
-    description: '1 Battery. Gain +4 Fuel  |  Pay 3 Fuel: +3 Drills, +2 Moves & Draw 1 card.',
     copiesInShop: 2,
   },
   {
@@ -506,7 +417,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 3,
     effect: { passiveTag: 'extra-drill-deep' },
-    description: '1 Battery. Landscape Permanent: Gain +1 bonus Drill on Floor 3+ each Operations phase.',
     copiesInShop: 2,
   },
   {
@@ -520,7 +430,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 3,
     effect: { passiveTag: 'free-move-up' },
-    description: '1 Battery. Landscape Permanent (1/Operations): Move 1 floor upward for free.',
     copiesInShop: 2,
   },
   {
@@ -534,7 +443,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 3,
     effect: { passiveTag: 'surface-repair-free' },
-    description: '1 Battery. Landscape Permanent: Gain 1 free Repair each Surfacing phase.',
     copiesInShop: 2,
   },
   {
@@ -548,7 +456,6 @@ export const DRILLER_CARDS: readonly DrillerCardDef[] = [
     fuelCost: 0,
     vp: 3,
     effect: { passiveTag: 'drone-fuel-1' },
-    description: '1 Battery. Landscape Permanent: Gain +1 Fuel whenever you flip a Drone.',
     copiesInShop: 2,
   },
 ];
@@ -590,7 +497,6 @@ export function buildMineFloors(): MineFloor[] {
     floor: number,
     drillCost: number,
     vp: number,
-    revealText: string,
     extra?: Partial<BarrierTile>
   ): BarrierTile => ({
     id,
@@ -599,7 +505,6 @@ export function buildMineFloors(): MineFloor[] {
     drillCost,
     vp,
     hasBattery: true,
-    revealText,
     broken: false,
     ...extra,
   });
@@ -608,7 +513,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 1,
       name: 'Upper Shafts',
-      strataColor: '#3b2f26',
       revealed: true,
       barrier: null,
       endgameFloorPenalty: -1,
@@ -622,7 +526,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 2,
       name: 'Granite Galleries',
-      strataColor: '#33292a',
       revealed: true,
       barrier: null,
       endgameFloorPenalty: -1,
@@ -636,7 +539,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 3,
       name: 'Crystal Caverns',
-      strataColor: '#1f2c3f',
       revealed: false,
       endgameFloorPenalty: -2,
       barrier: mkBarrier(
@@ -645,7 +547,6 @@ export function buildMineFloors(): MineFloor[] {
         3,
         2,
         3,
-        'Opens Floor 3 Crystal Caverns (+2 Credits to breaker).',
         { bonusCredits: 2 }
       ),
       minerals: ['gold', 'sapphire', 'sapphire'],
@@ -658,7 +559,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 4,
       name: 'Deep Vaults',
-      strataColor: '#1b3130',
       revealed: false,
       endgameFloorPenalty: -3,
       barrier: mkBarrier(
@@ -667,7 +567,6 @@ export function buildMineFloors(): MineFloor[] {
         4,
         3,
         4,
-        'Opens Floor 4 & permanently expands the Advanced Shop (+2 slots)!',
         { expandsAdvancedShop: true, bonusCredits: 2 }
       ),
       minerals: ['sapphire', 'emerald', 'emerald'],
@@ -680,7 +579,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 5,
       name: 'Magma Conduits',
-      strataColor: '#3b1d24',
       revealed: false,
       endgameFloorPenalty: -4,
       barrier: mkBarrier(
@@ -689,7 +587,6 @@ export function buildMineFloors(): MineFloor[] {
         5,
         4,
         5,
-        'Opens Floor 5 Magma Conduits (+3 Credits to breaker).',
         { bonusCredits: 3 }
       ),
       minerals: ['emerald', 'emerald', 'ruby'],
@@ -702,7 +599,6 @@ export function buildMineFloors(): MineFloor[] {
     {
       level: 6,
       name: 'The Motherlode',
-      strataColor: '#2e1635',
       revealed: false,
       endgameFloorPenalty: -5,
       barrier: mkBarrier(
@@ -711,7 +607,6 @@ export function buildMineFloors(): MineFloor[] {
         6,
         5,
         7,
-        'Opens Floor 6 The Motherlode (+4 Credits to breaker)!',
         { bonusCredits: 4 }
       ),
       minerals: ['emerald', 'ruby', 'ruby'],

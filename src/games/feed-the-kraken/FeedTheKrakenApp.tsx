@@ -89,7 +89,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const [considered, setConsidered] = useState<Considered | null>(null);
   const [turning, setTurning] = useState(false);
   const [said, setSaid] = useState<Said>({});
-  const [solo, setSolo] = useState<KrakenSettings>({ bots: 5, journey: null });
+  const [solo, setSolo] = useState<KrakenSettings>({ bots: 5, journey: null, useCharacters: true });
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } = useCutscenesPreference(GAME_ID);
   const tips = useFirstTimeTips(GAME_ID);
 
@@ -223,7 +223,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   };
 
   // ---- Computer players ----
-  const botDelay = inRoom
+  const botDelay = inRoom && !lan.connected ? null : inRoom
     ? aiRunnerDelay({
         clientId: lan.clientId, hostClientId: lan.lobby?.hostClientId ?? '',
         hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners, hostGone: lan.hostGone, here: lan.here,
@@ -268,14 +268,14 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       return { id: `p_${i + 1}`, name: m.name.trim() || `Player ${i + 1}`, isAi: false, avatarId: animals[i].id };
     }), settings.bots);
     if (players.length < MIN_PLAYERS) return;
-    void lan.startGame(createFeedTheKrakenGame({ players, journey: journeyFor(settings, players.length), seed: resolveGameSeed('') }), owners);
+    void lan.startGame(createFeedTheKrakenGame({ players, journey: journeyFor(settings, players.length), useCharacters: settings.useCharacters, seed: resolveGameSeed('') }), owners);
   }
   /** They have left. The next voyage does not wait for them, and they can take over again at any time. */
   const absent = inRoom && state?.phase === 'game_over' ? state.players.filter((p) => p.sub || (!p.isAi && away.has(p.id))) : [];
   function rematch() {
     if (!state) return;
     const next = absent.reduce((s, p) => standIn(s, p.id), createFeedTheKrakenGame({
-      players: state.players.map(({ id, name, isAi, sub, avatarId }) => ({ id, name, isAi: isAi && !sub, avatarId })), journey: state.journey, seed: resolveGameSeed(''),
+      players: state.players.map(({ id, name, isAi, sub, avatarId }) => ({ id, name, isAi: isAi && !sub, avatarId })), journey: state.journey, useCharacters: state.useCharacters, seed: resolveGameSeed(''),
     }));
     // Two devices may press at the same time. The first one counts.
     if (inRoom) mutate((s) => (s.phase === 'game_over' ? next : s));
@@ -456,7 +456,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       return (
         <div className="ftk-root">
           <TvLobby
-            gameType={GAME_ID} roomId={lan.roomId!} lobby={lobby} isHost={isHost} seats={MAX_PLAYERS}
+            gameType={GAME_ID} gameName={NAME} roomId={lan.roomId!} lobby={lobby} isHost={isHost} seats={MAX_PLAYERS}
             minPlayers={Math.max(1, MIN_PLAYERS - settings.bots)} error={lan.error} background={FTK_ASSETS.playmat} accent="#f4d38c"
             describe={(m, i) => ({ emoji: animals[i].emoji, detail: statusOf(m, lan.here) })}
             blockedBy={blockedBy}
@@ -491,12 +491,12 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           error={lan.error} initialCode={initialRoomCode ?? ''} looking={lan.looking} menu={menu} nameLength={12} howTo={HOW_TO_PLAY}
           tv={{
             text: 'This screen becomes the sea chart. Everyone scans a code and keeps their secrets on their own phone. For 5 to 11 players.',
-            button: 'Open the chart here', onOpen: () => void tvView.openTvRoom((code) => lan.createLobby(code, 'Sea chart', { bots: 0, journey: null }, { hostAsDisplay: true })),
+            button: 'Open the chart here', onOpen: () => void tvView.openTvRoom((code) => lan.createLobby(code, 'Sea chart', { bots: 0, journey: null, useCharacters: true }, { hostAsDisplay: true })),
           }}
           onJoin={(code, name) => { tvView.clearView(); void lan.joinRoom(code, name); }}
           own={{
             text: 'Everyone has the chart on their own phone or computer. Good for playing over a video call.',
-            onHost: (name) => { tvView.clearView(); void lan.createLobby(generateShortRoomCode(), name || 'Player 1', { bots: 0, journey: null }); },
+            onHost: (name) => { tvView.clearView(); void lan.createLobby(generateShortRoomCode(), name || 'Player 1', { bots: 0, journey: null, useCharacters: true }); },
           }}
           solo={{
             title: 'Play the computer',
@@ -504,7 +504,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
             onPlay: (name, seed) => {
               tvView.clearView();
               const players = crewOf([{ id: 'p_1', name: name.trim() || 'You', isAi: false, avatarId: CREW_AVATARS[0].id }], solo.bots);
-              setState(createFeedTheKrakenGame({ players, journey: journeyFor(solo, players.length), seed: resolveGameSeed(seed) }));
+              setState(createFeedTheKrakenGame({ players, journey: journeyFor(solo, players.length), useCharacters: solo.useCharacters, seed: resolveGameSeed(seed) }));
               window.scrollTo({ top: 0 });
             },
           }}

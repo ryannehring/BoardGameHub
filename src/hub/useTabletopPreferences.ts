@@ -37,13 +37,7 @@ export function useCutscenesPreference(gameId: string): {
     } catch {
       // Ignore storage access errors in private/sandboxed contexts
     }
-    try {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        return false;
-      }
-    } catch {
-      // Ignore matchMedia errors
-    }
+    // Also on a device that asks for less motion: the scenes tell the results, and stand still there by themselves.
     return true;
   }, []);
 

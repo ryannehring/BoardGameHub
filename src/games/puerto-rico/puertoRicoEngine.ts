@@ -1,4 +1,5 @@
 import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import {
   ALL_BUILDING_IDS,
   BUILDINGS,
@@ -12,14 +13,18 @@ import {
 import {
   BuildingId,
   CargoShip,
+  Extra,
+  FieldLack,
   GoodType,
+  HarvestRow,
   IslandTileKind,
+  PrHappening,
   PuertoRicoConfig,
-  PuertoRicoLogEntry,
   PuertoRicoPlayer,
   PuertoRicoState,
   RoleId,
   ScoreBreakdown,
+  SkipReason,
 } from './types';
 
 function cloneState(state: PuertoRicoState): PuertoRicoState {
@@ -31,43 +36,34 @@ function nextUid(state: PuertoRicoState, prefix: string): string {
   return `${prefix}_${state.nextUid}`;
 }
 
-function addLog(
-  state: PuertoRicoState,
-  category: PuertoRicoLogEntry['category'],
-  message: string
-): void {
-  state.log.unshift({
-    id: `pr_${state.round}_${state.log.length}_${state.nextUid}`,
-    round: state.round,
-    category,
-    message,
-  });
-  if (state.log.length > 180) state.log.length = 180;
-}
+/** Enough for a long last round, and for whoever comes back after a while. */
+const MOST_EVENTS = 200;
 
-function setEvent(
-  state: PuertoRicoState,
-  kind: NonNullable<PuertoRicoState['lastActionEvent']>['kind'],
-  playerIndex: number,
-  badge: string,
-  label: string
-): void {
+function tell(state: PuertoRicoState, happening: PrHappening): void {
   state.nextUid += 1;
-  state.lastActionEvent = {
-    id: `ev_${state.round}_${state.nextUid}`,
-    kind,
-    playerIndex,
-    badge,
-    label,
-  };
+  state.events = [...(state.events ?? []).slice(1 - MOST_EVENTS), { ...happening, id: state.nextUid, round: state.round }];
 }
 
-function triggerEndGame(state: PuertoRicoState, reason: string): void {
+/** Several players who are skipped one after the other for the same reason are one piece of news. */
+function tellSkipped(state: PuertoRicoState, player: number, role: 'trader' | 'captain', why: SkipReason): void {
+  const last = state.events?.at(-1);
+  if (last?.kind === 'skip' && last.role === role && last.why === why) last.players.push(player);
+  else tell(state, { kind: 'skip', players: [player], role, why });
+}
+
+function startLastRound(state: PuertoRicoState, why: Extract<PrHappening, { kind: 'last-round' }>): void {
+  if (state.endGameTriggered) return;
   state.endGameTriggered = true;
-  if (!state.endGameReasons.includes(reason)) {
-    state.endGameReasons.push(reason);
-    addLog(state, 'system', `ENDGAME TRIGGERED: ${reason}! Game ends after this round.`);
-  }
+  tell(state, why);
+}
+
+/** Hospice and University: the new worker comes from the supply, or from the worker ship if that is empty. */
+function takeFreeWorker(state: PuertoRicoState, player: PuertoRicoPlayer, building: 'hospice' | 'university'): 0 | 1 {
+  if (!hasActiveBuilding(player, building)) return 0;
+  if (state.colonistSupply > 0) state.colonistSupply -= 1;
+  else if (state.colonistShip > 0) state.colonistShip -= 1;
+  else return 0;
+  return 1;
 }
 
 // ============================================================================
@@ -89,6 +85,27 @@ export function getUsedCitySpaces(player: PuertoRicoPlayer): number {
   return player.buildings.reduce(
     (sum, b) => sum + BUILDINGS[b.buildingId].citySpaces,
     0
+  );
+}
+
+/** Whoever picks the Settler may take a quarry, and with a Construction Hut everybody may. */
+export function mayTakeQuarry(state: PuertoRicoState, playerIndex: number): boolean {
+  return state.quarriesRemaining > 0 && (state.roleChooserIndex === playerIndex || hasActiveBuilding(state.players[playerIndex], 'construction_hut'));
+}
+
+/** There is room on the island, and something to put there. */
+export function canTakeField(state: PuertoRicoState, playerIndex: number): boolean {
+  return state.players[playerIndex].island.length < 12 && (state.faceUpPlantations.length > 0 || mayTakeQuarry(state, playerIndex));
+}
+
+/** An active unused Hacienda can still draw a surprise field from the plantation deck/discard. */
+export function canDrawHacienda(state: PuertoRicoState, playerIndex: number): boolean {
+  const player = state.players[playerIndex];
+  return (
+    player.island.length < 12 &&
+    hasActiveBuilding(player, 'hacienda') &&
+    !state.settlerMeta?.haciendaUsedBy.includes(playerIndex) &&
+    state.plantationDeck.length + state.plantationDiscard.length > 0
   );
 }
 
@@ -144,18 +161,30 @@ export function canBuildBuilding(
   return player.doubloons >= getBuildingCost(state, playerIndex, buildingId);
 }
 
+/** What makes a sale of this player worth more than the price of the good. */
+export function getTradeExtras(state: PuertoRicoState, playerIndex: number): Extra[] {
+  const player = state.players[playerIndex];
+  return [
+    ...(state.phase === 'trader' && state.roleChooserIndex === playerIndex ? ['trader' as const] : []),
+    ...(['small_market', 'large_market'] as const).filter((id) => hasActiveBuilding(player, id)),
+  ];
+}
+
+/** What makes a shipment of this player worth more than its barrels. */
+export function getShipmentExtras(state: PuertoRicoState, playerIndex: number): Extra[] {
+  const meta = state.captainMeta;
+  return [
+    ...(state.roleChooserIndex === playerIndex && meta && !meta.privilegeUsed ? ['captain' as const] : []),
+    ...(hasActiveBuilding(state.players[playerIndex], 'harbor') ? ['harbor' as const] : []),
+  ];
+}
+
 export function getTradePrice(
   state: PuertoRicoState,
   playerIndex: number,
   good: GoodType
 ): number {
-  const player = state.players[playerIndex];
-  const base = GOOD_INFO[good].tradeValue;
-  const chooserBonus =
-    state.phase === 'trader' && state.roleChooserIndex === playerIndex ? 1 : 0;
-  const smallMkt = hasActiveBuilding(player, 'small_market') ? 1 : 0;
-  const largeMkt = hasActiveBuilding(player, 'large_market') ? 2 : 0;
-  return base + chooserBonus + smallMkt + largeMkt;
+  return getTradeExtras(state, playerIndex).reduce((sum, extra) => sum + (extra === 'large_market' ? 2 : 1), GOOD_INFO[good].tradeValue);
 }
 
 export function getSellableGoods(
@@ -185,36 +214,25 @@ export function getLegalShipments(
   const meta = state.captainMeta;
   const options: LegalShipmentOption[] = [];
 
-  const harborBonus = hasActiveBuilding(player, 'harbor') ? 1 : 0;
-  const privilegeBonus =
-    state.roleChooserIndex === playerIndex && meta && !meta.privilegeUsed ? 1 : 0;
+  const extra = getShipmentExtras(state, playerIndex).length;
 
   for (const good of GOODS_ORDER) {
     const owned = player.goods[good];
     if (owned <= 0) continue;
 
-    // Check if any ship already carries this good
-    const existingShip = state.cargoShips.find((s) => s.good === good);
-    for (const ship of state.cargoShips) {
-      const space = ship.capacity - ship.count;
-      if (space <= 0) continue;
-      if (ship.good === good) {
-        const qty = Math.min(owned, space);
-        options.push({
-          good,
-          target: ship.id,
-          quantity: qty,
-          vpEarned: qty + harborBonus + privilegeBonus,
-        });
-      } else if (ship.good === null && !existingShip) {
-        const qty = Math.min(owned, space);
-        options.push({
-          good,
-          target: ship.id,
-          quantity: qty,
-          vpEarned: qty + harborBonus + privilegeBonus,
-        });
-      }
+    // A kind of good has one ship. If it needs a new one, it must be an empty ship that takes the most of it.
+    const own = state.cargoShips.filter((s) => s.good === good);
+    const ships = own.length > 0 ? own : state.cargoShips.filter((s) => s.good === null);
+    const room = (ship: CargoShip) => Math.min(owned, ship.capacity - ship.count);
+    const most = Math.max(0, ...ships.map(room));
+    for (const ship of ships) {
+      if (most === 0 || room(ship) < most) continue;
+      options.push({
+        good,
+        target: ship.id,
+        quantity: most,
+        vpEarned: most + extra,
+      });
     }
 
     // Active Wharf (once per Captain phase)
@@ -227,7 +245,7 @@ export function getLegalShipments(
         good,
         target: 'wharf',
         quantity: owned,
-        vpEarned: owned + harborBonus + privilegeBonus,
+        vpEarned: owned + extra,
       });
     }
   }
@@ -294,6 +312,41 @@ export function computePlayerProduction(player: PuertoRicoPlayer): Record<GoodTy
   return out;
 }
 
+type IdleField = { uid: string; good: GoodType; why: FieldLack };
+
+/** The fields that would give nothing at a harvest now, and what each of them lacks. */
+export function idleFields(player: PuertoRicoPlayer): IdleField[] {
+  return GOODS_ORDER.flatMap((good) => {
+    const fields = player.island.filter((t) => t.kind === good).sort((a, b) => b.colonists - a.colonists);
+    const works = player.buildings.filter((b) => BUILDINGS[b.buildingId].produces === good);
+    const staff = good === 'corn' ? fields.length : works.reduce((n, b) => n + b.colonists, 0);
+    const room = good === 'corn' ? fields.length : works.reduce((n, b) => n + BUILDINGS[b.buildingId].maxColonists, 0);
+    return fields.flatMap(({ uid, colonists }, i): IdleField[] => {
+      const inside = i < staff ? null : i < room ? 'staff' : 'building';
+      if (colonists > 0) return inside ? [{ uid, good, why: inside }] : [];
+      return [{ uid, good, why: inside ? (`worker+${inside}` as const) : 'worker' }];
+    });
+  });
+}
+
+/** What the harvest gives one player, with `supply` as the barrels that are left for them. */
+function harvestFor(player: PuertoRicoPlayer, seat: number, supply: Record<GoodType, number>): HarvestRow {
+  const wanted = computePlayerProduction(player);
+  const row: HarvestRow = { player: seat, got: {}, coins: 0, idle: [] };
+  for (const good of GOODS_ORDER) {
+    const count = Math.min(wanted[good], supply[good]);
+    if (count > 0) row.got[good] = count;
+    if (count < wanted[good]) row.idle.push({ good, count: wanted[good] - count, why: 'supply' });
+  }
+  for (const { good, why } of idleFields(player)) {
+    const same = row.idle.find((i) => i.good === good && i.why === why);
+    if (same) same.count += 1;
+    else row.idle.push({ good, count: 1, why });
+  }
+  if (hasActiveBuilding(player, 'factory')) row.coins = [0, 0, 1, 2, 3, 5][Object.keys(row.got).length];
+  return row;
+}
+
 export function computeScores(state: PuertoRicoState): ScoreBreakdown[] {
   return state.players
     .map((p, idx) => {
@@ -301,46 +354,29 @@ export function computeScores(state: PuertoRicoState): ScoreBreakdown[] {
         (sum, b) => sum + BUILDINGS[b.buildingId].vp,
         0
       );
-      let largeBuildingBonusVp = 0;
-      const largeBuildingDetails: string[] = [];
+      const largeBuildingBonuses: ScoreBreakdown['largeBuildingBonuses'] = {};
 
       for (const b of p.buildings) {
         const def = BUILDINGS[b.buildingId];
         if (def.category !== 'violet_large' || b.colonists <= 0) continue;
 
         if (b.buildingId === 'guild_hall') {
-          let pts = 0;
-          for (const ob of p.buildings) {
-            const odef = BUILDINGS[ob.buildingId];
-            if (odef.category === 'production_large') pts += 2;
-            else if (odef.category === 'production_small') pts += 1;
-          }
-          largeBuildingBonusVp += pts;
-          largeBuildingDetails.push(`Guild Hall: +${pts}`);
+          largeBuildingBonuses.guild_hall = p.buildings.reduce((pts, { buildingId }) => {
+            const { category } = BUILDINGS[buildingId];
+            return pts + (category === 'production_large' ? 2 : category === 'production_small' ? 1 : 0);
+          }, 0);
         } else if (b.buildingId === 'residence') {
-          const islandCount = p.island.length;
-          const pts =
-            islandCount >= 12 ? 7 : islandCount === 11 ? 6 : islandCount === 10 ? 5 : 4;
-          largeBuildingBonusVp += pts;
-          largeBuildingDetails.push(`Residence (${islandCount} tiles): +${pts}`);
+          largeBuildingBonuses.residence = Math.max(4, p.island.length - 5);
         } else if (b.buildingId === 'fortress') {
-          const pts = Math.floor(getTotalColonists(p) / 3);
-          largeBuildingBonusVp += pts;
-          largeBuildingDetails.push(`Fortress (${getTotalColonists(p)} col): +${pts}`);
+          largeBuildingBonuses.fortress = Math.floor(getTotalColonists(p) / 3);
         } else if (b.buildingId === 'customs_house') {
-          const pts = Math.floor(p.vpChips / 4);
-          largeBuildingBonusVp += pts;
-          largeBuildingDetails.push(`Customs House (${p.vpChips} VP): +${pts}`);
+          largeBuildingBonuses.customs_house = Math.floor(p.vpChips / 4);
         } else if (b.buildingId === 'city_hall') {
-          const violets = p.buildings.filter((ob) => {
-            const cat = BUILDINGS[ob.buildingId].category;
-            return cat === 'violet_small' || cat === 'violet_large';
-          }).length;
-          largeBuildingBonusVp += violets;
-          largeBuildingDetails.push(`City Hall (${violets} violet): +${violets}`);
+          largeBuildingBonuses.city_hall = p.buildings.filter(({ buildingId }) => !BUILDINGS[buildingId].produces).length;
         }
       }
 
+      const largeBuildingBonusVp = Object.values(largeBuildingBonuses).reduce((sum, pts) => sum + pts, 0);
       const totalVp = p.vpChips + buildingVp + largeBuildingBonusVp;
       const tieBreaker = p.doubloons + getTotalGoods(p);
 
@@ -351,7 +387,7 @@ export function computeScores(state: PuertoRicoState): ScoreBreakdown[] {
         vpChips: p.vpChips,
         buildingVp,
         largeBuildingBonusVp,
-        largeBuildingDetails,
+        largeBuildingBonuses,
         totalVp,
         tieBreaker,
       };
@@ -424,7 +460,7 @@ export function createPuertoRicoGame(
 
   const players: PuertoRicoPlayer[] = config.players.slice(0, count).map((cfg, idx) => ({
     id: `p_${idx + 1}`,
-    name: cfg.name.trim() || `Governor ${idx + 1}`,
+    name: cfg.name.trim() || `Player ${idx + 1}`,
     isAi: Boolean(cfg.isAi),
     color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
     doubloons: setup.startingDoubloons,
@@ -470,24 +506,15 @@ export function createPuertoRicoGame(
     craftsmanMeta: null,
     captainMeta: null,
     endGameTriggered: false,
-    endGameReasons: [],
     finalScores: null,
     winnerIndices: [],
-    lastActionEvent: null,
-    log: [],
+    events: [],
     nextUid: uidCounter,
     seed: holder.seed,
     rng: holder.rng,
   };
 
-  addLog(
-    state,
-    'system',
-    `Puerto Rico started (${count} Governors • Seed #${seed}${
-      setup.isTwoPlayerVariant ? ' — Official 2P Variant' : ''
-    })! ${players[0].name} is Governor for Round 1.`
-  );
-
+  tell(state, { kind: 'round', governor: 0 });
   return state;
 }
 
@@ -517,24 +544,29 @@ function finishRolePhase(state: PuertoRicoState, rng: () => number): void {
       if (drawn) state.faceUpPlantations.push(drawn);
     }
     state.settlerMeta = null;
+  } else if (state.phase === 'mayor') {
+    // The mayor's last duty, after everybody has placed: a worker for each empty place in a building, and at least one per player.
+    const wanted = Math.max(state.players.length, state.players.reduce((sum, p) => sum + getEmptyCitySlots(p), 0));
+    const missing = Math.max(0, wanted - state.colonistShip);
+    const added = Math.min(missing, state.colonistSupply);
+    state.colonistSupply -= added;
+    state.colonistShip += added;
+    tell(state, { kind: 'worker-ship', aboard: state.colonistShip, left: state.colonistSupply });
+    if (added < missing) startLastRound(state, { kind: 'last-round', why: 'workers' });
   } else if (state.phase === 'trader') {
     if (state.tradingHouse.length >= 4) {
       for (const g of state.tradingHouse) {
         state.goodsSupply[g] += 1;
       }
       state.tradingHouse = [];
-      addLog(state, 'trade', 'Trading House was full (4/4) and cleared back to the supply.');
+      tell(state, { kind: 'house-cleared' });
     }
   } else if (state.phase === 'captain') {
     // Full Cargo Ships sail and empty back into Goods Supply!
     for (const ship of state.cargoShips) {
       if (ship.good && ship.count >= ship.capacity) {
         state.goodsSupply[ship.good] += ship.count;
-        addLog(
-          state,
-          'ship',
-          `${ship.capacity}-Cargo Ship sailed with ${ship.count} ${GOOD_INFO[ship.good].name} and returned empty!`
-        );
+        tell(state, { kind: 'sailed', good: ship.good, count: ship.count });
         ship.good = null;
         ship.count = 0;
       }
@@ -561,13 +593,7 @@ function finishRolePhase(state: PuertoRicoState, rng: () => number): void {
       state.winnerIndices = scores
         .filter((s) => s.totalVp === topVp && s.tieBreaker === topTb)
         .map((s) => s.playerIndex);
-      addLog(
-        state,
-        'system',
-        `GAME OVER! Winner: ${state.winnerIndices
-          .map((i) => state.players[i].name)
-          .join(' & ')} (${topVp} VP)!`
-      );
+      tell(state, { kind: 'over' });
       return;
     }
 
@@ -582,12 +608,7 @@ function finishRolePhase(state: PuertoRicoState, rng: () => number): void {
     state.activePlayerIndex = state.governorIndex;
     state.round += 1;
     state.phase = 'select_role';
-
-    addLog(
-      state,
-      'system',
-      `=== Round ${state.round}: +1 Doubloon on unchosen roles. ${state.players[state.governorIndex].name} is now Governor! ===`
-    );
+    tell(state, { kind: 'round', governor: state.governorIndex });
     return;
   }
 
@@ -607,25 +628,20 @@ function advanceStandardTurnOrder(state: PuertoRicoState, rng: () => number): vo
     return;
   }
   state.activePlayerIndex = (state.activePlayerIndex + 1) % n;
+  if (state.phase === 'trader') findSeller(state, rng);
+}
 
-  // Auto-skip players in Trader phase if Trading House is full or they have nothing legal to sell
-  if (state.phase === 'trader') {
-    while (state.actedPlayerIndices.length < n) {
-      if (
-        state.tradingHouse.length >= 4 ||
-        getSellableGoods(state, state.activePlayerIndex).length === 0
-      ) {
-        state.actedPlayerIndices.push(state.activePlayerIndex);
-        if (state.actedPlayerIndices.length >= n) {
-          finishRolePhase(state, rng);
-          return;
-        }
-        state.activePlayerIndex = (state.activePlayerIndex + 1) % n;
-      } else {
-        break;
-      }
-    }
+/** Goes on to the next player who can sell something, and tells why the others are skipped. */
+function findSeller(state: PuertoRicoState, rng: () => number): void {
+  const n = state.players.length;
+  while (state.actedPlayerIndices.length < n) {
+    const seat = state.activePlayerIndex;
+    if (getSellableGoods(state, seat).length > 0) return;
+    tellSkipped(state, seat, 'trader', state.tradingHouse.length >= 4 ? 'full' : getTotalGoods(state.players[seat]) > 0 ? 'taken' : 'nothing');
+    state.actedPlayerIndices.push(seat);
+    state.activePlayerIndex = (seat + 1) % n;
   }
+  finishRolePhase(state, rng);
 }
 
 // ============================================================================
@@ -752,27 +768,14 @@ export function selectRole(
   next.activePlayerIndex = playerIndex;
   next.actedPlayerIndices = [];
 
-  addLog(
-    next,
-    'role',
-    `${player.name} chose ${roleDef.name}${bonusCoins > 0 ? ` (+${bonusCoins} Doubloon${bonusCoins > 1 ? 's' : ''} from card)` : ''}!`
-  );
-  setEvent(
-    next,
-    'role',
-    playerIndex,
-    roleDef.name.toUpperCase(),
-    `${player.name} selected ${roleDef.name}${bonusCoins > 0 ? ` (+${bonusCoins}💰)` : ''}`
-  );
-
   // 1. Prospector resolves immediately!
   if (roleDef.baseKind === 'prospector') {
     player.doubloons += 1;
-    addLog(next, 'role', `${player.name} prospected +1 Doubloon from the Bank!`);
-    setEvent(next, 'role', playerIndex, '+1 DOUBLOON', `${player.name} prospected +1 Doubloon!`);
+    tell(next, { kind: 'role', player: playerIndex, role: roleId, coins: bonusCoins + 1 });
     finishRolePhase(next, rng);
     return next;
   }
+  tell(next, { kind: 'role', player: playerIndex, role: roleId, coins: bonusCoins });
 
   // 2. Settler
   if (roleDef.baseKind === 'settler') {
@@ -781,40 +784,19 @@ export function selectRole(
     return next;
   }
 
-  // 3. Mayor: distribute colonists immediately, refill Colonist Ship, then players arrange!
+  // 3. Mayor: the workers go around, then everybody places theirs. The ship is filled again at the end.
   if (roleDef.baseKind === 'mayor') {
     next.phase = 'mayor';
+    const n = next.players.length;
+    const got = next.players.map(() => 0);
     if (next.colonistSupply > 0) {
       next.colonistSupply -= 1;
-      player.sanJuanColonists += 1;
+      got[playerIndex] += 1;
     }
-    const n = next.players.length;
-    let shipCols = next.colonistShip;
+    for (let i = 0; i < next.colonistShip; i++) got[(playerIndex + i) % n] += 1;
     next.colonistShip = 0;
-    let cursor = playerIndex;
-    while (shipCols > 0) {
-      next.players[cursor].sanJuanColonists += 1;
-      shipCols -= 1;
-      cursor = (cursor + 1) % n;
-    }
-
-    // Refill Colonist Ship based on empty City Building circles (min N players)
-    const totalEmptyCity = next.players.reduce((s, p) => s + getEmptyCitySlots(p), 0);
-    const needed = Math.max(n, totalEmptyCity);
-    if (next.colonistSupply < needed) {
-      next.colonistShip = next.colonistSupply;
-      next.colonistSupply = 0;
-      triggerEndGame(next, 'Not enough Colonists to refill the Colonist Ship');
-    } else {
-      next.colonistSupply -= needed;
-      next.colonistShip = needed;
-    }
-
-    addLog(
-      next,
-      'role',
-      `Mayor distributed Colonists! Colonist Ship refilled with ${next.colonistShip} (${next.colonistSupply} left in supply).`
-    );
+    next.players.forEach((p, i) => { p.sanJuanColonists += got[i]; });
+    tell(next, { kind: 'workers', got });
     return next;
   }
 
@@ -827,76 +809,25 @@ export function selectRole(
   // 5. Craftsman: produce goods for all players immediately!
   if (roleDef.baseKind === 'craftsman') {
     next.phase = 'craftsman';
-    const n = next.players.length;
-    const producedByPlayer: Record<number, GoodType[]> = {};
-
-    for (let step = 0; step < n; step++) {
-      const pi = (playerIndex + step) % n;
-      const p = next.players[pi];
-      const potential = computePlayerProduction(p);
-      const producedTypes: GoodType[] = [];
-      const summaryParts: string[] = [];
-
-      for (const good of GOODS_ORDER) {
-        const qty = Math.min(potential[good], next.goodsSupply[good]);
-        if (qty > 0) {
-          next.goodsSupply[good] -= qty;
-          p.goods[good] += qty;
-          producedTypes.push(good);
-          summaryParts.push(`${qty} ${GOOD_INFO[good].name}`);
-        }
+    const rows = next.players.map((_, step) => {
+      const seat = (playerIndex + step) % next.players.length;
+      const p = next.players[seat];
+      const row = harvestFor(p, seat, next.goodsSupply);
+      for (const [good, count] of Object.entries(row.got) as [GoodType, number][]) {
+        next.goodsSupply[good] -= count;
+        p.goods[good] += count;
       }
-      producedByPlayer[pi] = producedTypes;
+      p.doubloons += row.coins;
+      return row;
+    });
+    tell(next, { kind: 'harvest', rows });
+    const producedByPlayer = Object.fromEntries(rows.map(({ player: seat, got }) => [seat, Object.keys(got) as GoodType[]]));
 
-      // Active Factory bonus: 0/1/2/3/5 Doubloons for 1/2/3/4/5 distinct types produced!
-      let factoryCoins = 0;
-      if (hasActiveBuilding(p, 'factory') && producedTypes.length >= 2) {
-        const table = [0, 0, 1, 2, 3, 5];
-        factoryCoins = table[Math.min(5, producedTypes.length)];
-        p.doubloons += factoryCoins;
-      }
-
-      if (summaryParts.length > 0) {
-        addLog(
-          next,
-          'produce',
-          `${p.name} produced ${summaryParts.join(', ')}${
-            factoryCoins > 0 ? ` (+${factoryCoins}💰 Factory!)` : ''
-          }.`
-        );
-      }
-    }
-
-    // Check Chooser's Craftsman Privilege (+1 extra barrel of any good they produced!)
-    const chooserEligible = (producedByPlayer[playerIndex] ?? []).filter(
-      (g) => next.goodsSupply[g] > 0
-    );
-    if (chooserEligible.length === 0) {
+    // The privilege: one more barrel of a kind the chooser has just harvested, if there are any left
+    if (!producedByPlayer[playerIndex].some((g) => next.goodsSupply[g] > 0)) {
       finishRolePhase(next, rng);
       return next;
     }
-    const chooser = next.players[playerIndex];
-    if (chooserEligible.length === 1 && chooser.isAi) {
-      const bonusGood = chooserEligible[0];
-      next.goodsSupply[bonusGood] -= 1;
-      chooser.goods[bonusGood] += 1;
-      addLog(
-        next,
-        'produce',
-        `${chooser.name} gained +1 bonus ${GOOD_INFO[bonusGood].name} (Craftsman privilege)!`
-      );
-      setEvent(
-        next,
-        'produce',
-        playerIndex,
-        `+1 ${GOOD_INFO[bonusGood].name.toUpperCase()}`,
-        `${chooser.name} produced +1 bonus ${GOOD_INFO[bonusGood].name}!`
-      );
-      finishRolePhase(next, rng);
-      return next;
-    }
-
-    // Human Chooser (1+ eligible goods) or AI Chooser (2+ eligible goods) -> prompt for Craftsman privilege barrel!
     next.craftsmanMeta = {
       producedByPlayer,
       awaitingChooserBonus: true,
@@ -908,24 +839,7 @@ export function selectRole(
   // 6. Trader
   if (roleDef.baseKind === 'trader') {
     next.phase = 'trader';
-    // Skip players who can't sell immediately
-    const n = next.players.length;
-    while (next.actedPlayerIndices.length < n) {
-      if (
-        next.tradingHouse.length >= 4 ||
-        getSellableGoods(next, next.activePlayerIndex).length === 0
-      ) {
-        next.actedPlayerIndices.push(next.activePlayerIndex);
-        if (next.actedPlayerIndices.length >= n) {
-          addLog(next, 'trade', 'No Governor had a legal good to sell in Trader phase.');
-          finishRolePhase(next, rng);
-          return next;
-        }
-        next.activePlayerIndex = (next.activePlayerIndex + 1) % n;
-      } else {
-        break;
-      }
-    }
+    findSeller(next, rng);
     return next;
   }
 
@@ -965,24 +879,10 @@ export function useHaciendaAction(
   const drawn = drawPlantationFromDeck(next, rng);
   if (!drawn) return state;
 
-  const freeCol: 0 | 1 =
-    hasActiveBuilding(p, 'hospice') && next.colonistSupply > 0 ? 1 : 0;
-  if (freeCol === 1) next.colonistSupply -= 1;
-
-  p.island.push({
-    uid: nextUid(next, 'isl'),
-    kind: drawn,
-    colonists: freeCol,
-  });
+  // The Hospice brings a worker for the field that is taken next, not for this one.
+  p.island.push({ uid: nextUid(next, 'isl'), kind: drawn, colonists: 0 });
   next.settlerMeta?.haciendaUsedBy.push(playerIndex);
-
-  addLog(
-    next,
-    'role',
-    `${p.name} used Hacienda to draw a ${GOOD_INFO[drawn].name} plantation${
-      freeCol ? ' (+1 Hospice colonist!)' : ''
-    }.`
-  );
+  tell(next, { kind: 'field', player: playerIndex, tile: drawn, drawn: true, worker: false });
   return next;
 }
 
@@ -998,17 +898,14 @@ export function takeSettlerTile(
   const p = next.players[playerIndex];
 
   if (choice.kind === 'pass' || p.island.length >= 12) {
-    addLog(next, 'role', `${p.name} passed on taking a Settler tile.`);
+    tell(next, { kind: 'pass', player: playerIndex, role: 'settler' });
     advanceStandardTurnOrder(next, rng);
     return next;
   }
 
   let tileKind: IslandTileKind | null = null;
   if (choice.kind === 'quarry') {
-    const canQuarry =
-      next.quarriesRemaining > 0 &&
-      (next.roleChooserIndex === playerIndex || hasActiveBuilding(p, 'construction_hut'));
-    if (!canQuarry) return state;
+    if (!mayTakeQuarry(state, playerIndex)) return state;
     next.quarriesRemaining -= 1;
     tileKind = 'quarry';
   } else {
@@ -1018,23 +915,9 @@ export function takeSettlerTile(
     tileKind = next.faceUpPlantations.splice(choice.displayIndex, 1)[0];
   }
 
-  const freeCol: 0 | 1 =
-    hasActiveBuilding(p, 'hospice') && next.colonistSupply > 0 ? 1 : 0;
-  if (freeCol === 1) next.colonistSupply -= 1;
-
-  p.island.push({
-    uid: nextUid(next, 'isl'),
-    kind: tileKind,
-    colonists: freeCol,
-  });
-
-  const tileLabel = tileKind === 'quarry' ? 'Quarry' : `${GOOD_INFO[tileKind].name} Plantation`;
-  addLog(
-    next,
-    'role',
-    `${p.name} settled a ${tileLabel}${freeCol ? ' (+1 Hospice colonist!)' : ''}.`
-  );
-  setEvent(next, 'settle', playerIndex, tileLabel.toUpperCase(), `${p.name} settled ${tileLabel}`);
+  const colonists = takeFreeWorker(next, p, 'hospice');
+  p.island.push({ uid: nextUid(next, 'isl'), kind: tileKind, colonists });
+  tell(next, { kind: 'field', player: playerIndex, tile: tileKind, drawn: false, worker: colonists > 0 });
   advanceStandardTurnOrder(next, rng);
   return next;
 }
@@ -1098,34 +981,21 @@ export function autoStaffPlayerInMayor(
   return next;
 }
 
+/** Nobody may keep workers in town while there is a free place for them. So many still need one. */
+export function getWorkersToPlace(player: PuertoRicoPlayer): number {
+  return Math.min(player.sanJuanColonists, getEmptyCitySlots(player) + getEmptyIslandSlots(player));
+}
+
 export function confirmMayorPlacement(
   state: PuertoRicoState,
   playerIndex: number,
   customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'mayor' || state.activePlayerIndex !== playerIndex) return state;
+  if (getWorkersToPlace(state.players[playerIndex]) > 0) return state;
   const next = cloneState(state);
   const rng = customRng ?? (() => nextStateRandom(next));
-  const p = next.players[playerIndex];
-
-  // Official rule: no colonists may remain in San Juan while open slots exist on the board!
-  if (p.sanJuanColonists > 0 && (getEmptyCitySlots(p) > 0 || getEmptyIslandSlots(p) > 0)) {
-    for (const b of p.buildings) {
-      const maxSlots = BUILDINGS[b.buildingId].maxColonists;
-      while (b.colonists < maxSlots && p.sanJuanColonists > 0) {
-        b.colonists += 1;
-        p.sanJuanColonists -= 1;
-      }
-    }
-    for (const t of p.island) {
-      if (t.colonists === 0 && p.sanJuanColonists > 0) {
-        t.colonists = 1;
-        p.sanJuanColonists -= 1;
-      }
-    }
-  }
-
-  setEvent(next, 'mayor', playerIndex, 'STAFFED', `${p.name} assigned their Colonists.`);
+  tell(next, { kind: 'placed', player: playerIndex, waiting: next.players[playerIndex].sanJuanColonists });
   advanceStandardTurnOrder(next, rng);
   return next;
 }
@@ -1144,7 +1014,7 @@ export function buildCityBuilding(
   const p = next.players[playerIndex];
 
   if (!buildingId) {
-    addLog(next, 'build', `${p.name} passed on building.`);
+    tell(next, { kind: 'pass', player: playerIndex, role: 'builder' });
     advanceStandardTurnOrder(next, rng);
     return next;
   }
@@ -1152,31 +1022,13 @@ export function buildCityBuilding(
   if (!canBuildBuilding(state, playerIndex, buildingId)) return state;
 
   const cost = getBuildingCost(state, playerIndex, buildingId);
-  const def = BUILDINGS[buildingId];
   p.doubloons -= cost;
   next.buildingSupply[buildingId] -= 1;
 
-  const freeCol = hasActiveBuilding(p, 'university') && next.colonistSupply > 0 ? 1 : 0;
-  if (freeCol === 1) next.colonistSupply -= 1;
-
-  p.buildings.push({
-    uid: nextUid(next, 'bld'),
-    buildingId,
-    colonists: freeCol,
-  });
-
-  addLog(
-    next,
-    'build',
-    `${p.name} built ${def.name} for ${cost} Doubloon${cost === 1 ? '' : 's'}${
-      freeCol ? ' (+1 University colonist!)' : ''
-    }!`
-  );
-  setEvent(next, 'build', playerIndex, `BUILT ${def.name.toUpperCase()}`, `${p.name} built ${def.name} (${cost}💰)`);
-
-  if (getUsedCitySpaces(p) >= 12) {
-    triggerEndGame(next, `${p.name} filled all 12 City Spaces`);
-  }
+  const colonists = takeFreeWorker(next, p, 'university');
+  p.buildings.push({ uid: nextUid(next, 'bld'), buildingId, colonists });
+  tell(next, { kind: 'build', player: playerIndex, building: buildingId, cost, worker: colonists > 0 });
+  if (getUsedCitySpaces(p) >= 12) startLastRound(next, { kind: 'last-round', why: 'city', player: playerIndex });
 
   advanceStandardTurnOrder(next, rng);
   return next;
@@ -1204,18 +1056,7 @@ export function pickCraftsmanBonusGood(
   const rng = customRng ?? (() => nextStateRandom(next));
   next.goodsSupply[good] -= 1;
   next.players[playerIndex].goods[good] += 1;
-  addLog(
-    next,
-    'produce',
-    `${next.players[playerIndex].name} chose +1 bonus ${GOOD_INFO[good].name} (Craftsman privilege)!`
-  );
-  setEvent(
-    next,
-    'produce',
-    playerIndex,
-    `+1 ${GOOD_INFO[good].name.toUpperCase()}`,
-    `${next.players[playerIndex].name} took +1 bonus ${GOOD_INFO[good].name}!`
-  );
+  tell(next, { kind: 'bonus', player: playerIndex, good });
   finishRolePhase(next, rng);
   return next;
 }
@@ -1234,7 +1075,7 @@ export function sellGoodInTrader(
   const p = next.players[playerIndex];
 
   if (!good) {
-    addLog(next, 'trade', `${p.name} passed on trading.`);
+    tell(next, { kind: 'pass', player: playerIndex, role: 'trader' });
     advanceStandardTurnOrder(next, rng);
     return next;
   }
@@ -1245,21 +1086,7 @@ export function sellGoodInTrader(
   p.doubloons += price;
   next.tradingHouse.push(good);
 
-  addLog(
-    next,
-    'trade',
-    `${p.name} sold 1 ${GOOD_INFO[good].name} to the Trading House for +${price} Doubloon${
-      price === 1 ? '' : 's'
-    }!`
-  );
-  setEvent(
-    next,
-    'trade',
-    playerIndex,
-    `+${price} DOUBLOONS`,
-    `${p.name} sold ${GOOD_INFO[good].name} for ${price}💰`
-  );
-
+  tell(next, { kind: 'sell', player: playerIndex, good, coins: price, extras: getTradeExtras(state, playerIndex) });
   advanceStandardTurnOrder(next, rng);
   return next;
 }
@@ -1283,6 +1110,10 @@ function advanceCaptainPointer(
       return;
     }
     meta.consecutiveNoShip += 1;
+    if (!meta.served?.includes(idx)) {
+      meta.served = [...(meta.served ?? []), idx];
+      tellSkipped(state, idx, 'captain', getTotalGoods(state.players[idx]) > 0 ? 'no-room' : 'nothing');
+    }
     idx = (idx + 1) % n;
   }
 
@@ -1327,9 +1158,9 @@ export function shipGoodsInCaptain(
     if (!canPassOptionalWharf(state, playerIndex)) return state;
     const next = cloneState(state);
     const rng = customRng ?? (() => nextStateRandom(next));
-    const p = next.players[playerIndex];
     const meta = next.captainMeta!;
-    addLog(next, 'ship', `${p.name} chose not to use their optional Private Wharf.`);
+    tell(next, { kind: 'pass', player: playerIndex, role: 'captain' });
+    meta.served = [...(meta.served ?? []), playerIndex];
     meta.consecutiveNoShip += 1;
     advanceCaptainPointer(next, (playerIndex + 1) % next.players.length, rng);
     return next;
@@ -1357,37 +1188,56 @@ export function shipGoodsInCaptain(
     ship.good = good;
     ship.count += legal.quantity;
   }
+  meta.served = [...(meta.served ?? []), playerIndex];
 
   if (next.roleChooserIndex === playerIndex && !meta.privilegeUsed) {
     meta.privilegeUsed = true;
   }
 
   p.vpChips += legal.vpEarned;
-  if (next.vpPool <= legal.vpEarned) {
-    next.vpPool = 0;
-    triggerEndGame(next, 'Victory Point chip supply exhausted');
-  } else {
-    next.vpPool -= legal.vpEarned;
-  }
-
-  addLog(
-    next,
-    'ship',
-    `${p.name} shipped ${legal.quantity} ${GOOD_INFO[good].name} via ${
-      target === 'wharf' ? 'Wharf' : `Cargo Ship`
-    } for +${legal.vpEarned} VP!`
-  );
-  setEvent(
-    next,
-    'ship',
-    playerIndex,
-    `+${legal.vpEarned} VP`,
-    `${p.name} shipped ${legal.quantity} ${GOOD_INFO[good].name} (+${legal.vpEarned} VP)`
-  );
+  next.vpPool = Math.max(0, next.vpPool - legal.vpEarned);
+  tell(next, {
+    kind: 'ship', player: playerIndex, good, count: legal.quantity, points: legal.vpEarned,
+    ship: next.cargoShips.find((s) => s.id === target)?.capacity ?? null, extras: getShipmentExtras(state, playerIndex),
+  });
+  if (next.vpPool === 0) startLastRound(next, { kind: 'last-round', why: 'points' });
 
   meta.consecutiveNoShip = 0;
   advanceCaptainPointer(next, (playerIndex + 1) % next.players.length, rng);
   return next;
+}
+
+type Barrels = Partial<Record<GoodType, number>>;
+
+/** What stays and what spoils after shipping: whole kinds in a warehouse, and one single barrel of another kind. */
+export function keepBarrels(player: PuertoRicoPlayer, warehouse: readonly GoodType[], single: GoodType | null): { kept: Barrels; lost: Barrels } {
+  const whole = [...new Set(warehouse)].slice(0, getWarehouseCapacity(player));
+  const others = GOODS_ORDER.filter((g) => player.goods[g] > 0 && !whole.includes(g));
+  // One barrel always stays. Without a choice it is the most valuable one.
+  const one = single && others.includes(single) ? single : others.at(-1);
+  const kept: Barrels = {};
+  const lost: Barrels = {};
+  for (const g of GOODS_ORDER) {
+    const count = player.goods[g];
+    const stays = whole.includes(g) ? count : g === one ? 1 : 0;
+    if (stays > 0) kept[g] = stays;
+    if (count > stays) lost[g] = count - stays;
+  }
+  return { kept, lost };
+}
+
+/** The choice that lets the fewest barrels spoil. If there are several, the one that keeps the more valuable goods. */
+export function bestStorage(player: PuertoRicoPlayer): { warehouse: GoodType[]; single: GoodType | null } {
+  const owned = GOODS_ORDER.filter((g) => player.goods[g] > 0);
+  const room = getWarehouseCapacity(player);
+  const sets = owned.reduce<GoodType[][]>((all, g) => [...all, ...all.map((set) => [...set, g])], [[]]).filter((set) => set.length <= room);
+  const choices = sets.flatMap((warehouse) => {
+    const others = owned.filter((g) => !warehouse.includes(g));
+    return (others.length > 0 ? others : [null]).map((single) => ({ warehouse, single }));
+  });
+  const worth = ({ warehouse, single }: (typeof choices)[number]) => (Object.entries(keepBarrels(player, warehouse, single).kept) as [GoodType, number][])
+    .reduce((sum, [g, count]) => sum + count * (100 + GOOD_INFO[g].tradeValue), 0);
+  return choices.reduce((best, choice) => (worth(choice) > worth(best) ? choice : best));
 }
 
 export function resolveCaptainStorage(
@@ -1410,35 +1260,12 @@ export function resolveCaptainStorage(
   const p = next.players[playerIndex];
   const meta = next.captainMeta!;
 
-  const whCap = getWarehouseCapacity(p);
-  const keptTypes = new Set<GoodType>(warehouseGoods.slice(0, whCap));
-
-  let keptSingle: GoodType | null = null;
-  if (windroseGood && !keptTypes.has(windroseGood) && p.goods[windroseGood] > 0) {
-    keptSingle = windroseGood;
-  } else {
-    // Auto-pick most valuable non-warehoused good for the 1 free barrel
-    const fallback = [...GOODS_ORDER]
-      .reverse()
-      .find((g) => !keptTypes.has(g) && p.goods[g] > 0);
-    keptSingle = fallback ?? null;
-  }
-
-  const spoiledParts: string[] = [];
+  const { kept, lost } = keepBarrels(p, warehouseGoods, windroseGood);
   for (const g of GOODS_ORDER) {
-    if (keptTypes.has(g)) continue;
-    const keepAmt = g === keptSingle ? Math.min(1, p.goods[g]) : 0;
-    const spoil = p.goods[g] - keepAmt;
-    if (spoil > 0) {
-      p.goods[g] = keepAmt;
-      next.goodsSupply[g] += spoil;
-      spoiledParts.push(`${spoil} ${GOOD_INFO[g].name}`);
-    }
+    p.goods[g] = kept[g] ?? 0;
+    next.goodsSupply[g] += lost[g] ?? 0;
   }
-
-  if (spoiledParts.length > 0) {
-    addLog(next, 'ship', `${p.name} stored goods; spoiled: ${spoiledParts.join(', ')}.`);
-  }
+  if (Object.keys(lost).length > 0) tell(next, { kind: 'spoiled', player: playerIndex, lost, kept });
 
   meta.storagePendingPlayers = meta.storagePendingPlayers.filter((i) => i !== playerIndex);
   if (meta.storagePendingPlayers.length > 0) {
@@ -1450,20 +1277,76 @@ export function resolveCaptainStorage(
 }
 
 // ============================================================================
+// SEATS THAT CHANGE HANDS (possible at any time, also in the middle of somebody's turn)
+// ============================================================================
+
+/** The computer plays for somebody who is gone, until they are back. */
+export function setStandIn(state: PuertoRicoState, playerId: string, on: boolean): PuertoRicoState {
+  const seat = state.players.findIndex((p) => p.id === playerId);
+  if (state.phase === 'game_over' || seat < 0 || (on ? state.players[seat].isAi : !state.players[seat].standIn)) return state;
+  const next = cloneState(state);
+  next.players[seat].isAi = on;
+  next.players[seat].standIn = on || undefined;
+  tell(next, { kind: 'away', player: seat, on });
+  return next;
+}
+
+/** A person sits down on the seat of a computer player. */
+export function takeOver(state: PuertoRicoState, playerId: string, name: string): PuertoRicoState {
+  const seat = state.players.findIndex((p) => p.id === playerId);
+  if (state.phase === 'game_over' || !state.players[seat]?.isAi) return state;
+  const next = cloneState(state);
+  const player = next.players[seat];
+  const before = player.name;
+  const others = next.players.filter((p) => p !== player).map((p) => p.name);
+  player.name = distinctNames([...others, name.trim() || before]).pop()!;
+  player.isAi = false;
+  player.standIn = undefined;
+  tell(next, { kind: 'take-over', player: seat, before });
+  return next;
+}
+
+// ============================================================================
 // TACTICAL AI ENGINE (Plays smart 2P / 3P / 4P / 5P Puerto Rico!)
 // ============================================================================
 
-export function runAiStep(
+/** Whoever has to do something now. */
+export function getActor(state: PuertoRicoState): number {
+  return state.phase === 'select_role' ? state.roleSelectorIndex : state.activePlayerIndex;
+}
+
+/** One step of a computer player. If the best idea is not allowed, it does the simplest thing that is. */
+export function runAiStep(state: PuertoRicoState, customRng?: () => number): PuertoRicoState {
+  if (state.phase === 'game_over' || !state.players[getActor(state)]?.isAi) return state;
+  const next = chooseAiMove(state, customRng);
+  return next === state ? simplestAiMove(state, customRng) : next;
+}
+
+function simplestAiMove(state: PuertoRicoState, rng?: () => number): PuertoRicoState {
+  const seat = getActor(state);
+  if (state.phase === 'select_role') return selectRole(state, seat, state.availableRoles[0], rng);
+  if (state.phase === 'settler') return takeSettlerTile(state, seat, { kind: 'pass' }, rng);
+  if (state.phase === 'mayor') return confirmMayorPlacement(autoStaffPlayerInMayor(state, seat), seat, rng);
+  if (state.phase === 'builder') return buildCityBuilding(state, seat, null, rng);
+  if (state.phase === 'trader') return sellGoodInTrader(state, seat, null, rng);
+  if (state.phase === 'craftsman') {
+    return GOODS_ORDER.map((good) => pickCraftsmanBonusGood(state, seat, good, rng)).find((next) => next !== state) ?? state;
+  }
+  if (state.captainMeta?.inStorageSubphase) return resolveCaptainStorage(state, seat, [], null, rng);
+  const option = getLegalShipments(state, seat)[0];
+  return option ? shipGoodsInCaptain(state, seat, option.good, option.target, rng) : state;
+}
+
+function chooseAiMove(
   state: PuertoRicoState,
   customRng?: () => number
 ): PuertoRicoState {
-  if (state.phase === 'game_over') return state;
-  const actorIdx =
-    state.phase === 'select_role' ? state.roleSelectorIndex : state.activePlayerIndex;
+  const actorIdx = getActor(state);
   const ai = state.players[actorIdx];
-  if (!ai?.isAi) return state;
   const baseHolder = { seed: state.seed, rng: state.rng };
   const rng = customRng ?? (() => nextStateRandom(baseHolder));
+  const finish = (next: PuertoRicoState): PuertoRicoState =>
+    !customRng && next !== state ? { ...next, rng: baseHolder.rng } : next;
 
   // 1. Role Selection
   if (state.phase === 'select_role') {
@@ -1520,57 +1403,45 @@ export function runAiStep(
       }
     }
 
-    return selectRole(state, actorIdx, bestRole, rng);
+    return finish(selectRole(state, actorIdx, bestRole, rng));
   }
 
   // 2. Settler
   if (state.phase === 'settler') {
-    let cur = state;
-    if (
-      hasActiveBuilding(cur.players[actorIdx], 'hacienda') &&
-      cur.players[actorIdx].island.length < 11 &&
-      !cur.settlerMeta?.haciendaUsedBy.includes(actorIdx)
-    ) {
-      cur = useHaciendaAction(cur, actorIdx, rng);
+    // The surprise field is a step of its own, so that everybody can see it arrive.
+    if (hasActiveBuilding(ai, 'hacienda') && ai.island.length < 11 && !state.settlerMeta?.haciendaUsedBy.includes(actorIdx)) {
+      const drawn = useHaciendaAction(state, actorIdx, rng);
+      if (drawn !== state) return finish(drawn);
     }
-    const p = cur.players[actorIdx];
-    if (p.island.length >= 12) {
-      return takeSettlerTile(cur, actorIdx, { kind: 'pass' }, rng);
+    if (ai.island.length >= 12) {
+      return finish(takeSettlerTile(state, actorIdx, { kind: 'pass' }, rng));
     }
 
-    const canQuarry =
-      cur.quarriesRemaining > 0 &&
-      (cur.roleChooserIndex === actorIdx || hasActiveBuilding(p, 'construction_hut'));
-    if (canQuarry && p.island.filter((t) => t.kind === 'quarry').length < 2) {
-      return takeSettlerTile(cur, actorIdx, { kind: 'quarry' }, rng);
+    if (mayTakeQuarry(state, actorIdx) && ai.island.filter((t) => t.kind === 'quarry').length < 2) {
+      return finish(takeSettlerTile(state, actorIdx, { kind: 'quarry' }, rng));
     }
 
-    if (cur.faceUpPlantations.length > 0) {
+    if (state.faceUpPlantations.length > 0) {
       let bestIdx = 0;
       let bestScore = -99;
-      cur.faceUpPlantations.forEach((crop, idx) => {
+      state.faceUpPlantations.forEach((crop, idx) => {
         let s = GOOD_INFO[crop].tradeValue * 1.4;
         if (crop === 'corn') s += 4.2;
-        if (p.buildings.some((b) => BUILDINGS[b.buildingId].produces === crop)) s += 3.8;
+        if (ai.buildings.some((b) => BUILDINGS[b.buildingId].produces === crop)) s += 3.8;
         if (s > bestScore) {
           bestScore = s;
           bestIdx = idx;
         }
       });
-      return takeSettlerTile(
-        cur,
-        actorIdx,
-        { kind: 'plantation', displayIndex: bestIdx },
-        rng
-      );
+      return finish(takeSettlerTile(state, actorIdx, { kind: 'plantation', displayIndex: bestIdx }, rng));
     }
-    return takeSettlerTile(cur, actorIdx, { kind: 'pass' }, rng);
+    return finish(takeSettlerTile(state, actorIdx, { kind: 'pass' }, rng));
   }
 
   // 3. Mayor
   if (state.phase === 'mayor') {
     const staffed = autoStaffPlayerInMayor(state, actorIdx);
-    return confirmMayorPlacement(staffed, actorIdx, rng);
+    return finish(confirmMayorPlacement(staffed, actorIdx, rng));
   }
 
   // 4. Builder
@@ -1579,7 +1450,7 @@ export function runAiStep(
       canBuildBuilding(state, actorIdx, bid)
     );
     if (affordable.length === 0) {
-      return buildCityBuilding(state, actorIdx, null, rng);
+      return finish(buildCityBuilding(state, actorIdx, null, rng));
     }
 
     let bestBid: BuildingId | null = null;
@@ -1614,7 +1485,7 @@ export function runAiStep(
       }
     }
 
-    return buildCityBuilding(state, actorIdx, bestBid, rng);
+    return finish(buildCityBuilding(state, actorIdx, bestBid, rng));
   }
 
   // 5. Craftsman chooser bonus
@@ -1622,48 +1493,35 @@ export function runAiStep(
     const eligible = (state.craftsmanMeta.producedByPlayer[actorIdx] ?? []).filter(
       (g) => state.goodsSupply[g] > 0
     );
-    if (eligible.length > 0) {
-      eligible.sort((a, b) => GOOD_INFO[b].tradeValue - GOOD_INFO[a].tradeValue);
-      return pickCraftsmanBonusGood(state, actorIdx, eligible[0], rng);
-    }
-    return state;
+    eligible.sort((a, b) => GOOD_INFO[b].tradeValue - GOOD_INFO[a].tradeValue);
+    return finish(pickCraftsmanBonusGood(state, actorIdx, eligible[0], rng));
   }
 
   // 6. Trader
   if (state.phase === 'trader') {
     const sellable = getSellableGoods(state, actorIdx);
-    if (sellable.length === 0) return sellGoodInTrader(state, actorIdx, null, rng);
+    if (sellable.length === 0) return finish(sellGoodInTrader(state, actorIdx, null, rng));
     sellable.sort(
       (a, b) => getTradePrice(state, actorIdx, b) - getTradePrice(state, actorIdx, a)
     );
     const top = sellable[0];
     if (getTradePrice(state, actorIdx, top) <= 0) {
-      return sellGoodInTrader(state, actorIdx, null, rng);
+      return finish(sellGoodInTrader(state, actorIdx, null, rng));
     }
-    return sellGoodInTrader(state, actorIdx, top, rng);
+    return finish(sellGoodInTrader(state, actorIdx, top, rng));
   }
 
   // 7. Captain
   if (state.phase === 'captain' && state.captainMeta) {
     if (state.captainMeta.inStorageSubphase) {
-      const whCap = getWarehouseCapacity(ai);
-      const owned = GOODS_ORDER.filter((g) => ai.goods[g] > 0).sort(
-        (a, b) =>
-          ai.goods[b] * 2 +
-          GOOD_INFO[b].tradeValue -
-          (ai.goods[a] * 2 + GOOD_INFO[a].tradeValue)
-      );
-      const whGoods = owned.slice(0, whCap);
-      const rest = owned.slice(whCap).sort(
-        (a, b) => GOOD_INFO[b].tradeValue - GOOD_INFO[a].tradeValue
-      );
-      return resolveCaptainStorage(state, actorIdx, whGoods, rest[0] ?? null, rng);
+      const { warehouse, single } = bestStorage(ai);
+      return finish(resolveCaptainStorage(state, actorIdx, warehouse, single, rng));
     }
 
     const opts = getLegalShipments(state, actorIdx);
     if (opts.length > 0) {
       opts.sort((a, b) => b.vpEarned - a.vpEarned || b.quantity - a.quantity);
-      return shipGoodsInCaptain(state, actorIdx, opts[0].good, opts[0].target, rng);
+      return finish(shipGoodsInCaptain(state, actorIdx, opts[0].good, opts[0].target, rng));
     }
   }
 

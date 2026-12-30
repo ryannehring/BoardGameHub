@@ -76,7 +76,8 @@ export interface FighterDef {
   maxHp: number;
   startingPower: number;
   partnerStartingPowerBonus?: number; // The Wild Bunch gives Partner +1 Power at setup!
-  bio: string;
+  /** One plain sentence for somebody who is choosing fighters. */
+  plain: string;
   specialSummary: string;
   portraitUrl: string;
   boardUrl: string;
@@ -97,10 +98,10 @@ export interface FighterRuntimeState {
   maxHp: number;
   power: number; // purple Power Cubes (no upper cap!)
   // Fighter-specific official mechanics:
-  rage?: number; // Bodvar 0..8
+  rage?: number; // Bödvar 0..7: the seventh makes him the bear
   isBear?: boolean; // Bodvar transformed into Berserker Bear (15 HP, +3 Power)
   ships?: number; // Ching Shih 0..20
-  divineVoice?: number; // Joan 0..3 cycle
+  divineVoice?: number; // Joan: -1 is the space in the middle where she starts, 0..3 go around the circle
   serpentSide?: 'white' | 'black'; // Mephisto starts 'white'
   schemeBag?: SchemeKind[]; // Milady remaining unplanted schemes (starts 11)
   plantedSchemes?: SchemeKind[]; // Milady face-down planted schemes
@@ -108,7 +109,8 @@ export interface FighterRuntimeState {
   concentrationTokens: number; // Wong Fei-Hung Concentration tokens ON this fighter
   hasGolemToken?: boolean; // Golem's Presence token currently protecting this fighter
   hasSheriffToken?: boolean; // Wild Bunch's Sheriff token currently held by this fighter
-  feySprites?: [number, number, number]; // Fey Folk 3 sub-fighters: [3, 4, 5]
+  feySprites?: [number, number, number]; // Health of the three Fey Folk [3, 4, 5]; 0 = a Spirit
+  feyActive?: 0 | 1 | 2 | null; // Which of them fights; null = their player has to choose (old matches: absent)
   feySpirits?: number; // Fey Folk Spirit count (starts at 1, max 4)
   // --- Arthur's Legacy ---
   isBroken?: boolean; // Excalibur flipped to The Broken Blade
@@ -137,6 +139,8 @@ export interface TagTeamPlayerState {
   id: string; // 'p_1' | 'p_2'
   name: string;
   isAi: boolean;
+  /** The computer plays this seat only while its person is away. */
+  standIn?: boolean;
   fighters: [FighterRuntimeState, FighterRuntimeState];
   activeFighterIndex: 0 | 1;
   fightDeck: DeckSlot[];
@@ -153,17 +157,25 @@ export interface TagTeamPlayerState {
   crowSeenCardId?: string | null;
 }
 
+/** One number for each of the four fighters: [side][fighter]. */
+export type Standing = [[number, number], [number, number]];
+
 export interface ClashStep extends BattleStep {
   actorFighterId?: FighterId;
   targetFighterId?: FighterId;
-  /** Optional incremental visual stat preview as this step plays */
-  hpChange?: { side: 0 | 1; fighterIdx: 0 | 1; delta: number };
-  powerChange?: { side: 0 | 1; fighterIdx: 0 | 1; delta: number };
-  /** True when the step hits all fighters on targetSide or all 4 fighters */
-  hitsAll?: boolean;
+  /** Health and Power of all four fighters once this step has been told. */
+  hp?: Standing;
+  power?: Standing;
 }
 
 export interface ClashSummary {
+  /** Counts the turns of the whole match, from 1. */
+  no?: number;
+  /** The table just before this turn, for a device that is still telling it. Only the newest turns keep it. */
+  before?: {
+    turn: number;
+    teams: Pick<TagTeamPlayerState, 'fighters' | 'activeFighterIndex' | 'fightDeck' | 'doubleNextTurn'>[];
+  };
   round: number;
   turnNumber: number;
   p1CardId: string;
@@ -172,11 +184,10 @@ export interface ClashSummary {
   p2CardFlipped?: boolean;
   p1FighterId: FighterId;
   p2FighterId: FighterId;
-  notes: string[];
-  /** Start-of-turn HP & Power snapshots for animated step-by-step playback */
-  preHp?: [[number, number], [number, number]];
-  prePower?: [[number, number], [number, number]];
-  /** Chronological animated battle steps for step-by-step & auto-fight playback */
+  /** Health and Power before the first step. */
+  preHp?: Standing;
+  prePower?: Standing;
+  /** What happened, one thing after the other. */
   steps?: ClashStep[];
 }
 
@@ -185,6 +196,8 @@ export interface TagTeamLogEntry {
   round: number;
   category: 'clash' | 'damage' | 'block' | 'bonus' | 'system' | 'ko';
   message: string;
+  /** The turn of the match it belongs to, so that nobody reads about a turn their device has not told yet. */
+  no?: number;
 }
 
 export interface TagTeamConfig {
@@ -204,6 +217,30 @@ export interface PendingKnowledgeChoice {
   remaining: number;
 }
 
+/** Somebody who is out, and why. */
+export interface FallenFighter {
+  side: 0 | 1;
+  fighterId: FighterId;
+  how: 'ko' | 'burned' | 'spirits';
+}
+
+/** How the match ended, in parts, so that every device can say it with "you" and "your". */
+export interface TagTeamOutcome {
+  fallen: FallenFighter[];
+  /** Who dealt the last blow, if it was somebody of the other team. */
+  by?: { side: 0 | 1; fighterId: FighterId };
+  /** Mephisto turned the defeat around with Drag You to Hell. */
+  dragged?: boolean;
+}
+
+/** What a card gave at once when it was added, told at the start of the new round. */
+export interface RoundNews {
+  side: 0 | 1;
+  fighterId: FighterId;
+  health: number;
+  power: number;
+}
+
 export interface TagTeamState {
   seed?: number;
   rng?: number;
@@ -211,15 +248,24 @@ export interface TagTeamState {
   phase: 'setup_order' | 'fight' | 'build' | 'game_over';
   fightTurnIndex: number;
   players: [TagTeamPlayerState, TagTeamPlayerState];
-  lastClash: ClashSummary | null;
   roundClashes: ClashSummary[];
   winnerIndex: 0 | 1 | 'draw' | null;
   winReason: string | null;
-  /** Persistent per-seat Auto-Fight opt-in; all human (non-AI) players must toggle ON for Auto-Fight to run */
+  /** Who wants the cards to turn over by themselves. It happens while every person at the table wants it. */
   autoFightReady?: [boolean, boolean];
   log: TagTeamLogEntry[];
   nextUid: number;
   arthursLegacy?: boolean;
   /** Fight is paused until Merlin's player picks a Tree branch. */
   pendingKnowledge?: PendingKnowledgeChoice | null;
+  /** Fight is paused until the player of the Fey Folk says who of them comes next. */
+  pendingFey?: { side: 0 | 1; fighterIdx: 0 | 1 } | null;
+  /** Turns of the whole match so far. */
+  clashCount?: number;
+  /** Who is ready for the first turn of a round, or for the Build step after the last one. */
+  ready?: [boolean, boolean];
+  roundNews?: RoundNews[];
+  outcome?: TagTeamOutcome;
+  /** After the end: who wants to play again with the same fighters. */
+  rematch?: [boolean, boolean];
 }

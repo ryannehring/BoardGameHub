@@ -1,482 +1,107 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Bot, Clock, Grid, Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { TurnCall } from '../../hub/partyCoach';
 import { isTypingInInput } from '../../hub/useTabletopPreferences';
-import { useIsTouch } from '../../hub/useViewport';
 import { automaCardFace, PATCHWORK_ASSETS } from './assets';
-import {
-  AUTOMA_FILTER_LABEL,
-  AUTOMA_FILTER_TEXT,
-  AUTOMA_LEVELS,
-  AUTOMA_NORMAL_DECK,
-  AUTOMA_TACTICAL_DECK,
-  ROMAN,
-} from './automa';
-import {
-  BONUS_7X7_POINTS,
-  BUTTON_INCOME_SPACES,
-  EMPTY_SQUARE_PENALTY,
-  LEATHER_PATCH_SPACES,
-  PATCH_BY_ID,
-  PATCH_CATALOG,
-  STARTING_BUTTONS,
-  TRACK_LAST_SPACE,
-} from './data';
+import { AUTOMA_FILTER_LABEL, AUTOMA_FILTER_TEXT, AUTOMA_LEVELS, AUTOMA_NORMAL_DECK, AUTOMA_TACTICAL_DECK, automaScores, ROMAN } from './automa';
+import { BONUS_7X7_POINTS, BUTTON_INCOME_SPACES, EMPTY_SQUARE_PENALTY, LEATHER_PATCH_SPACES, PATCH_BY_ID, PATCH_CATALOG, STARTING_BUTTONS } from './data';
 import { PatchTileArt } from './PatchTileArt';
+import { count } from './tell';
+import type { PatchDef } from './types';
 
-export type HelpInspectTarget =
-  | { kind: 'rules' }
-  | { kind: 'scoring' }
-  | { kind: 'catalog' }
-  | { kind: 'automa' }
-  | { kind: 'patch'; patchId: string }
-  | { kind: 'space'; space: number };
+export type HelpTarget = { kind: 'rules' } | { kind: 'patches' } | { kind: 'automa' } | { kind: 'patch'; patchId: string };
 
-export interface PatchworkHelpCardProps {
-  target: HelpInspectTarget;
-  onClose: () => void;
-}
+const { tokens } = PATCHWORK_ASSETS;
+const Art: React.FC<{ patch: PatchDef; size: number }> = ({ patch: p, size }) => (
+  <PatchTileArt cells={p.cells} color={p.color} accent={p.accent} pattern={p.pattern} buttonIncome={p.buttonIncome} cellSize={size} />
+);
 
-export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
-  target,
-  onClose,
-}) => {
-  // Keyboard hints (R / F) mean nothing on a touch screen: name the on-screen buttons instead.
-  const isTouch = useIsTouch();
-  const [tab, setTab] = useState<'inspect' | 'rules' | 'scoring' | 'catalog' | 'automa'>(() => {
-    if (target.kind === 'patch' || target.kind === 'space') return 'inspect';
-    if (target.kind === 'scoring') return 'scoring';
-    if (target.kind === 'catalog') return 'catalog';
-    if (target.kind === 'automa') return 'automa';
-    return 'rules';
-  });
+const RULES: ReadonlyArray<{ title: string; text: string; image?: string }> = [
+  { title: 'How you win', text: `You both start with an empty cloth of 9 by 9 squares and ${STARTING_BUTTONS} buttons. At the end, every button is 1 point, and every square that is still empty costs ${EMPTY_SQUARE_PENALTY} points. The most points win.`, image: tokens.button5 },
+  { title: 'On your turn: buy a patch', text: 'Take one of the three patches on offer. Pay its price in buttons, turn it or flip it over as you like, and sew it on empty squares of your cloth. Then your token moves as many spaces as the clock says. The patches in front of the one you took go to the end of the row.', image: tokens.neutralSpool },
+  { title: 'Or advance', text: 'Your token moves to the space right after the other one. You get one button for every space it moves. You can always do this, also when you could buy a patch.', image: tokens.button1 },
+  { title: 'Who plays next', text: 'Always the one whose token is further back, so you can have several turns in a row. When both are on the same space, the token that came last lies on top and plays.', image: tokens.tokenP1 },
+  { title: 'The blue buttons', text: `There are ${BUTTON_INCOME_SPACES.length} on the track. When your token passes one, every button sewn on your cloth pays you 1. The patch that you have just bought counts already.`, image: tokens.button1 },
+  { title: 'The brown squares', text: `There are ${LEATHER_PATCH_SPACES.length} on the track. Whoever passes one first gets the free patch that lies there, and sews it on one empty square at once.`, image: tokens.leatherPatch },
+  { title: '7 by 7', text: `Whoever first fills a square of 7 by 7 without a hole gets ${BONUS_7X7_POINTS} points. Nobody else can get them after that.`, image: tokens.bonus7x7 },
+  { title: 'The end', text: 'The match is over when both tokens are on the last space. A patch or an Advance that would go further stops there, and Advance pays only for the spaces that are left. After a tie, whoever got there first wins.', image: tokens.scissors },
+];
 
+const Automa: React.FC = () => (
+  <>
+    <ul className="pw-rules">
+      <li><div><h3>What it is</h3><p>An opponent for one player. It has no cloth and no buttons at the start. It turns over a card on each of its turns, and the card decides. You always go first. At the start, two of its 12 cards are put away unseen.</p></div></li>
+      <li><div><h3>Its turn</h3><p>The big number on the card tells how many buttons it may spend. It never really pays them. If it cannot pay for any of the three patches, it moves to the space after you, without getting buttons for it. If it can pay for one, it takes it. If it can pay for more, the lines on the card decide, from the top down, until one is left. A line that would leave none is skipped.</p></div></li>
+      <li><div><h3>The lines on its cards</h3><p>{(['time', 'buttons', 'size', 'neutral'] as const).map((f) => <span key={f}><b>{AUTOMA_FILTER_LABEL[f]}:</b> {AUTOMA_FILTER_TEXT[f]} </span>)}</p></div></li>
+      <li><div><h3>Blue buttons and brown squares</h3><p>At a blue button it gets the number at the bottom right of its card. A free patch that it passes first goes on its pile without buttons. When its cards are used up, all 12 are shuffled again.</p></div></li>
+      <li><div><h3>7 by 7</h3><p>The red rosette on the track marks the space where it gets the 7 points, unless you have filled a square of 7 by 7 before.</p></div></li>
+      <li><div><h3>Its five levels</h3><p>{AUTOMA_LEVELS.map((l) => <span key={l.level}><b>{ROMAN[l.level]} {l.name}:</b> the rosette lies {count(l.spacesFromEnd, 'space')} before the end, and it scores {automaScores(l)}.<br /></span>)}</p></div></li>
+    </ul>
+    <h3>Its 24 cards</h3>
+    {[{ label: 'Normal cards', cards: AUTOMA_NORMAL_DECK }, { label: 'Open cards: the back shows how much the next one may spend', cards: AUTOMA_TACTICAL_DECK }].map((deck) => (
+      <div key={deck.label}>
+        <p>{deck.label}</p>
+        <div className="pw-gallery">
+          {deck.cards.map((c) => <img key={c.number} src={automaCardFace(c.number)} alt={`Card ${c.number}: ${count(c.buttons, 'button')}, ${c.income} at a blue button`} loading="lazy" draggable={false} />)}
+        </div>
+      </div>
+    ))}
+    <p>Patchwork Automa by Lines J. Hutter and Morten Monrad Pedersen (Automa Factory), © 2018 Lookout Games.</p>
+  </>
+);
+
+const Patch: React.FC<{ patch: PatchDef }> = ({ patch }) => (
+  <div className="pw-one-patch">
+    <div><Art patch={patch} size={44} /></div>
+    <ul>
+      <li>{patch.buttonCost ? `It costs ${count(patch.buttonCost, 'button')}.` : 'It costs nothing.'}</li>
+      <li>Your token then moves {count(patch.timeCost, 'space')}.</li>
+      <li>{patch.buttonIncome ? `It has ${count(patch.buttonIncome, 'button')} sewn on: ${patch.buttonIncome === 1 ? 'that is 1 more' : `that is ${patch.buttonIncome} more`} for you at every blue button on the track.` : 'It has no buttons sewn on.'}</li>
+      <li>It covers {count(patch.cells.length, 'square')}, and saves you the {patch.cells.length * EMPTY_SQUARE_PENALTY} points that they would cost if they stayed empty.</li>
+    </ul>
+  </div>
+);
+
+/** All the rules, all patches, or one of them. */
+export const PatchworkHelpCard: React.FC<{ target: HelpTarget; automa?: boolean; onClose: () => void }> = ({ target, automa = false, onClose }) => {
+  const [tab, setTab] = useState<HelpTarget['kind']>(target.kind);
+  const patch = target.kind === 'patch' ? PATCH_BY_ID[target.patchId] : null;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingInInput(e)) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
+      if (isTypingInInput(e) || e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
-
-  const inspectedPatch =
-    target.kind === 'patch' ? PATCH_BY_ID[target.patchId] ?? null : null;
-
-  const inspectedSpace = target.kind === 'space' ? target.space : null;
-
+  const tabs: Array<[HelpTarget['kind'], string]> = [...(patch ? [['patch', patch.name] as [HelpTarget['kind'], string]] : []), ['rules', 'The rules'], ['patches', 'All patches'], ...(automa || target.kind === 'automa' ? [['automa', 'Automa'] as [HelpTarget['kind'], string]] : [])];
   return (
-    <div
-      className="pw-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Patchwork Rules and Catalog"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="pw-help-modal">
-        <div className="pw-help-head">
-          <div>
-            <div className="pw-help-kicker">
-              <BookOpen size={13} /> UWE ROSENBERG’S PATCHWORK · FIELD GUIDE
-            </div>
-            <h2>Tailor’s Rules, Track & Patch Catalog</h2>
-          </div>
-          <button
-            type="button"
-            className="pw-icon-close"
-            onClick={onClose}
-            aria-label="Close rules and catalog"
-          >
-            <X size={17} />
-          </button>
+    <div className="pw-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="pw-modal" role="dialog" aria-modal="true" aria-label="All the rules of Patchwork">
+        <div className="pw-modal-head">
+          <h2>Patchwork</h2>
+          <button type="button" className="pw-close" onClick={onClose} aria-label="Close: All the rules"><X size={20} /></button>
         </div>
-
-        <div className="pw-help-tabs" role="tablist">
-          {(inspectedPatch || inspectedSpace !== null) && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'inspect'}
-              className={`pw-help-tab ${tab === 'inspect' ? 'is-active' : ''}`}
-              onClick={() => setTab('inspect')}
-            >
-              <Sparkles size={13} /> Inspected Item
-            </button>
-          )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'rules'}
-            className={`pw-help-tab ${tab === 'rules' ? 'is-active' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            <BookOpen size={13} /> Turn Rules
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'scoring'}
-            className={`pw-help-tab ${tab === 'scoring' ? 'is-active' : ''}`}
-            onClick={() => setTab('scoring')}
-          >
-            <Clock size={13} /> Track & Scoring
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'catalog'}
-            className={`pw-help-tab ${tab === 'catalog' ? 'is-active' : ''}`}
-            onClick={() => setTab('catalog')}
-          >
-            <Grid size={13} /> All 33 Patches
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'automa'}
-            className={`pw-help-tab ${tab === 'automa' ? 'is-active' : ''}`}
-            onClick={() => setTab('automa')}
-          >
-            <Bot size={13} /> Solo Automa
-          </button>
+        <TurnCall onBack={onClose} />
+        <div className="pw-modal-tabs" role="tablist">
+          {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
         </div>
-
-        <div className="pw-help-body">
-          {tab === 'inspect' && inspectedPatch && (
-            <div className="pw-inspect-card">
-              <div className="pw-inspect-art">
-                <PatchTileArt
-                  cells={inspectedPatch.cells}
-                  color={inspectedPatch.color}
-                  accent={inspectedPatch.accent}
-                  pattern={inspectedPatch.pattern}
-                  buttonIncome={inspectedPatch.buttonIncome}
-                  cellSize={36}
-                  showButtons
-                />
-              </div>
-              <div className="pw-inspect-info">
-                <span className="pw-inspect-badge">
-                  Patch #{inspectedPatch.index} · {inspectedPatch.fabricLabel}
-                </span>
-                <h3>{inspectedPatch.name}</h3>
-                <div className="pw-inspect-stats">
-                  <div>
-                    <small>Button Cost</small>
-                    <strong>{inspectedPatch.buttonCost}</strong>
-                  </div>
-                  <div>
-                    <small>Time Cost</small>
-                    <strong>{inspectedPatch.timeCost}</strong>
-                  </div>
-                  <div>
-                    <small>Button Income</small>
-                    <strong>+{inspectedPatch.buttonIncome}</strong>
-                  </div>
-                  <div>
-                    <small>Quilt Coverage</small>
-                    <strong>{inspectedPatch.cells.length} squares</strong>
-                  </div>
-                </div>
-                <p>
-                  Covers <strong>{inspectedPatch.cells.length}</strong> squares on your 9×9 quilt
-                  (preventing <strong>−{inspectedPatch.cells.length * EMPTY_SQUARE_PENALTY}</strong>{' '}
-                  in empty-space penalties).{' '}
-                  {isTouch ? (
-                    'Can be freely turned and mirrored with the Rotate and Flip buttons before stitching.'
-                  ) : (
-                    <>
-                      Can be freely rotated (<code>R</code>) and mirrored (<code>F</code>) before
-                      stitching.
-                    </>
-                  )}
-                  {inspectedPatch.isStarterAnchor
-                    ? ' This 1×2 domino anchors the Neutral Spool at the start of every match.'
-                    : ''}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'inspect' && inspectedSpace !== null && (
-            <div className="pw-inspect-card">
-              <div className="pw-inspect-art">
-                <img
-                  src={
-                    LEATHER_PATCH_SPACES.includes(inspectedSpace)
-                      ? PATCHWORK_ASSETS.tokens.leatherPatch
-                      : BUTTON_INCOME_SPACES.includes(inspectedSpace)
-                      ? PATCHWORK_ASSETS.tokens.button1
-                      : PATCHWORK_ASSETS.tokens.neutralSpool
-                  }
-                  alt={`Space ${inspectedSpace}`}
-                  className="pw-inspect-token-img"
-                />
-              </div>
-              <div className="pw-inspect-info">
-                <span className="pw-inspect-badge">Time Track Space {inspectedSpace} / {TRACK_LAST_SPACE}</span>
-                <h3>
-                  {inspectedSpace === 0
-                    ? 'Starting Space (Space 0)'
-                    : inspectedSpace === TRACK_LAST_SPACE
-                    ? 'Final Space (Space 53)'
-                    : LEATHER_PATCH_SPACES.includes(inspectedSpace)
-                    ? `Special 1×1 Leather Patch (Space ${inspectedSpace})`
-                    : BUTTON_INCOME_SPACES.includes(inspectedSpace)
-                    ? `Button Income Threshold (Space ${inspectedSpace})`
-                    : `Standard Time Space ${inspectedSpace}`}
-                </h3>
-                <p>
-                  {inspectedSpace === 0
-                    ? 'Both tailors begin stacked on Space 0 with 5 buttons. Whoever sits on top takes the opening turn.'
-                    : inspectedSpace === TRACK_LAST_SPACE
-                    ? 'Reaching Space 53 triggers the 9th and final Button Income. When both tailors reach Space 53, the match ends immediately. In a tied score, whoever arrived here first wins!'
-                    : LEATHER_PATCH_SPACES.includes(inspectedSpace)
-                    ? 'The first tailor to land on or pass this space immediately claims the free 1×1 Leather Patch and stitches it onto any empty square on their quilt.'
-                    : BUTTON_INCOME_SPACES.includes(inspectedSpace)
-                    ? 'Landing on or passing this space triggers Button Income: collect buttons equal to the total button symbols stitched onto your quilt.'
-                    : 'Every step forward brings you closer to upcoming Button Income markers and Special 1×1 Leather Patches. Remember: whoever is furthest behind always takes the next turn!'}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'rules' && (
-            <div className="pw-rules-grid">
-              <div className="pw-rule-box">
-                <h4>1. Turn Order (Time Track)</h4>
-                <p>
-                  Whoever’s Time Token is <strong>further behind</strong> on the spiral Time Track
-                  always takes the next turn — you may take multiple turns in a row! If both tokens
-                  share the same space, whoever landed there <strong>most recently (on top)</strong>{' '}
-                  goes next.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>2. Option A — Advance & Collect Buttons</h4>
-                <p>
-                  Move your Time Token directly to the space <strong>1 step in front of</strong>{' '}
-                  your opponent (capped at Space {TRACK_LAST_SPACE}). Collect{' '}
-                  <strong>1 button per space moved</strong>, plus any Button Income or unclaimed
-                  1×1 Leather Patches you cross.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>3. Option B — Buy & Stitch a Patch</h4>
-                <p>
-                  Choose <strong>1 of the next 3 patches clockwise</strong> after the Neutral Spool.
-                  Pay its Button Cost, move the Neutral Spool to its gap,{' '}
-                  {isTouch ? (
-                    'rotate or flip it,'
-                  ) : (
-                    <>
-                      rotate (<code>R</code>) or flip (<code>F</code>) it,
-                    </>
-                  )}{' '}
-                  stitch it onto empty squares of your 9×9 quilt, then advance your Time Token by its
-                  Time Cost.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>4. Income First? Patch First!</h4>
-                <p>
-                  When buying a patch, you stitch it onto your quilt <strong>before</strong> moving
-                  your Time Token — so if that move crosses a Button Income marker, the newly
-                  stitched patch’s buttons count immediately!
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'scoring' && (
-            <div className="pw-rules-grid">
-              <div className="pw-rule-box">
-                <h4>Final Score Formula</h4>
-                <p className="pw-formula">
-                  <strong>Score</strong> = Buttons + (7×7 Bonus: +{BONUS_7X7_POINTS}) − (
-                  {EMPTY_SQUARE_PENALTY} × Empty Quilt Squares)
-                </p>
-                <p>
-                  Scores can be negative! Both tailors start with {STARTING_BUTTONS} buttons on an
-                  81-square quilt. Tiebreaker: whoever reached Space {TRACK_LAST_SPACE} first wins.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>7×7 Special Bonus Tile (+{BONUS_7X7_POINTS} Buttons)</h4>
-                <div className="pw-rule-with-icon">
-                  <img
-                    src={PATCHWORK_ASSETS.tokens.bonus7x7}
-                    alt="7x7 Special Bonus Tile"
-                    className="pw-rule-icon-img"
-                  />
-                  <p>
-                    The <strong>first</strong> tailor to completely fill any contiguous{' '}
-                    <strong>7×7 square</strong> anywhere on their 9×9 quilt immediately claims the
-                    crimson rosette for +{BONUS_7X7_POINTS} end-game points!
-                  </p>
-                </div>
-              </div>
-              <div className="pw-rule-box">
-                <h4>9 Button Income Spaces</h4>
-                <p>
-                  Spaces <strong>{BUTTON_INCOME_SPACES.join(', ')}</strong>. Crossing or landing on
-                  each space pays out buttons equal to all sewn buttons on your quilt.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>5 Special 1×1 Leather Patches</h4>
-                <div className="pw-rule-with-icon">
-                  <img
-                    src={PATCHWORK_ASSETS.tokens.leatherPatch}
-                    alt="1x1 Leather Patch"
-                    className="pw-rule-icon-img"
-                  />
-                  <p>
-                    Spaces <strong>{LEATHER_PATCH_SPACES.join(', ')}</strong>. First player to reach
-                    or pass each space claims it for free and stitches it into any open square.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'automa' && (
-            <div className="pw-rules-grid">
-              <div className="pw-rule-box">
-                <h4>Setup</h4>
-                <p>
-                  Automa gets no quilt and no buttons. Pick the <strong>normal</strong> deck (cards
-                  1–12) or the <strong>tactical</strong> deck (13–24, whose backs show the next
-                  card's buttons). Shuffle it and discard 2 cards unseen. A button marks the 7×7
-                  space for your level. You always take the first turn.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>Automa's turn</h4>
-                <p>
-                  Reveal the top card. Its top number is how many virtual buttons Automa may spend;
-                  it never pays real buttons. Of the next 3 patches: <strong>none</strong> affordable
-                  → it passes (no buttons for passing); <strong>one</strong> → it takes that;{' '}
-                  <strong>more</strong> → apply the card's filters top to bottom until one is left,
-                  skipping a filter that would leave none. Taken patches go on a pile with buttons or
-                  a pile without buttons. Then discard the card.
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>Filters</h4>
-                <ul className="pw-automa-filter-list">
-                  {(['time', 'buttons', 'size', 'neutral'] as const).map((f) => (
-                    <li key={f}>
-                      <strong>{AUTOMA_FILTER_LABEL[f]}:</strong> {AUTOMA_FILTER_TEXT[f]}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="pw-rule-box">
-                <h4>Income, deck, 7×7 tile</h4>
-                <p>
-                  Each time Automa triggers button income it gets the number at the card's bottom
-                  right (0–5). When the deck is empty, shuffle all discards (including the 2 from
-                  setup) into a new deck. Automa takes the 7×7 tile on reaching its marker space,
-                  unless you cover a 7×7 square first; either way the marker is then removed.
-                  Leather patches Automa passes go on its pile without buttons (this app's reading:
-                  the base rule "first to pass it takes it" still applies).
-                </p>
-              </div>
-              <div className="pw-rule-box">
-                <h4>Levels & scoring</h4>
-                <table className="pw-automa-level-table">
-                  <thead>
-                    <tr>
-                      <th>Level</th>
-                      <th>7×7 marker</th>
-                      <th>Scores</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {AUTOMA_LEVELS.map((l) => (
-                      <tr key={l.level}>
-                        <td>
-                          {ROMAN[l.level]} {l.name}
-                        </td>
-                        <td>{l.spacesFromEnd} from end</td>
-                        <td>
-                          {[
-                            '7×7 tile (7)',
-                            l.scoresButtons ? 'buttons' : null,
-                            l.scoresPatchesWithButtons ? 'patches with buttons' : null,
-                            l.scoresButtonsOnPatches ? 'buttons on patches' : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' + ')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p>You win with more points than Automa; ties go to whoever reached Space 53 first.</p>
-              </div>
-              <div className="pw-rule-box pw-automa-gallery-box">
-                <h4>The 24 Automa cards</h4>
-                {[
-                  { label: 'Normal deck', cards: AUTOMA_NORMAL_DECK },
-                  { label: 'Tactical deck', cards: AUTOMA_TACTICAL_DECK },
-                ].map((d) => (
-                  <div key={d.label}>
-                    <small>{d.label}</small>
-                    <div className="pw-automa-gallery">
-                      {d.cards.map((c) => (
-                        <img
-                          key={c.number}
-                          src={automaCardFace(c.number)}
-                          alt={`Automa card ${c.number}: ${c.buttons} buttons, ${c.filters.map((f) => AUTOMA_FILTER_LABEL[f]).join(' → ') || 'no filters'}, income +${c.income}`}
-                          loading="lazy"
-                          draggable={false}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                <p className="pw-automa-credit">
-                  Patchwork Automa by Lines J. Hutter &amp; Morten Monrad Pedersen (Automa Factory),
-                  © 2018 Lookout Games.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'catalog' && (
-            <div className="pw-catalog-grid">
+        <div className="pw-modal-body" key={tab}>
+          {tab === 'patch' && patch && <Patch patch={patch} />}
+          {tab === 'rules' && <ul className="pw-rules">{RULES.map((rule) => <li key={rule.title}><img src={rule.image} alt="" /><div><h3>{rule.title}</h3><p>{rule.text}</p></div></li>)}</ul>}
+          {tab === 'automa' && <Automa />}
+          {tab === 'patches' && (
+            <ul className="pw-catalog">
               {PATCH_CATALOG.map((p) => (
-                <div key={p.id} className="pw-catalog-item">
-                  <div className="pw-catalog-art">
-                    <PatchTileArt
-                      cells={p.cells}
-                      color={p.color}
-                      accent={p.accent}
-                      pattern={p.pattern}
-                      buttonIncome={p.buttonIncome}
-                      cellSize={18}
-                      showButtons
-                    />
-                  </div>
-                  <div className="pw-catalog-meta">
-                    <strong>
-                      #{p.index} {p.name}
-                    </strong>
-                    <span>
-                      Cost {p.buttonCost} · Time {p.timeCost} · +{p.buttonIncome} inc ·{' '}
-                      {p.cells.length} sq
-                    </span>
-                  </div>
-                </div>
+                <li key={p.id}>
+                  <div><Art patch={p} size={18} /></div>
+                  <b>{p.name}</b>
+                  <small>{count(p.buttonCost, 'button')}, {count(p.timeCost, 'space')}</small>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       </div>

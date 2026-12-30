@@ -4,50 +4,18 @@ import type {
   CityDef,
   MapVariant,
   OfficeSlotDef,
+  PieceType,
   PlayerColorId,
   PrivilegeColor,
   RouteDef,
 } from './types';
 
-export const PLAYER_COLORS: Record<
-  PlayerColorId,
-  { id: PlayerColorId; label: string; hex: string; darkHex: string; defaultName: string }
-> = {
-  red: {
-    id: 'red',
-    label: 'Crimson',
-    hex: '#c93b34',
-    darkHex: '#7d1e19',
-    defaultName: 'Lübeck Guild',
-  },
-  blue: {
-    id: 'blue',
-    label: 'Cobalt',
-    hex: '#2e6ec8',
-    darkHex: '#183e78',
-    defaultName: 'Hamburg Kontor',
-  },
-  green: {
-    id: 'green',
-    label: 'Emerald',
-    hex: '#2f8f53',
-    darkHex: '#19542f',
-    defaultName: 'Bremen League',
-  },
-  yellow: {
-    id: 'yellow',
-    label: 'Ochre',
-    hex: '#d9a426',
-    darkHex: '#825d0c',
-    defaultName: 'Cologne Merchants',
-  },
-  purple: {
-    id: 'purple',
-    label: 'Royal Plum',
-    hex: '#8947b5',
-    darkHex: '#4f226d',
-    defaultName: 'Magdeburg Factor',
-  },
+export const PLAYER_COLORS: Record<PlayerColorId, { id: PlayerColorId; label: string; hex: string; darkHex: string }> = {
+  red: { id: 'red', label: 'Red', hex: '#c93b34', darkHex: '#7d1e19' },
+  blue: { id: 'blue', label: 'Blue', hex: '#2e6ec8', darkHex: '#183e78' },
+  green: { id: 'green', label: 'Green', hex: '#2f8f53', darkHex: '#19542f' },
+  yellow: { id: 'yellow', label: 'Yellow', hex: '#d9a426', darkHex: '#825d0c' },
+  purple: { id: 'purple', label: 'Purple', hex: '#8947b5', darkHex: '#4f226d' },
 };
 
 export const PLAYER_COLOR_ORDER: PlayerColorId[] = ['red', 'blue', 'green', 'yellow', 'purple'];
@@ -56,32 +24,28 @@ export const PRIVILEGE_ORDER: PrivilegeColor[] = ['white', 'orange', 'pink', 'bl
 
 export const PRIVILEGE_META: Record<
   PrivilegeColor,
-  { label: string; latin: string; fill: string; stroke: string; text: string }
+  { label: string; fill: string; stroke: string; text: string }
 > = {
   white: {
-    label: 'White',
-    latin: 'Primum',
+    label: 'white',
     fill: '#f5efe2',
     stroke: '#8a7a62',
     text: '#2d2418',
   },
   orange: {
-    label: 'Orange',
-    latin: 'Minus',
+    label: 'orange',
     fill: '#dd7f2a',
     stroke: '#8a4610',
     text: '#fff8ec',
   },
   pink: {
-    label: 'Pink',
-    latin: 'Maius',
+    label: 'pink',
     fill: '#c43a6b',
     stroke: '#72183a',
     text: '#fff5f8',
   },
   black: {
-    label: 'Black',
-    latin: 'Maximus',
+    label: 'black',
     fill: '#23201d',
     stroke: '#c9a66b',
     text: '#f5e7c9',
@@ -96,139 +60,128 @@ export const PRIVILEGIUM_TRACK_VALUES: readonly PrivilegeColor[] = [
   'black',
 ];
 export const LIBER_TRACK_VALUES = [2, 3, 4, 5] as const;
-/** 99 represents ALL pieces from General Stock */
+/** 99: all pieces from the stock. */
 export const BURSA_TRACK_VALUES = [3, 5, 7, 99] as const;
 export const CLAVIS_TRACK_VALUES = [1, 2, 2, 3, 4] as const;
 
+/** The five skills. Each has one name, the same on the map, on the desk, in every choice and in the rules. */
 export const ABILITY_META: Record<
   AbilityTrack,
   {
     id: AbilityTrack;
     name: string;
-    shortName: string;
+    /** As it is printed on the real board. */
+    latin: string;
     cityId: string;
     cityName: string;
     maxSteps: number;
-    pieceTypeOnDesk: 'trader' | 'merchant';
-    maxBonusVp: number;
-    summary: string;
+    pieceTypeOnDesk: PieceType;
+    /** What it is good for. */
+    what: string;
   }
 > = {
   actions: {
     id: 'actions',
-    name: 'Actiones',
-    shortName: 'Actions',
+    name: 'Actions',
+    latin: 'Actiones',
     cityId: 'gottingen',
     cityName: 'Göttingen',
     maxSteps: 5,
     pieceTypeOnDesk: 'trader',
-    maxBonusVp: 4,
-    summary: 'Actions available each turn (2 → 3 → 3 → 4 → 4 → 5). +4 PP when maxed.',
+    what: 'How many actions you have every turn.',
   },
   privilegium: {
     id: 'privilegium',
-    name: 'Privilegium',
-    shortName: 'Privilege',
+    name: 'Office colors',
+    latin: 'Privilegium',
     cityId: 'stade',
     cityName: 'Stade',
     maxSteps: 3,
     pieceTypeOnDesk: 'trader',
-    maxBonusVp: 4,
-    summary: 'Highest office color you may build (White → Orange → Pink → Black). +4 PP when maxed.',
+    what: 'Which offices you may open.',
   },
   liber: {
     id: 'liber',
-    name: 'Liber Sophiae',
-    shortName: 'Move (Book)',
+    name: 'Move',
+    latin: 'Liber Sophiae',
     cityId: 'groningen',
     cityName: 'Groningen',
     maxSteps: 3,
     pieceTypeOnDesk: 'merchant',
-    maxBonusVp: 4,
-    summary:
-      'Tradesmen moved per Move action (2 → 3 → 4 → 5). Releases Merchant discs! +4 PP when maxed.',
+    what: 'How many of your pieces you may move with one action. Each step also frees a disc.',
   },
   bursa: {
     id: 'bursa',
-    name: 'Bursa',
-    shortName: 'Income (Bag)',
+    name: 'Income',
+    latin: 'Bursa',
     cityId: 'lubeck',
     cityName: 'Lübeck',
     maxSteps: 3,
     pieceTypeOnDesk: 'trader',
-    maxBonusVp: 4,
-    summary: 'Pieces hired from Stock to Supply per Income action (3 → 5 → 7 → ALL). +4 PP when maxed.',
+    what: 'How many pieces you get back with one Income.',
   },
   clavis: {
     id: 'clavis',
-    name: 'Clavis Urbis',
-    shortName: 'Keys (Network)',
+    name: 'Keys',
+    latin: 'Clavis Urbis',
     cityId: 'halle',
     cityName: 'Halle',
     maxSteps: 4,
     pieceTypeOnDesk: 'trader',
-    maxBonusVp: 0,
-    summary:
-      'End-game multiplier for your largest connected city network (1× → 2× → 2× → 3× → 4×). No +4 PP max bonus.',
+    what: 'How many points each of your connected offices brings at the end.',
   },
 };
 
-export const ALL_ABILITY_TRACKS: AbilityTrack[] = [
-  'clavis',
-  'privilegium',
-  'liber',
-  'actions',
-  'bursa',
-];
+/** A finished skill is worth this at the end. Keys bring their points with the offices. */
+export const FINISHED_SKILL_VP = 4;
 
-export const BONUS_MARKER_META: Record<
-  BonusMarkerKind,
-  {
-    kind: BonusMarkerKind;
-    title: string;
-    shortTitle: string;
-    description: string;
+/** What a skill gives after so many steps: "3", "orange", "all", "×2". */
+export function skillValue(track: AbilityTrack, level: number): string {
+  const values = { actions: ACTION_TRACK_VALUES, privilegium: PRIVILEGIUM_TRACK_VALUES, liber: LIBER_TRACK_VALUES, bursa: BURSA_TRACK_VALUES, clavis: CLAVIS_TRACK_VALUES }[track];
+  const value = values[Math.min(level, values.length - 1)];
+  if (typeof value === 'string') return PRIVILEGE_META[value].label;
+  return track === 'clavis' ? `×${value}` : value === 99 ? 'all' : String(value);
+}
+
+/** The same in a few words, for the end of a sentence: "3 every turn". */
+export function skillWords(track: AbilityTrack, level: number): string {
+  const value = skillValue(track, level);
+  switch (track) {
+    case 'actions': return `${value} every turn`;
+    case 'privilegium': return `${value} offices too`;
+    case 'liber': return `${value} pieces at a time`;
+    case 'bursa': return `${value} pieces at a time`;
+    case 'clavis': return `${value.slice(1)} ${value === '×1' ? 'point' : 'points'} for each connected office`;
   }
-> = {
+}
+
+export const ALL_ABILITY_TRACKS: AbilityTrack[] = ['actions', 'privilegium', 'bursa', 'liber', 'clavis'];
+
+/** The markers on the roads. `title` is short enough for the map, and the same everywhere. */
+export const BONUS_MARKER_META: Record<BonusMarkerKind, { title: string; text: string }> = {
   'extra-post': {
-    kind: 'extra-post',
-    title: 'Additional Trading Post',
-    shortTitle: '+1 Annex Post',
-    description:
-      'Place 1 Trader or Merchant from your Personal Supply into a bonus annex space next to any city (ignores Privilege & printed slots; counts for control & network!).',
+    title: 'Extra office',
+    text: 'Use it while you claim a road: one of its pieces becomes an extra office in one of its two cities, even in a full one. Somebody must have an office there already.',
   },
   'exchange-offices': {
-    kind: 'exchange-offices',
-    title: 'Exchange Offices',
-    shortTitle: 'Swap Offices',
-    description:
-      'Swap the positions of 2 adjacent offices inside any city, ignoring Privilege color and Trader/Merchant shape (can flip rightmost tiebreakers!).',
+    title: 'Swap offices',
+    text: 'Swap one of your offices with the one next to it in the same city. Colors and shapes do not matter.',
   },
   'move-3': {
-    kind: 'move-3',
-    title: "Move 3 Opponents' Tradesmen",
-    shortTitle: 'Move 3 Foes',
-    description:
-      "Relocate up to 3 opponents' tradesmen currently on trade routes to any other empty route spaces on the map.",
+    title: 'Move rivals',
+    text: 'Move up to 3 pieces of the others to free houses anywhere on the map.',
   },
   develop: {
-    kind: 'develop',
-    title: 'Develop 1 Ability',
-    shortTitle: '+1 Ability',
-    description:
-      'Immediately upgrade any 1 non-maxed Ability Track on your Writing Desk (moving its leftmost piece into your General Stock).',
+    title: 'Better skill',
+    text: 'Improve one skill of your choice by a step.',
   },
   'actions-3': {
-    kind: 'actions-3',
-    title: '+3 Additional Actions',
-    shortTitle: '+3 Actions',
-    description: 'Immediately add +3 actions to your action pool for this turn.',
+    title: '+3 actions',
+    text: 'You get 3 more actions in this turn.',
   },
   'actions-4': {
-    kind: 'actions-4',
-    title: '+4 Additional Actions',
-    shortTitle: '+4 Actions',
-    description: 'Immediately add +4 actions to your action pool for this turn.',
+    title: '+4 actions',
+    text: 'You get 4 more actions in this turn.',
   },
 };
 
@@ -283,7 +236,7 @@ export function scoreBonusMarkersCount(count: number): number {
 const slot = (
   slotIndex: number,
   privilege: PrivilegeColor,
-  pieceType: 'trader' | 'merchant',
+  pieceType: PieceType,
   firstOfficeVp?: number
 ): OfficeSlotDef => ({
   slotIndex,
@@ -323,7 +276,7 @@ export const CITIES: CityDef[] = [
     y: 138,
     upgradeTrack: 'privilegium',
     offices45: [slot(0, 'white', 'merchant')],
-    offices3: [slot(0, 'white', 'merchant')],
+    offices3: [slot(0, 'white', 'merchant', 1)],
   },
   {
     id: 'hamburg',
@@ -410,7 +363,7 @@ export const CITIES: CityDef[] = [
   {
     id: 'minden',
     name: 'Minden',
-    x: 645,
+    x: 636,
     y: 486,
     offices45: [
       slot(0, 'white', 'trader'),
@@ -427,8 +380,8 @@ export const CITIES: CityDef[] = [
   {
     id: 'hannover',
     name: 'Hannover',
-    x: 795,
-    y: 396,
+    x: 808,
+    y: 390,
     offices45: [slot(0, 'white', 'trader'), slot(1, 'pink', 'trader')],
     offices3: [slot(0, 'white', 'trader'), slot(1, 'pink', 'trader')],
   },
@@ -525,7 +478,7 @@ export const CITIES: CityDef[] = [
     x: 525,
     y: 822,
     offices45: [slot(0, 'orange', 'trader'), slot(1, 'pink', 'trader')],
-    offices3: [slot(0, 'orange', 'trader'), slot(1, 'pink', 'trader')],
+    offices3: [slot(0, 'orange', 'trader', 1), slot(1, 'pink', 'trader')],
   },
   {
     id: 'gottingen',
@@ -602,7 +555,7 @@ export const ROUTES: RouteDef[] = [
   { id: 'arnheim-munster', from: 'arnheim', to: 'munster', spaces: 3, waypoints: [[290, 520]] },
   { id: 'arnheim-duisburg', from: 'arnheim', to: 'duisburg', spaces: 3, waypoints: [[202, 578]] },
   { id: 'munster-minden', from: 'munster', to: 'minden', spaces: 3, waypoints: [[528, 526]] },
-  { id: 'minden-hannover', from: 'minden', to: 'hannover', spaces: 3, waypoints: [[735, 466]] },
+  { id: 'minden-hannover', from: 'minden', to: 'hannover', spaces: 3, waypoints: [[700, 396]] },
   { id: 'minden-brunswick', from: 'minden', to: 'brunswick', spaces: 3, waypoints: [[806, 502]] },
   { id: 'minden-paderborn', from: 'minden', to: 'paderborn', spaces: 3, waypoints: [[640, 586]] },
   { id: 'brunswick-stendal', from: 'brunswick', to: 'stendal', spaces: 4, waypoints: [[1082, 518]] },
@@ -650,6 +603,14 @@ export const ROUTES: RouteDef[] = [
 ];
 
 export const ROUTE_BY_ID: Record<string, RouteDef> = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
+
+export const cityName = (cityId: string): string => CITY_BY_ID[cityId]?.name ?? cityId;
+/** "Stade–Hamburg" */
+export const roadName = (routeId: string): string => {
+  const road = ROUTE_BY_ID[routeId];
+  return road ? `${cityName(road.from)}–${cityName(road.to)}` : routeId;
+};
+export const pieceWord = (piece: PieceType): string => (piece === 'merchant' ? 'disc' : 'cube');
 
 export const CITY_ROUTES: Record<string, RouteDef[]> = {};
 for (const c of CITIES) {

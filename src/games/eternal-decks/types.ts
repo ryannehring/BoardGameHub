@@ -108,6 +108,8 @@ export interface PlacedCard {
 
 export interface PlacedMark {
   kind: 'mark';
+  /** Missing in matches from before the cards traveled. */
+  id?: string;
 }
 
 export type Placed = PlacedCard | PlacedMark;
@@ -165,27 +167,64 @@ export type Todo =
 
 export interface GameEvent {
   id: number;
-  kind: 'wake' | 'jewel' | 'star' | 'key' | 'gk' | 'attack' | 'puzzle' | 'task' | 'dragon' | 'hands' | 'river';
+  /** 'river' is a set claimed from the River (Stage F), 'flood' a full River that washes away. */
+  kind: 'wake' | 'jewel' | 'star' | 'key' | 'gk' | 'attack' | 'puzzle' | 'task' | 'dragon' | 'hands' | 'river' | 'flood';
   title: string;
   text: string;
   seat: number | null;
   eternal?: EternalId;
+  star?: StarId;
   gk?: GkCard;
   row?: RowId | null;
   puzzle?: number;
   task?: TaskId;
   hands?: { name: string; cards: Card[] }[];
+  /** 'flood': the cards that wash away, the bonus unless there is a choice, and how many bonus cards are left. */
+  cards?: Card[];
+  bonus?: number | 'rare';
+  left?: number;
+}
+
+/** One line of what happened. */
+export interface LogLine {
+  id: number;
+  /** The turn in which it happened. */
+  turn: number;
+  /** Whose step it was; null for the table itself. */
+  seat: number | null;
+  text: string;
+  /** The same, said to the player who did it. */
+  you?: string;
+  /** Somebody else it happened to, and what only they are told. */
+  to?: { seat: number; text: string };
+  /** The computer did it for somebody who is away. */
+  standIn?: boolean;
+}
+
+/** The newest cards on the table: whose they are, and where they went. */
+export interface LastMove {
+  seat: number | null;
+  at: RowId | 'river';
+  ids: string[];
+}
+
+/** How a match ended. 'stuck' is somebody who has cards but can do nothing with them. */
+export interface End {
+  kind: 'stars' | 'keys' | 'colors' | 'empty' | 'stuck' | 'river' | 'game-over-card' | 'festival' | 'star-too-early' | 'color-missing';
+  seat?: number;
 }
 
 export interface PlayerState {
   id: number;
   name: string;
   ai: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   color: Color;
   hand: Card[];
   deck: Card[];
   discs: [Signal, Signal];
-  /** Two-player second colour. */
+  /** Two-player second color. */
   second?: Color;
   /** Stage E tasks still to do. */
   tasks?: TaskId[];
@@ -218,7 +257,8 @@ export interface EternalState {
   pending: Pending;
   reveal: boolean;
   nid: number;
-  log: string[];
+  /** Newest first. Matches from before the lines had a seat hold plain texts. */
+  log: (string | LogLine)[];
   outcome: 'win' | 'loss' | null;
   reason: string;
   /** When true, awakened piles stay in listed order. */
@@ -231,6 +271,11 @@ export interface EternalState {
   todo?: Todo[];
   events?: GameEvent[];
   eventSeq?: number;
+  logSeq?: number;
+  /** Turns that are over. */
+  turn?: number;
+  last?: LastMove;
+  end?: End;
   keys?: number;
   /** Pro mode: purple cards in the River Bonus Area. */
   purplePile?: number[];
@@ -282,7 +327,11 @@ export type Action =
   | { type: 'take'; cardIds: string[] }
   | { type: 'river-recipe'; recipe: RiverRecipeId | null; target?: number }
   | { type: 'target'; target: number }
-  | { type: 'solo-draw'; seat: number };
+  | { type: 'solo-draw'; seat: number }
+  /** The computer plays for somebody who is away, or stops doing so. */
+  | { type: 'stand-in'; seat: number; on: boolean }
+  /** Somebody who came late sits down for a computer player. */
+  | { type: 'take-over'; seat: number; name: string };
 
 export interface CreateOptions {
   players: { name: string; ai: boolean }[];
@@ -295,6 +344,6 @@ export interface CreateOptions {
   mode?: ModeId;
   /** One player with three Golems. */
   solo?: boolean;
-  /** Two players: swap which second colour each player takes. */
+  /** Two players: swap which second color each player takes. */
   swapSecond?: boolean;
 }

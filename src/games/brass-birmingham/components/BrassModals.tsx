@@ -1,221 +1,103 @@
 import React from 'react';
-import { X } from 'lucide-react';
+import { TilePicture } from '../BrassBoard';
 import { BRASS_ASSETS } from '../assets';
-import { INDUSTRY_META, INDUSTRY_TILES } from '../data';
-import { getIncomeBracketProgress, getLowestTileDef } from '../engine';
-import type { BrassState, PlayerState } from '../types';
-import { DOCK_INDUSTRY_ORDER, ROMAN } from '../viewHelpers';
+import { INDUSTRY_META, INDUSTRY_TILES, ROMAN, tileTitle } from '../data';
+import { estimateCurrentEraScoring, getLowestTileDef, getPlayerIncomeLevel } from '../engine';
+import { canalOrRailway, earnsText, incomeAfter, incomeChange, linksText, logText, newsGroups, pointsText } from '../tell';
+import type { BrassState, IndustryTileDef, PlayerState } from '../types';
+import { INDUSTRY_ORDER } from '../viewHelpers';
+import { Price } from './BrassNext';
+import { Back, BrassWindow } from './BrassWindow';
 
-interface BrassIndustriesModalProps {
-  players: PlayerState[];
-  matPlayer: PlayerState;
-  setMatTabPlayerId: (id: string) => void;
-  onClose: () => void;
-}
+/** "£14 and 1 coal". */
+export const costText = ({ cost, coalCost, ironCost }: IndustryTileDef): string =>
+  [`£${cost}`, coalCost ? `${coalCost} coal` : '', ironCost ? `${ironCost} iron` : ''].filter(Boolean).join(' + ');
 
-export const BrassIndustriesModal: React.FC<BrassIndustriesModalProps> = ({
-  players,
-  matPlayer,
-  setMatTabPlayerId,
-  onClose,
-}) => (
-  <div
-    className="bb-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Industries Player Mat"
-    onClick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
-    <div
-      className="bb-courtyard-modal"
-      style={{ backgroundImage: `url(${BRASS_ASSETS.matCourtyard})` }}
+const PlayerTabs: React.FC<{ state: BrassState; shown: string; youId: string | null; onPlayer: (id: string) => void }> = ({ state, shown, youId, onPlayer }) => (
+  <div className="bb-tabs" role="group" aria-label="Whose tiles">
+    {state.players.map((p) => (
+      <button key={p.id} type="button" aria-pressed={p.id === shown} style={{ '--p': p.color } as React.CSSProperties} onClick={() => onPlayer(p.id)}>{p.id === youId ? 'You' : p.name}</button>
+    ))}
+  </div>
+);
+
+/** What somebody can still build: the lowest level of each kind first. */
+export const BrassStock: React.FC<{ state: BrassState; player: PlayerState; youId: string | null; onPlayer: (id: string) => void; onClose: () => void }> = ({ state, player, youId, onPlayer, onClose }) => {
+  const you = player.id === youId;
+  const income = getPlayerIncomeLevel(player);
+  return (
+    <BrassWindow
+      title={you ? 'Your tiles' : `${player.name}’s tiles`} wide onClose={onClose} footer={<Back label="Back to the game" onBack={onClose} />}
+      text={`${you ? 'You have' : `${player.name} has`} £${player.money}, ${earnsText(income, you)} every round, ${pointsText(player.vp)} and ${linksText(player.linksRemaining, state)} left. Of each kind, only the lowest level can be built. Develop takes it away so you can build the better ones below.`}
     >
-      <div className="bb-courtyard-head">
-        <div className="bb-courtyard-title-tab">INDUSTRIES · {matPlayer.name.toUpperCase()}</div>
-        <div className="bb-courtyard-tabs">
-          {players.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`bb-cy-player-tab${matPlayer.id === p.id ? ' is-active' : ''}`}
-              style={{ ['--p-color' as string]: p.color }}
-              onClick={() => setMatTabPlayerId(p.id)}
-            >
-              <span className="bb-swatch" style={{ background: p.color }} />
-              {p.name}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="bb-icon-close"
-          onClick={onClose}
-          aria-label="Close Industries Mat"
-        >
-          <X size={16} />
-        </button>
-      </div>
-
-      <div className="bb-courtyard-tracks">
-        {DOCK_INDUSTRY_ORDER.map((ind) => {
-          const lowest = getLowestTileDef(matPlayer, ind);
+      <PlayerTabs state={state} shown={player.id} youId={youId} onPlayer={onPlayer} />
+      <div className="bb-stock" style={{ '--courtyard': `url(${BRASS_ASSETS.matCourtyard})` } as React.CSSProperties}>
+        {INDUSTRY_ORDER.map((type) => {
+          const next = getLowestTileDef(player, type);
+          const left = (def: IndustryTileDef) => player.mat[type].find((s) => s.tileDefId === def.id)?.remaining ?? 0;
           return (
-            <div key={ind} className="bb-cy-track-row">
-              <div className="bb-cy-track-name">{INDUSTRY_META[ind].label.toUpperCase()}</div>
-              <div className="bb-cy-stack-strip">
-                {INDUSTRY_TILES[ind].map((def, i) => {
-                  const rem = matPlayer.mat[ind][i]?.remaining ?? 0;
-                  const isNext = lowest?.id === def.id;
-                  return (
-                    <div
-                      key={def.id}
-                      className={`bb-cy-tile${rem === 0 ? ' is-empty' : ''}${isNext ? ' is-next' : ''}`}
-                    >
-                      <div className="bb-cy-tile-meta">
-                        <span className="bb-dock-cost">{def.cost}</span>
-                        <span className="bb-dock-vp">{def.vp}★</span>
-                      </div>
-                      <div
-                        className="bb-cy-tile-square"
-                        style={{ background: rem > 0 ? matPlayer.color : '#221e1a' }}
-                      >
-                        <img src={BRASS_ASSETS.industries[ind]} alt="" className="bb-cy-emblem" />
-                        <span className="bb-cy-roman">{ROMAN[def.level]}</span>
-                        {rem > 0 && <span className="bb-cy-qty">×{rem}</span>}
-                      </div>
-                      <div className="bb-cy-tile-sub">
-                        +{def.incomeSteps} inc {def.cannotDevelop ? '💡' : def.canalOnly ? '· C' : def.railOnly ? '· R' : ''}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <section key={type}>
+              <h3>
+                {next && <TilePicture type={type} level={next.level} color={player.color} size={48} />}
+                <span>{next ? tileTitle(type, next.level) : INDUSTRY_META[type].label}<small>{next ? `${costText(next)}. ${pointsText(next.vp)}, ${incomeChange(incomeAfter(player, next.incomeSteps))}` : 'All of them are built.'}</small></span>
+              </h3>
+              <ul>
+                {INDUSTRY_TILES[type].filter((def) => left(def) > 0).map((def) => (
+                  <li key={def.id} data-next={def === next || undefined}>
+                    <b>{ROMAN[def.level]}</b> {left(def)} left<small><Price def={def} />, {pointsText(def.vp)}</small>
+                  </li>
+                ))}
+              </ul>
+            </section>
           );
         })}
       </div>
-    </div>
-  </div>
-);
+    </BrassWindow>
+  );
+};
 
-interface BrassIncomeTrackModalProps {
-  state: BrassState;
-  eraProjections: Record<string, { linkVp: number; industryVp: number; total: number }>;
-  onClose: () => void;
-}
+export const BrassStandings: React.FC<{ state: BrassState; youId: string | null; onPlayer: (id: string) => void; onClose: () => void }> = ({ state, youId, onPlayer, onClose }) => {
+  const now = estimateCurrentEraScoring(state);
+  const over = state.phase === 'game-over';
+  const links = canalOrRailway(state);
+  return (
+    <BrassWindow
+      title="Standings" onClose={onClose} footer={<Back label="Back to the game" onBack={onClose} />}
+      text={over ? undefined : `In the order of this round. Whoever spends least money begins the next one.`}
+    >
+      <ol className="bb-standings">
+        {state.turnOrder.map((id) => {
+          const p = state.players.find((q) => q.id === id)!;
+          const { linkVp, industryVp, total } = now[id];
+          const you = id === youId;
+          return (
+            <li key={id} style={{ '--p': p.color } as React.CSSProperties}>
+              <h3>{you ? 'You' : p.name} <strong>{pointsText(p.vp)}</strong></h3>
+              {!over && <p>{total === 0 ? 'Nothing would count yet.' : `If it were counted now, ${total} more: ${linkVp} for ${links}s, ${industryVp} for buildings.`}</p>}
+              <p>{you ? 'You have' : 'Has'} £{p.money} and {earnsText(getPlayerIncomeLevel(p), you)} every round. {over ? '' : `Spent £${p.spentThisRound} in this round. ${linksText(p.linksRemaining, state)} left.`}</p>
+              <button type="button" onClick={() => onPlayer(id)}>{you ? 'Your' : 'Their'} tiles</button>
+            </li>
+          );
+        })}
+      </ol>
+    </BrassWindow>
+  );
+};
 
-export const BrassIncomeTrackModal: React.FC<BrassIncomeTrackModalProps> = ({
-  state,
-  eraProjections,
-  onClose,
-}) => (
-  <div
-    className="bb-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Income Track and Standings"
-    onClick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
-    <div className="bb-help-modal">
-      <div className="bb-help-head">
-        <div>
-          <span className="bb-help-kicker">WEST MIDLANDS LEDGER</span>
-          <h2>Income Track &amp; Era VP Standings</h2>
-        </div>
-        <button
-          type="button"
-          className="bb-icon-close"
-          onClick={onClose}
-          aria-label="Close Income Track"
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <div className="bb-help-body">
-        <table className="bb-tile-table">
-          <thead>
-            <tr>
-              <th>Turn Order</th>
-              <th>Money</th>
-              <th>Income Lv</th>
-              <th>Track Space</th>
-              <th>Scored VP</th>
-              <th>Projected Era VP</th>
-              <th>Spent</th>
-              <th>Links</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.turnOrder.map((pid, idx) => {
-              const p = state.players.find((pl) => pl.id === pid)!;
-              const inc = getIncomeBracketProgress(p.incomeSpace);
-              const est = eraProjections[p.id] ?? { linkVp: 0, industryVp: 0, total: 0 };
-              return (
-                <tr key={p.id}>
-                  <td>
-                    <strong>{idx + 1}.</strong>{' '}
-                    <span className="bb-swatch" style={{ background: p.color, marginRight: 6 }} />
-                    <strong>{p.name}</strong>
-                  </td>
-                  <td>£{p.money}</td>
-                  <td><strong>{inc.level >= 0 ? `+£${inc.level}` : `-£${-inc.level}`}</strong></td>
-                  <td>
-                    {inc.space}/99{' '}
-                    {inc.nextLevel !== null ? `(${inc.stepsToNext} to Lv ${inc.nextLevel})` : '(MAX)'}
-                  </td>
-                  <td><strong>{p.vp}★</strong></td>
-                  <td>+{est.total} ({est.linkVp}L + {est.industryVp}I)</td>
-                  <td>£{p.spentThisRound}</td>
-                  <td>{p.linksRemaining}/14</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-);
-
-interface BrassLogDrawerProps {
-  log: BrassState['log'];
-  onClose: () => void;
-}
-
-export const BrassLogDrawer: React.FC<BrassLogDrawerProps> = ({ log, onClose }) => (
-  <aside
-    className="bb-log-drawer"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Brass: Birmingham Game Log"
-  >
-    <div className="bb-help-head">
-      <div>
-        <span className="bb-help-kicker">INDUSTRIAL CHRONICLE</span>
-        <h3>Game Log</h3>
-      </div>
-      <button
-        type="button"
-        className="bb-icon-close"
-        onClick={onClose}
-        aria-label="Close Game Log"
-      >
-        <X size={16} />
-      </button>
-    </div>
-    <div className="bb-drawer-list">
-      {log.map((entry) => (
-        <div key={entry.id} className={`bb-log-item tone-${entry.tone}`}>
-          <span className="bb-log-tag">
-            {entry.era === 'canal' ? 'C' : 'R'}·R{entry.round}
-          </span>
-          <span>{entry.text}</span>
-        </div>
-      ))}
-    </div>
-  </aside>
-);
+/** Everything since the start, the newest first. */
+export const BrassLog: React.FC<{ state: BrassState; youId: string | null; onClose: () => void }> = ({ state, youId, onClose }) => {
+  const groups = newsGroups(state.log);
+  const when = (i: number) => groups[i] && `${groups[i][0].era === 'canal' ? 'Canals' : 'Railways'}, round ${groups[i][0].round}`;
+  return (
+    <BrassWindow title="What happened" onClose={onClose} footer={<Back label="Back to the game" onBack={onClose} />}>
+      <ol className="bb-log">
+        {groups.map((group, i) => (
+          <li key={group[0].id} style={{ '--p': state.players.find((p) => p.id === group[0].actorId)?.color ?? 'transparent' } as React.CSSProperties}>
+            {when(i) !== when(i - 1) && <h3>{when(i)}</h3>}
+            <p>{group.map((entry) => logText(entry, state, youId)).join(' ')}</p>
+          </li>
+        ))}
+      </ol>
+    </BrassWindow>
+  );
+};

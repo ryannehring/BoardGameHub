@@ -104,7 +104,7 @@ export function useRoomMoves<T>(
     // An HTTP reply from a table we left can arrive during the next game.
     if (!entering && (!previous || previous.instanceId !== incoming.instanceId)) return;
     if (!incoming.instanceId || incoming.gameType !== gameType) {
-      setError('This table has closed or changed. Return to the hub to choose a room.');
+      setError('This room has been closed. Ask for a new link, or open a new room.');
       return;
     }
     if (previous?.instanceId === incoming.instanceId &&
@@ -127,7 +127,17 @@ export function useRoomMoves<T>(
   /** `quiet`: a computer player's move, which another device may have made already. */
   const mutateShared = useCallback((update: (state: T) => T, canReplay?: CanReplayMove<T>, quiet = false) => {
     if (!roomId) {
-      setLocalState?.(state => state === null ? state : update(state));
+      setError(null);
+      setLocalState?.(state => {
+        if (state === null) return state;
+        try {
+          return update(state);
+        } catch (error) {
+          // An illegal move leaves the board as it is, the same as in a room.
+          console.warn(error);
+          return state;
+        }
+      });
       return;
     }
     const signal = connection.current?.signal;

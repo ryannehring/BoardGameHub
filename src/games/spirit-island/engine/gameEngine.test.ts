@@ -11,6 +11,7 @@ import {
   advanceFromPowersPhase,
   beginUsePower,
   chooseBlightCascadeLand,
+  chooseDestroyPresenceLand,
   chooseGrowthOption,
   choosePowerDeck,
   confirmPowerTarget,
@@ -18,6 +19,7 @@ import {
   draftPowerCard,
   placePresenceOnLand,
   finishPushTokens,
+  forgetPowerCard,
   pushOneToken,
   selectChooseOption,
   selectPresenceTrack,
@@ -231,6 +233,30 @@ describe('Spirit Island Game Engine', () => {
     addFear(afterCascade, 4 * 9);
     expect(afterCascade.winner).toBe('spirits');
     expect(afterCascade.phase).toBe('game_over');
+  });
+
+  it('asks one player everything about a blighted island before it asks the next', () => {
+    const state = createGame({
+      players: [
+        { name: 'Ann', spiritId: 'lightning', boardId: 'A' },
+        { name: 'Ben', spiritId: 'river', boardId: 'B' },
+      ],
+      useBlightedIslandCard: true,
+    }, makeRng(5));
+    Object.assign(state, { phase: 'invader_phase', invaderSubPhase: 'blighted_island', isBlightedIsland: true, blightCardId: 'memory_fades_to_dust' });
+    const asked = (s: typeof state) => [s.pending?.type, s.pending && 'playerId' in s.pending && s.pending.playerId];
+
+    let next = stepInvaderPhase(state);
+    expect(asked(next)).toEqual(['choose_option', state.players[0].id]);
+    next = selectChooseOption(next, 'destroy_presence');
+    expect(asked(next)).toEqual(['destroy_presence', state.players[0].id]);
+    next = chooseDestroyPresenceLand(next, Object.values(next.lands).find(land => land.presence[state.players[0].id])!.id);
+    expect(asked(next)).toEqual(['choose_option', state.players[1].id]);
+    next = selectChooseOption(next, 'forget_card');
+    expect(asked(next)).toEqual(['forget_power', state.players[1].id]);
+    next = forgetPowerCard(next, state.players[1].hand[0]);
+    expect(next.pending).toBeNull();
+    expect(next.players[1].hand).toHaveLength(state.players[1].hand.length - 1);
   });
 
   it('provides local Workshop illustrations for every card that has one', () => {

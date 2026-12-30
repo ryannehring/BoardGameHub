@@ -5,6 +5,7 @@ import { createSeededRng } from '../../hub/random';
 import { ABILITY_NAME, ALL_BORDERS, COALITIONS, NEIGHBORS, REGIONS, courtCards, dominanceCards, eventCards } from './data';
 import {
   actorSeat,
+  aiStep,
   apply,
   armyDestinations,
   battleCap,
@@ -16,6 +17,7 @@ import {
   buildLimit,
   buildSpots,
   createGame,
+  dominanceLeft,
   giftOptions,
   hostageDue,
   isFavoredCard,
@@ -23,14 +25,16 @@ import {
   purchaseBlocker,
   purchaseCost,
   rulerOf,
+  scoring,
   spyDestinations,
   takeAiTurn,
   taxSources,
 } from './engine';
 import * as legacy from './legacy/engine';
 import { dominantNow, influence } from './rules';
-import type { Action, Card, Coalition, CourtCard, PamirState } from './types';
+import type { Action, Card, Coalition, CourtCard, HandOver, News, PamirState } from './types';
 import { wakhanStep } from './wakhan';
+import { read } from './words';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -160,7 +164,7 @@ describe('the market', () => {
     const s = table();
     s.market[0]![5]!.card = E(111);
     s.players[0]!.court = [C(4)];
-    expect(purchaseBlocker(s, 0, 5)).toMatch(/cannot be purchased/);
+    expect(purchaseBlocker(s, 0, 5)).toMatch(/Nobody can buy/);
     const n = apply(s, { type: 'gift', cardId: 'card-4', space: 0 });
     expect(n.market[0]![5]!.rupees).toBe(0);
     expect(n.market[1]![5]!.rupees).toBe(1);
@@ -174,12 +178,12 @@ describe('playing cards and bribes', () => {
     s.tribes.punjab[1] = 2;
     s.players[0]!.hand = [C(30)];
     s = apply(s, { type: 'play', cardId: 'card-30', side: 'right' });
-    expect(s.prompt).toMatchObject({ kind: 'bribe', seat: 0, title: 'Bribe P1: 2 ₹' });
+    expect(s.prompt).toMatchObject({ kind: 'bribe', seat: 0, title: 'P1 rules Punjab' });
     expect(values(s)).toEqual(['pay', 'ask', 'cancel']);
     s = answer(s, 'ask');
     expect(s.prompt).toMatchObject({ kind: 'waive', seat: 1 });
     expect(actorSeat(s)).toBe(1);
-    expect(values(s)).toEqual(['waive', '1', 'refuse']);
+    expect(values(s)).toEqual(['refuse', '1', 'waive']);
     s = answer(s, '1');
     expect(s.prompt!.options.find((o) => o.value === 'ask')!.disabled).toBeTruthy();
     s = answer(s, 'pay');
@@ -259,7 +263,7 @@ describe('playing cards and bribes', () => {
     fresh.players[0]!.hand = [C(27)];
     const n = apply(fresh, { type: 'play', cardId: 'card-27', side: 'right' });
     expect(n.prompt).toBe(null);
-    expect(n.log.some((l) => /No cylinder is free/.test(l))).toBe(true);
+    expect(n.log.some((l) => /No piece is free/.test(typeof l === 'string' ? l : l.text))).toBe(true);
   });
 });
 
@@ -274,7 +278,7 @@ describe('hostages', () => {
     expect(hostageDue(s, lenders)).toEqual({ seat: 1, spies: 2, cost: 2 });
     s.players[0]!.rupees = 3;
     let n = apply(s, { type: 'build', cardId: 'card-14', pieces: [{ kind: 'army', region: 'kabul' }] });
-    expect(n.prompt!.options.find((o) => o.value === 'pay')!.disabled).toMatch(/4 ₹/);
+    expect(n.prompt!.options.find((o) => o.value === 'pay')!.disabled).toMatch(/4 rupees/);
     s.players[0]!.rupees = 4;
     n = apply(s, { type: 'build', cardId: 'card-14', pieces: [{ kind: 'army', region: 'kabul' }] });
     n = answer(n, 'pay');
@@ -436,7 +440,7 @@ describe('betray, prizes, leverage and overthrow', () => {
     s.players[1]!.court[0]!.spies = [{ seat: 0 }];
     s = apply(s, { type: 'betray', cardId: 'card-16', owner: 1, index: 0 });
     expect(s.prompt).toMatchObject({ kind: 'prize', seat: 0 });
-    expect(s.prompt!.text).toMatch(/changes your loyalty/);
+    expect(s.prompt!.text).toMatch(/you change sides.*You lose 1 gift and/);
     s = answer(s, 'accept');
     const me = s.players[0]!;
     expect([me.loyalty, me.gifts, me.rupees, me.prizes]).toEqual(['afghan', 0, 8, [{ loyalty: 'afghan', name: 'Charles Stoddart' }]]);
@@ -739,6 +743,141 @@ describe('dominance checks', () => {
     s.effects = ['embarrassment-of-riches'];
     const n = check(s);
     expect([n.players[0]!.marks, n.effects, n.armies.kabul.afghan]).toEqual([[], [], 2]);
+  });
+});
+
+/* ------------------------------------------------------------------ the log */
+
+/** New lines since `told`, oldest first, as seat `me` reads them. */
+const lines = (s: PamirState, me: number | null = null, told = 0) =>
+  s.log.flatMap((l) => (typeof l !== 'string' && l.n > told ? [read(l.text, s.players.map((p) => p.name), me)] : [])).reverse();
+
+describe('the log', () => {
+  it('names seats, and says "you" for the one who reads', () => {
+    const names = ['Rose', 'Max'];
+    const text = "{0 plays} it. {1 has} {0's} card, {1:is} next and {1 passes} it to {0}. {0's} turn.";
+    expect(read(text, names, 0)).toBe('You play it. Max has your card, is next and Max passes it to you. Your turn.');
+    expect(read(text, names, 1)).toBe('Rose plays it. You have Rose’s card, are next and you pass it to Rose. Rose’s turn.');
+    expect(read(text, names, null)).toContain('Rose plays it. Max has Rose’s card');
+  });
+
+  it('tells a card in one line that grows with every symbol, then who rules', () => {
+    let s = table();
+    s.rulers = REGIONS.map(() => null);
+    s.players[1]!.court = [C(11)];
+    s.players[0]!.hand = [C(6)];
+    s = apply(s, { type: 'play', cardId: 'card-6', side: 'right' });
+    expect(s.prompt).toMatchObject({ kind: 'spy', seat: 0 });
+    const first = s.prompt!.n;
+    s = answer(s, 'card-6');
+    if (s.prompt) {
+      expect(s.prompt.n).not.toBe(first);
+      s = answer(s, 'card-11');
+    }
+    const said = lines(s, null, table().told);
+    expect(said.filter((l) => l.startsWith('P0 plays'))).toHaveLength(1);
+    expect(said.find((l) => l.startsWith('P0 plays'))).toMatch(/in Kabul: .*1 Afghan army/);
+    expect(s.telling).toBe(null);
+  });
+
+  it('tells what changing sides costs, to everybody', () => {
+    const s = table();
+    const george = C(20);
+    Object.assign(s.players[0]!, { court: [george], gifts: 2, giftSpaces: [true, true, false], hand: [C(6)] });
+    const n = apply(s, { type: 'play', cardId: 'card-6', side: 'right', spies: ['card-6', 'card-6'] });
+    const news = n.log.find((l) => typeof l !== 'string' && l.moment === 'side') as News;
+    expect(read(news.text, ['Rose', 'Max'], 1)).toBe(`Rose backs the Afghans now and loses 2 gifts and the patriot ${george.name}.`);
+  });
+
+  it('says who lost what in a battle, and what else went with it', () => {
+    const s = table();
+    s.players[0]!.court = [C(2)];
+    s.players[1]!.court = [C(7)];
+    s.armies.kabul.british = 1;
+    s.tribes.kabul[1] = 1;
+    s.rulers = REGIONS.map(() => null);
+    const n = apply(s, { type: 'battle', cardId: 'card-2', site: { kind: 'region', region: 'kabul' }, picks: [{ kind: 'tribe', seat: 1, region: 'kabul' }] });
+    expect(n.lastBattle).toMatchObject({ hits: [{ kind: 'tribe', seat: 1 }] });
+    expect(n.lastBattle!.after!.map((l) => read(l, ['Rose', 'Max'], 1))).toEqual([`Your last tribe in Kabul is gone, so ${C(7).name} leaves your court.`]);
+  });
+
+  it('announces a red card that comes into the market, and keeps every check', () => {
+    const s = table();
+    s.market[0]![0]!.card = null;
+    s.deck = [DC(0), ...DECK.map(C), DC(1)];
+    let n = apply(s, { type: 'end' });
+    expect(n.log.some((l) => typeof l !== 'string' && l.moment === 'red')).toBe(true);
+    expect(dominanceLeft(n)).toBe(2);
+    n.tribes.herat[1] = 2;
+    const now = scoring(n, false);
+    const at = [0, 1].flatMap((row) => n.market[row]!.map((m, col) => ({ row, col, m }))).find((x) => x.m.card?.kind === 'dominance')!;
+    n = apply(n, { type: 'purchase', row: at.row as 0 | 1, col: at.col });
+    expect(n.players.map((p) => p.vp)).toEqual(now.points);
+    expect(n.reports).toHaveLength(1);
+    expect(n.reports![0]).toMatchObject({ needed: 4, coalitionBlocks: { british: 0, russian: 0, afghan: 0 } });
+  });
+});
+
+/* ------------------------------------------------------------------ who plays a seat */
+
+describe('the computer steps in', () => {
+  const standIn = (s: PamirState, seat: number, on = true) => apply(s, { type: 'stand-in', seat, on } as HandOver);
+
+  it('plays for somebody who is away, also in the middle of a question, and gives the seat back', () => {
+    let s = table();
+    s.tribes.punjab[1] = 1;
+    s.players[0]!.hand = [C(30)];
+    s = apply(s, { type: 'play', cardId: 'card-30', side: 'right' });
+    s = answer(s, 'ask');
+    expect(actorSeat(s)).toBe(1);
+    expect(aiStep(s)).toBe(s);
+    s = standIn(s, 1);
+    expect(s.players[1]).toMatchObject({ ai: true, standIn: true });
+    expect(() => standIn(s, 1)).toThrow();
+    s = aiStep(s);
+    expect(s.prompt).toMatchObject({ kind: 'bribe', seat: 0 });
+    s = standIn(s, 1, false);
+    expect(s.players[1]).toMatchObject({ ai: false, standIn: false });
+    expect(lines(s, 1).at(-1)).toBe('You are back and play again.');
+  });
+
+  it('answers a bribe of Wakhan for somebody who is away, but never plays for Wakhan', () => {
+    const s = createGame({ players: [{ name: 'Rose', ai: false }, { name: 'Wakhan', ai: true, wakhan: true }], seed: 5 });
+    s.wakhan!.ask = { kind: 'hostage', seat: 0, cardId: 'x', amount: 3, purse: 2 };
+    const n = aiStep(standIn(s, 0));
+    expect(n.wakhan!.ask).toBe(null);
+    expect(n.wakhan!.agreed).toEqual({ cardId: 'x', pay: 2 });
+    expect(() => standIn(s, 1)).toThrow();
+    expect(() => apply(s, { type: 'take-over', seat: 1, name: 'Ida' })).toThrow();
+  });
+
+  it('lets a late friend play on for a computer player, under a name of their own', () => {
+    const s = createGame({ players: [{ name: 'Rose', ai: false }, { name: 'Theo', ai: true }], seed: 5 });
+    expect(() => apply(s, { type: 'take-over', seat: 1, name: 'Rose' })).toThrow();
+    expect(() => apply(s, { type: 'take-over', seat: 0, name: 'Ida' })).toThrow();
+    const n = apply(s, { type: 'take-over', seat: 1, name: ' Ida ' });
+    expect(n.players[1]).toMatchObject({ name: 'Ida', ai: false });
+    expect(lines(n).at(-1)).toBe('Ida plays for Theo now.');
+  });
+
+  it('works in matches under the old rules as well', () => {
+    const old = legacy.createGame({ players: [{ name: 'A', ai: false }, { name: 'B', ai: false }], seed: 4 });
+    const seat = actorSeat(old)!;
+    const n = aiStep(standIn(old, seat));
+    expect(n.active).not.toBe(old.active);
+  });
+
+  it('takes one action in every step', () => {
+    let s = createGame({ players: [{ name: 'Rose', ai: false }, { name: 'Theo', ai: true }], seed: 5 });
+    let steps = 0;
+    while (s.active === 1 && steps < 30) {
+      const next = aiStep(s);
+      expect(next.told! - s.told!).toBeLessThan(6);
+      expect(next.actionsTaken - s.actionsTaken).toBeLessThan(2);
+      s = next;
+      steps += 1;
+    }
+    expect(steps).toBeGreaterThan(2);
   });
 });
 

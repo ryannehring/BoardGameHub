@@ -253,6 +253,16 @@ describe('standalone public host', () => {
     expect((await fetch(origin + '/fonts/fonts.css')).status).toBe(401);
     expect((await get('/fonts/..%2findex.html')).status).toBe(404);
   });
+
+  it('reads updated dist/index.html live across rebuilds without stale hashed script links', async () => {
+    const auth = await login();
+    const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0] };
+    writeFileSync(path.join(dir, 'dist', 'index.html'), '<head></head><body>REBUILT</body>');
+    writeFileSync(path.join(dir, 'dist', 'assets', 'index-NewHash1.js'), 'rebuilt()');
+    const html = await (await fetch(origin + '/', { headers })).text();
+    expect(html).toContain('REBUILT');
+    expect((await fetch(origin + '/assets/index-NewHash1.js', { headers })).status).toBe(200);
+  });
 });
 
 it('filters virtual adapters and the full shared address range from LAN suggestions', () => {

@@ -1,6 +1,7 @@
+import { chooseTeamAction } from './aiTeam';
 import {
   ATTRIBUTES,
-  attributeLevel,
+  attributeVp,
   diveTokenById,
   journalById,
   scenarioFor,
@@ -14,6 +15,7 @@ import {
   availableSpecialistsForPlayer,
   canReachSite,
   conserveDiscCost,
+  fundingOptions,
   goalValueForPlayer,
   impactHexVp,
   legalColsForDepth,
@@ -22,12 +24,14 @@ import {
   legalImpactMoves,
   openDiveSites,
   reachableZonesForVessel,
+  returnableDiscs,
 } from './engine';
 import type { ActionChoice, EndeavorState, GameAction } from './types';
 
 export function chooseAiAction(state: EndeavorState): GameAction {
   const seat = activeActor(state);
   if (seat == null) return { type: 'pass' };
+  if (state.mode !== 'competitive') return chooseTeamAction(state);
   const player = state.players[seat]!;
   const top = state.pending[0];
 
@@ -178,6 +182,29 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         });
         return { type: 'choose-copy', uid: (others[0] ?? player.specialists[0]!).uid };
       }
+      case 'return-disc': {
+        // The shallowest zone, and there the one where the most of its own discs stay
+        const own = returnableDiscs(state, seat, top.from).map((d) => {
+          const zone = state.zones.find((z) => z.zoneId === d.zoneId)!;
+          return { ...d, score: Object.values(zone.discs).filter((o) => o === seat).length * 2 - zone.depth };
+        });
+        own.sort((a, b) => b.score - a.score);
+        return { type: 'return-disc', zoneId: own[0]!.zoneId, siteId: own[0]!.siteId };
+      }
+      case 'funding': {
+        const { attrs, crew } = fundingOptions(state, seat);
+        const loss = (attr: (typeof attrs)[number]) => {
+          const now = player.attributes[attr];
+          return attributeVp(now) - attributeVp(Math.max(0, now - 2));
+        };
+        const track = [...attrs].sort((a, b) => loss(a) - loss(b))[0]!;
+        // Turning somebody back costs nothing at the end, unless this card brings points
+        const cheap = crew.filter((sp) => !specialistById(sp.defId).seniorScoreKey && !sp.occupied);
+        if (cheap[0] && loss(track) >= 2) return { type: 'demote', uid: cheap[0].uid };
+        return { type: 'cut-track', attr: track };
+      }
+      case 'close-zone':
+        return { type: 'close-zone', zoneId: top.options[0]! };
       case 'action-step': {
         const move = pickBestActionStep(state, seat, top.remaining);
         return move ?? { type: 'skip-action-step' };
@@ -202,9 +229,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
 
   // Activation Phase
   if (state.phase === 'activation') {
-    if (state.turnActivated) {
-      return { type: 'end-turn' };
-    }
+    if (state.turnActivated) return { type: 'end-turn' };
     if (player.storedDiveToken) {
       const tok = diveTokenById(player.storedDiveToken);
       const wantsEffect =
@@ -229,8 +254,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         const acts = sp.senior ? def.seniorActions : def.juniorActions;
         if (acts.length === 0) continue;
         const hasMove =
-          acts.some((a) => a.copySpecialist || a.promoteOnly) ||
-          pickBestActionStep(state, seat, acts) !== null;
+          acts.some((a) => a.copySpecialist) || pickBestActionStep(state, seat, acts) !== null;
         if (!hasMove) continue;
         // Save flexible Team Leader until later when a specialized card can act
         const score = (sp.defId === 'team-leader' ? 2 : 6 + def.tier) + acts.length * 2;
@@ -262,7 +286,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         return activationCandidates[0]!.action;
       }
     }
-    return { type: 'pass' };
+    return { type: state.tokenUsed ? 'end-turn' : 'pass' };
   }
 
   return { type: 'pass' };
@@ -278,6 +302,10 @@ function pickBestActionStep(
   const candidates: { action: GameAction; score: number }[] = [];
 
   remaining.forEach((choice, stepIndex) => {
+    if (choice.orPromote && player.specialists.some((s) => !s.senior)) {
+      candidates.push({ action: { type: 'do-promote', stepIndex }, score: 16 });
+    }
+
     // 1. Conserve
     if (choice.options.includes('conserve')) {
       for (const z of state.zones) {
@@ -394,5 +422,3 @@ export function takeAiStep(state: EndeavorState): EndeavorState {
   const action = chooseAiAction(state);
   return applyAction(state, action);
 }
-
-export const _aiHelpers = { attributeLevel };

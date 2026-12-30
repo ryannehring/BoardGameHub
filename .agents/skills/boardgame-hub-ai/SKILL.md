@@ -49,8 +49,9 @@ Players should always know **what each AI just did** without losing control of t
 3. **Non-Blocking AI Action Spotlight Toast**:
    - Position floating AI toasts in the **bottom-right corner** (`position: fixed; bottom: 16px; right: 16px; pointer-events: none;`) so they never obscure top-right action buttons (`Pass`, `End Turn`, `Done / Skip`, `GameMenu`).
 4. **LAN & Reduced-Motion Safety**:
-   - In LAN rooms, only the host (`isLanHost`) runs the AI step timer.
-   - Respect `prefers-reduced-motion: reduce` and speed up AI-only simulations.
+   - In rooms, the step timer runs only where `lan.runsComputers` is true (the host, or somebody else while the host is gone). It chooses the move inside `lan.mutateShared((now) => ..., undefined, true)` from the newest state.
+   - One visible step at a time, about 1.2 to 2 seconds each, told in plain words (`<TurnLine>` `last`), also with reduced motion. A computer player whose move is refused does something simpler instead of standing still.
+   - `prefers-reduced-motion: reduce` stops movements, never the pauses: one device moves the computers for the whole room, and everybody has to be able to read along. Fast simulations belong in tests and scripts, not in a match that somebody watches.
 
 ## 4. Mandatory Deterministic Self-Play Tests
 

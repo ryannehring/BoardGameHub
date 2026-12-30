@@ -36,8 +36,10 @@ export interface StarterTileDef {
 export interface ScoringCardDef {
   animal: Animal;
   variant: ScoringVariant;
-  title: string;
-  shortRule: string;
+  /** What this animal wants, in a sentence. */
+  wish: string;
+  /** What that is worth: "2 pairs", 11. */
+  points: readonly (readonly [string, number])[];
   image: string;
 }
 
@@ -60,11 +62,15 @@ export interface PlacedTile {
   image: string;
   /** Placed wildlife token, if any */
   token: Animal | null;
+  /** How many animals had a home in this land before it. */
+  tokenNo?: number;
 }
 
 export interface MarketPair {
   tileDefId: number | null;
   token: Animal | null;
+  /** Counts up with every animal from the bag, so that a new salmon is not taken for the old one. */
+  tokenNo?: number;
 }
 
 export interface CascadiaPlayer {
@@ -72,6 +78,8 @@ export interface CascadiaPlayer {
   name: string;
   color: string;
   isAi: boolean;
+  /** The computer plays for a person who is away. */
+  standIn?: boolean;
   aiDifficulty: 'casual' | 'sharp';
   starterId: number;
   natureTokens: number;
@@ -80,6 +88,10 @@ export interface CascadiaPlayer {
   /** Last placed tile key for highlight */
   lastTileKey: string | null;
   lastTokenKey: string | null;
+  /** Pinecones spent during this player's current draft step (copied to lastPineconeSpent on place-tile). */
+  turnPineconeSpent?: number;
+  /** Pinecones spent on this player's last completed/laid turn, so lastTurnChanges includes their -1 cost. */
+  lastPineconeSpent?: number;
 }
 
 export interface CascadiaScoringConfig {
@@ -92,6 +104,10 @@ export interface CorridorBreakdown {
   size: number;
   majorityBonus: number;
 }
+
+/** Everything that is worth points before the end. */
+export type PointKind = Animal | Habitat | 'pinecone';
+export type Points = Record<PointKind, number>;
 
 export interface PlayerScoreBreakdown {
   playerId: string;
@@ -113,15 +129,15 @@ export interface CascadiaLogEntry {
   playerId: string;
   playerName: string;
   text: string;
+  /** Not a move of this person: the computer made it for them, or somebody has left, come back or taken over. */
+  by?: 'computer' | 'seat';
 }
 
 export interface CascadiaEvent {
   id: number;
-  kind: 'overpopulation' | 'keystone' | 'game-over';
-  title: string;
-  summary: string;
-  animal?: Animal;
-  tileDefId?: number;
+  /** Four of a kind were swapped, or somebody got a pinecone. */
+  kind: 'overpopulation' | 'keystone';
+  animal: Animal;
   playerId?: string;
 }
 
@@ -129,6 +145,8 @@ export interface CascadiaState {
   seed: number;
   nextLogId: number;
   nextEventId: number;
+  /** The highest `tokenNo` so far. */
+  tokensDrawn?: number;
   scoringConfig: CascadiaScoringConfig;
   players: CascadiaPlayer[];
   activePlayerIndex: number;
@@ -165,9 +183,14 @@ export type CascadiaAction =
   | { type: 'use-nature-decouple' }
   | { type: 'cancel-nature-decouple' }
   | { type: 'draft-pair'; tileSlot: number; tokenSlot: number }
+  /** Puts the pair back, as long as the tile is still in the hand. */
+  | { type: 'undo-draft' }
   | { type: 'place-tile'; q: number; r: number; rotation: number }
   | { type: 'place-token'; q: number; r: number }
-  | { type: 'discard-token' };
+  | { type: 'discard-token' }
+  | { type: 'stand-in'; playerId: string; on: boolean }
+  /** A friend who came late goes on for a computer player. */
+  | { type: 'take-over'; playerId: string; name: string };
 
 export interface CascadiaSeatConfig {
   id: string;

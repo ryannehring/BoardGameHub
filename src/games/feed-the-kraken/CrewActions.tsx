@@ -6,15 +6,15 @@ import { fit } from '../../hub/words';
 import { FTK_ASSETS } from './assets';
 import { FACTION_META, ROLE_META } from './data';
 import {
-  appointEmergencyNavigator, appointNavigationTeam, captainPickNavCard, confirmRoleBriefing, decideTelescopeCard,
+  appointEmergencyNavigator, appointNavigationTeam, canUseCharacterAbility, captainPickNavCard, confirmRoleBriefing, decideTelescopeCard,
   betOf, betOnCourse, eliminateMutinyTieContender, getActiveActors, getAlivePlayers, getEligibleConversionTargets, getEligibleOfficers,
   getPlayer, getSearchedCrew, guessLeader, lieutenantPickNavCard, mayBet, mayJump, navigatorJumpOverboard, navigatorPlayNavCard, resolveCabinSearch, resolveFeedTheKraken,
   putTeamCardAway, resolveMermaidTarget, resolveOffWithTongue, resolveRitualConversion, resolveRitualCultSearch,
-  resolveRitualGunsStash, selectFloggingTarget, selectTelescopeTarget, submitMutinyBid, turnFloggingCard,
+  resolveRitualGunsStash, selectFloggingTarget, selectTelescopeTarget, submitMutinyBid, turnFloggingCard, useCharacterAbility,
 } from './engine';
 import { Wheel } from './CrewBoard';
 import { animalOf, Bag, CourseCard, Guns, stopAt, Unseen, Way, wins } from './pieces';
-import { COVER, OnBoard, publicTags, RESTS, RoleCard, TEAM_ART } from './Secrets';
+import { CharacterCard, COVER, OnBoard, publicTags, RESTS, RoleCard, TEAM_ART } from './Secrets';
 import { COURSE, guns, listNames } from './story';
 import type { Faction, FeedTheKrakenState, NavigationCard, PlayerState } from './types';
 
@@ -361,12 +361,21 @@ export const CrewActions: React.FC<CrewActionsProps> = ({ state, me, phones, tv,
         {phones
           ? <HoldToSee big cover={COVER} label={looked ? 'Hold to look again' : 'Hold to see your team'} onSeen={() => setLooked(true)}><RoleCard state={state} me={me} /></HoldToSee>
           : <RoleCard state={state} me={me} />}
+        <CharacterCard me={me} />
         <OnBoard crew={state.players.length} />
         {mine && <button type="button" className="ftk-go" disabled={phones && !looked} onClick={ready}>{phones && !looked ? 'First have a look' : 'I know who I am'}</button>}
         {tip('teams', 'Three teams, one ship', 'Sailors want to go east, pirates west, and the cult wants to meet the Kraken, a giant sea monster. You may lie about your team as much as you like.')}
       </>
     );
   }
+
+  const charAbility = me.characterId && !state.phase.startsWith('ritual_') ? (
+    <CharacterCard
+      me={me}
+      action={canUseCharacterAbility(state, me.id)}
+      onUse={() => onMove((s) => useCharacterAbility(s, me.id), (_, now) => now.phase === state.phase)}
+    />
+  ) : null;
 
   if (!mine) {
     if (state.phase === 'mutiny' && me.id in state.mutinyBids) {
@@ -378,13 +387,15 @@ export const CrewActions: React.FC<CrewActionsProps> = ({ state, me, phones, tv,
             <b>{me.guns === 0 ? 'The others vote about this crew' : 'Your bag is closed'}</b>
             <p>{me.guns > 0 ? 'Nobody knows what is inside. Soon all bags are opened.' : `Guns from a mutiny are gone for good. New ones only turn up ${state.journey === 'long' ? 'with an “armed” card or in' : 'in'} a cult ritual.`}</p>
           </div>
+          {charAbility}
         </>
       );
     }
-    if (bet) return bet;
-    return tip('talk', 'Talk is part of the game', 'Ask questions, accuse people, make promises. Nobody has to tell the truth.');
+    if (bet) return <>{bet}{charAbility}</>;
+    return <>{charAbility}{tip('talk', 'Talk is part of the game', 'Ask questions, accuse people, make promises. Nobody has to tell the truth.')}</>;
   }
 
+  const turnBody = (() => {
   switch (state.phase) {
     case 'appoint_team':
       return <PickTeam key={`team-${state.round}`} state={state} me={me} tv={tv} onMove={onMove} onConsider={onConsider} />;
@@ -449,6 +460,8 @@ export const CrewActions: React.FC<CrewActionsProps> = ({ state, me, phones, tv,
       );
     default: return null;
   }
+  })();
+  return <>{turnBody}{charAbility}</>;
 };
 
 /** Flogging, for whoever stands at the mast. */

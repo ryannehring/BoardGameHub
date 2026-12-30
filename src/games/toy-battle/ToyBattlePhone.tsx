@@ -1,320 +1,217 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Info, Layers, Lock, Map as MapIcon, Plus, ScrollText, Trophy, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, Info, Layers, Lock, Map as MapIcon, Plus, UserPlus, X } from 'lucide-react';
+import { CoachTip, useFirstTimeTips } from '../../hub/partyCoach';
+import { holdTaps } from '../../hub/taps';
 import { useIsPhoneLandscape } from '../../hub/useViewport';
-import { getTroopBackUrl, getTroopImageUrl, HQ_STAR_BLUE_URL, HQ_STAR_RED_URL, MEDAL_IMAGE_URL } from './assets';
-import { describeBaseChoice, pendingBaseIds } from './baseChoices';
+import { getTroopBackUrl, getTroopImageUrl, MEDAL_IMAGE_URL } from './assets';
 import { TROOP_DEFS } from './data';
+import type { Reader } from './story';
 import { ToyBattleBoard, type ToyBattleBoardProps } from './ToyBattleBoard';
-import { canPlayerDraw, getValidTargetBaseIds, MAX_RACK_SIZE } from './toyBattleEngine';
-import { tvPrompt } from './tvStatus';
-import './toyBattleTv.css';
-import type { BaseNodeDef, ToyBattleState, ToyPendingAction, TroopKind, TroopTile } from './types';
+import { counted, getValidTargetBaseIds, MAX_RACK_SIZE, rivalOf } from './toyBattleEngine';
+import type { BaseNodeDef, ToyBattleState, TroopKind, TroopTile } from './types';
+import { useChoice, type Play } from './usePlay';
 
-const PENDING_PROMPT: Record<ToyPendingAction['type'], string> = {
-  jumbo_discard: 'Jumbo: tap a glowing enemy to knock it out.',
-  capn_extra_deploy: 'Cap’n: pick 1 more troop to place.',
-  castle_retreat: 'Watchtower: tap a glowing troop to call it back.',
-  cemetery_revive: 'Pumpkin: pick a discarded troop to revive.',
-  volcano_erupt_pick_enemy: 'Volcano: tap a glowing enemy to push.',
-  volcano_erupt_pick_dest: 'Volcano: tap the base to push it to.',
-};
-
-export interface ToyBattlePhoneProps {
+/** What a table shows, on a phone as well as on a laptop. */
+export interface ToyBattleTableView {
   state: ToyBattleState;
-  /** The squad held on this phone. */
-  seat: 0 | 1;
-  /** Say "you" for this squad. Off when two people share the phone. */
-  isYou: boolean;
-  rackVisible: boolean;
-  canAct: boolean;
+  /** The player whose troops lie in front, or null for somebody who only watches. */
+  seat: 0 | 1 | null;
+  /** Who is called "you". Nobody, when two people share the device. */
+  reader: Reader;
+  play: Play;
+  /** Whose turn it is, or what the picked troop and base will do. */
+  prompt: React.ReactNode;
   menu: React.ReactNode;
-  logDrawer: React.ReactNode;
-  board: Omit<ToyBattleBoardProps, 'state' | 'onBaseClick' | 'landscape' | 'pickedBaseId'>;
-  selectedTile: TroopTile | null;
-  onSelect: (tileId: string | null) => void;
-  onDraw: () => void;
-  onChooseBase: (base: BaseNodeDef) => void;
-  onRevive: (tileId: string) => void;
-  onSkip: () => void;
+  board: ToyBattleBoardProps;
+  newTiles: ReadonlySet<string>;
+  /** The way back to the result, after a look at the board. */
+  result: React.ReactNode;
   onInspectTroop: (kind: TroopKind) => void;
   onInspectBase: (base: BaseNodeDef) => void;
-  onShowDiscard: (playerIndex: 0 | 1) => void;
-  onShowLog: () => void;
-  onShowResult: () => void;
+  onShowLost: (seat: 0 | 1) => void;
 }
 
-/** One screen for every phone: the rack, or the board when a move needs a base. */
+interface ToyBattlePhoneProps extends ToyBattleTableView {
+  /** The board is on a big screen in the room, so the phone shows the hand. */
+  hasTv: boolean;
+  /** The big screen plays a scene, and this player has seen enough of it. */
+  onGoOn?: () => void;
+  onTakeSeat?: () => void;
+}
+
+/** The board stays open this long after the other player’s move, before the hand comes up. */
+const LOOK_MS = 3000;
+/** After an own move the next step comes as soon as the troop stands. */
+const OWN_STEP_MS = 1600;
+/** So long the new troops are on the screen after a draw. */
+const DRAWN_MS = 3500;
+/** The box above the board, see .tb-ph-prompt. */
+const PROMPT_HEIGHT = 92;
+
+/** One screen for every phone: the hand, or the board while a base is needed and while the other one plays. */
 export const ToyBattlePhone: React.FC<ToyBattlePhoneProps> = ({
-  state, seat, isYou, rackVisible, canAct, menu, logDrawer, board, selectedTile, onSelect, onDraw, onChooseBase,
-  onRevive, onSkip, onInspectTroop, onInspectBase, onShowDiscard, onShowLog, onShowResult,
+  state, seat, reader, play, prompt, menu, board, newTiles, result, hasTv, onInspectTroop, onInspectBase, onShowLost, onGoOn, onTakeSeat,
 }) => {
   const landscape = useIsPhoneLandscape();
-  const rival: 0 | 1 = seat === 0 ? 1 : 0;
-  const me = state.players[seat];
-  const pending = canAct ? state.pending : null;
+  const tips = useFirstTimeTips('toy-battle');
+  const { events } = state;
+  const newest = events?.[events.length - 1];
   const over = state.winnerIndex !== null;
-  const targets = pendingBaseIds(pending).length > 0 ? board.pendingBaseTargets : board.deployTargets;
-  // Names the open choice, so taps and toggles made for an earlier one do not carry over.
-  const choice = `${state.log.length}:${state.turn}:${seat}:${canAct}:${pending?.type ?? ''}:${selectedTile?.id ?? ''}`;
-  const needsBase = targets.size > 0;
+  const me = seat === null ? null : state.players[seat];
+  const needsBase = play.targets.size > 0;
 
-  const [boardToggle, setBoardToggle] = useState<{ needsBase: boolean; choice: string; open: boolean } | null>(null);
-  const [picked, setPicked] = useState<{ choice: string; base: BaseNodeDef } | null>(null);
-  const [revive, setRevive] = useState<{ choice: string; tile: TroopTile } | null>(null);
-  const [armed, setArmed] = useState<{ choice: string; action: 'draw' | 'skip' } | null>(null);
+  // The turn has come: first a look at what has just happened on the board.
+  const turnKey = play.canAct ? `${state.turn}:${newest?.id ?? 0}` : '';
+  const [looked, setLooked] = useState('');
+  const ownStep = newest?.by === seat;
+  useEffect(() => {
+    if (!turnKey) return;
+    const timer = window.setTimeout(() => setLooked(turnKey), ownStep ? OWN_STEP_MS : LOOK_MS);
+    return () => window.clearTimeout(timer);
+  }, [turnKey, ownStep]);
 
-  // A board opened just to look stays open; one opened or closed for a choice follows that choice.
-  const toggled = boardToggle && (needsBase ? boardToggle.choice === choice : !boardToggle.needsBase);
-  const boardOpen = toggled ? boardToggle.open : needsBase;
-  const openBoard = (open: boolean) => setBoardToggle({ needsBase, choice, open });
+  // The turn has ended with a draw: first a look at the new troops.
+  const drawId = newest?.kind === 'drew' && ownStep ? newest.id : 0;
+  const [drawSeen, setDrawSeen] = useState(drawId);
+  useEffect(() => {
+    if (drawId === drawSeen) return;
+    const timer = window.setTimeout(() => setDrawSeen(drawId), DRAWN_MS);
+    return () => window.clearTimeout(timer);
+  }, [drawId, drawSeen]);
 
-  const pickedBase = picked?.choice === choice && targets.has(picked.base.id) ? picked.base : null;
-  const reviving = pending?.type === 'cemetery_revive';
-  const reviveTile = reviving && revive?.choice === choice ? revive.tile : null;
-  const armedAction = armed?.choice === choice ? armed.action : null;
-  const placing = canAct && (!pending || pending.type === 'capn_extra_deploy');
-  const drawCount = Math.min(2, me.reserve.length, MAX_RACK_SIZE - me.rack.length);
-  const canDraw = placing && !pending && canPlayerDraw(state, seat);
-  const info = pickedBase ? describeBaseChoice(state, selectedTile?.id ?? null, pickedBase.id) : null;
-  const hqAtRisk = !over && me.hqBaseIds.some((id) => board.threatenedHqIds.has(id));
+  const comes = !hasTv && (play.canAct ? looked !== turnKey : !drawId || drawId === drawSeen);
+  // The board and the hand change places by themselves, and the buttons below them when the turn comes.
+  useLayoutEffect(() => holdTaps(), [comes, play.canAct]);
+  const [opened, setOpened] = useChoice<boolean | null>([state.turn, state.currentPlayerIndex, play.canAct, needsBase, over].join(), null);
+  const boardOpen = !me || (opened ?? (comes || needsBase || over));
 
-  const status = tvPrompt(state);
-  const prompt = over
-    ? isYou && state.winnerIndex === seat ? 'You win!' : status.title
-    : !canAct
-    ? state.pending ? status.title : `Waiting for ${state.players[state.currentPlayerIndex].name}`
-    : selectedTile
-    ? `Tap a glowing base for ${TROOP_DEFS[selectedTile.kind].name}.`
-    : pending
-    ? PENDING_PROMPT[pending.type]
-    : `${isYou ? 'Your' : `${me.name}’s`} turn: pick a troop${canDraw ? ` or draw ${drawCount}` : ''}.`;
+  // Long words are set smaller, so that the board stays where it is while a finger tries one base after the other.
+  const promptBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = promptBox.current!;
+    delete box.dataset.tight;
+    for (const tight of ['1', '2']) {
+      if (landscape || box.offsetHeight <= PROMPT_HEIGHT + 1) return;
+      box.dataset.tight = tight;
+    }
+  });
 
   const card = (tile: TroopTile) => {
     const def = TROOP_DEFS[tile.kind];
-    const pinned = !reviving && me.pinnedTileId === tile.id;
-    if (!rackVisible || pinned) {
+    if (!play.reviving && me!.pinnedTileId === tile.id) {
       return (
-        <div key={tile.id} className="tb-ph-card is-hidden">
+        <div key={tile.id} className="tb-ph-card is-locked">
           <div className="tb-ph-card-main">
-            <img src={getTroopBackUrl(seat)} alt="Hidden troop" />
-            {pinned && (
-              <span>
-                <b><Lock size={14} /> Pinned</b>
-                <small>Cannot move until {isYou ? 'your' : 'this'} turn ends</small>
-              </span>
-            )}
+            <img src={getTroopBackUrl(seat!)} alt="" />
+            <span><b><Lock size={14} aria-hidden="true" /> Locked</b><small>until your turn ends</small></span>
           </div>
         </div>
       );
     }
-    const bases = reviving || !placing ? 0 : getValidTargetBaseIds(state, seat, tile).length;
-    const usable = reviving || bases > 0;
-    const on = reviving && reviveTile?.id === tile.id;
+    const bases = play.placing ? getValidTargetBaseIds(state, seat!, tile).length : 0;
+    const usable = play.reviving || bases > 0;
+    const on = play.lost?.id === tile.id;
     return (
-      <div key={tile.id} className={`tb-ph-card${usable ? ' is-usable' : placing ? ' is-dim' : ''}${on ? ' is-on' : ''}`}>
+      <div key={tile.id} className={`tb-ph-card${usable ? ' is-usable' : play.placing ? ' is-dim' : ''}${on ? ' is-on' : ''}`}>
         <button
-          type="button"
-          className="tb-ph-card-main"
-          aria-pressed={reviving ? on : undefined}
-          onClick={() => {
-            if (reviving) setRevive({ choice, tile });
-            else if (usable) onSelect(tile.id);
-            else onInspectTroop(tile.kind);
-          }}
+          type="button" className="tb-ph-card-main" aria-pressed={play.reviving ? on : undefined}
+          onClick={() => (play.reviving ? play.pickLost(tile.id) : usable ? play.pickTile(tile.id) : onInspectTroop(tile.kind))}
         >
-          <img src={getTroopImageUrl(seat, tile.kind)} alt="" />
+          <img src={getTroopImageUrl(seat!, tile.kind)} alt="" />
           <span>
-            <b>{def.name} <i>{def.badge}</i></b>
+            <b>{def.name} {def.badge && <i>{def.badge}</i>}</b>
             <small>{def.shortEffect}</small>
-            {placing && <em>{bases ? `${bases} ${bases === 1 ? 'base' : 'bases'}` : 'No base in reach'}</em>}
+            {play.placing && <em>{bases ? `Fits ${counted(bases, 'base')}` : 'Fits nowhere now'}</em>}
           </span>
         </button>
-        <button type="button" className="tb-ph-card-info" aria-label={`About ${def.name}`} onClick={() => onInspectTroop(tile.kind)}>
-          <Info size={16} />
-        </button>
+        {newTiles.has(tile.id) && <mark>New</mark>}
+        <button type="button" className="tb-ph-card-info" aria-label={`About ${def.name}`} onClick={() => onInspectTroop(tile.kind)}><Info size={17} aria-hidden="true" /></button>
       </div>
     );
   };
 
-  const boardButton = (
-    <button type="button" className="tb-ph-btn" onClick={() => openBoard(true)}>
-      <MapIcon size={18} /> Board
-    </button>
-  );
-  const skipButton = pending && (
-    <button type="button" className="tb-ph-btn" onClick={() => setArmed({ choice, action: 'skip' })}>
-      Skip
-    </button>
-  );
-
+  const hand = play.reviving ? me!.discard : me?.rack ?? [];
   const actions = () => {
-    if (armedAction) {
+    const { ask } = play;
+    if (onGoOn) return <button type="button" className="tb-btn is-main" onClick={onGoOn}><Check size={18} aria-hidden="true" /> Seen it, go on</button>;
+    if (ask?.action) {
       return (
         <>
-          <button type="button" className="tb-ph-btn is-square" aria-label="Cancel" onClick={() => setArmed(null)}>
-            <X size={20} />
-          </button>
-          <button type="button" className="tb-ph-btn is-main" onClick={armedAction === 'draw' ? onDraw : onSkip}>
-            {armedAction === 'draw' ? `Draw ${drawCount} and end turn` : 'Skip this effect'}
-          </button>
+          <button type="button" className="tb-btn is-square" aria-label="Go back" onClick={play.cancel}><X size={22} aria-hidden="true" /></button>
+          <button type="button" className="tb-btn is-main" onClick={play.confirm}>{ask.action}</button>
         </>
       );
     }
-    if (pickedBase && info) {
-      return (
-        <>
-          <button type="button" className="tb-ph-btn is-square" aria-label="Pick another base" onClick={() => setPicked(null)}>
-            <X size={20} />
-          </button>
-          <button type="button" className="tb-ph-btn is-main" onClick={() => onChooseBase(pickedBase)}>
-            {info.action}
-          </button>
-        </>
-      );
-    }
+    if (!me) return onTakeSeat ? <button type="button" className="tb-btn" onClick={onTakeSeat}><UserPlus size={18} aria-hidden="true" /> Take a seat</button> : result;
+    const skip = play.canAct && state.pending && !play.tile && <button type="button" className="tb-btn" onClick={() => play.arm('skip')}>Skip</button>;
+    if (play.tile) return <button type="button" className="tb-btn" onClick={() => play.pickTile(null)}><ArrowLeft size={18} aria-hidden="true" /> Another troop</button>;
     if (boardOpen) {
-      return (
-        <>
-          {!selectedTile && skipButton}
-          <button
-            type="button"
-            className="tb-ph-btn"
-            onClick={() => {
-              if (selectedTile) onSelect(null);
-              openBoard(false);
-            }}
-          >
-            <Layers size={18} /> {selectedTile ? 'Pick another troop' : 'Back to troops'}
-          </button>
-        </>
-      );
-    }
-    if (over) {
-      return (
-        <>
-          {boardButton}
-          <button type="button" className="tb-ph-btn is-main" onClick={onShowResult}><Trophy size={18} /> Result</button>
-        </>
-      );
-    }
-    if (reviving) {
-      return (
-        <>
-          {boardButton}
-          {skipButton}
-          <button type="button" className="tb-ph-btn is-main" disabled={!reviveTile} onClick={() => reviveTile && onRevive(reviveTile.id)}>
-            {reviveTile ? `Revive ${TROOP_DEFS[reviveTile.kind].name}` : 'Revive'}
-          </button>
-        </>
-      );
-    }
-    if (needsBase) {
-      return (
-        <>
-          {skipButton}
-          <button type="button" className="tb-ph-btn is-main" onClick={() => openBoard(true)}><MapIcon size={18} /> Show board</button>
-        </>
-      );
+      return <>{skip}<button type="button" className="tb-btn" onClick={() => setOpened(false)}><Layers size={18} aria-hidden="true" /> {play.reviving ? 'Lost troops' : 'Your troops'}</button>{result}</>;
     }
     return (
       <>
-        {boardButton}
-        {skipButton}
-        {!pending && (
-          <button type="button" className="tb-ph-btn is-main" disabled={!canDraw} onClick={() => setArmed({ choice, action: 'draw' })}>
-            <Plus size={18} />
-            {me.reserve.length === 0 ? 'Bag is empty' : me.rack.length >= MAX_RACK_SIZE ? 'Rack is full' : `Draw ${drawCount}`}
+        <button type="button" className={`tb-btn${needsBase ? ' is-main' : ''}`} onClick={() => setOpened(true)}><MapIcon size={18} aria-hidden="true" /> Board</button>
+        {skip}
+        {play.canAct && !state.pending && (
+          <button type="button" className="tb-btn is-main" disabled={!play.draws} onClick={() => play.arm('draw')}>
+            {play.draws ? <><Plus size={18} aria-hidden="true" /> Draw {play.draws}</> : me.rack.length >= MAX_RACK_SIZE ? 'Your hand is full' : 'Your bag is empty'}
           </button>
         )}
+        {result}
       </>
     );
   };
 
-  const squad = (idx: 0 | 1) => {
-    const p = state.players[idx];
+  const squad = (i: 0 | 1) => {
+    const p = state.players[i];
     return (
-      <div className={`tb-ph-squad is-${idx === 0 ? 'blue' : 'red'}`}>
-        <div className="tb-ph-squad-name">
-          <b>{idx === seat && isYou ? 'You' : p.name}</b>
-          <small>{p.rack.length} in rack · {p.reserve.length} in bag</small>
-        </div>
-        {idx === rival && (
-          <span className="tb-ph-backs" aria-hidden="true">
-            {p.rack.map((tile) => (
-              <img key={tile.id} src={getTroopBackUrl(idx)} alt="" className={p.pinnedTileId === tile.id ? 'is-pinned' : undefined} />
-            ))}
-          </span>
-        )}
-        <button type="button" className="tb-ph-btn" disabled={p.discard.length === 0} onClick={() => onShowDiscard(idx)}>
-          Discard {p.discard.length}
-        </button>
+      <div key={p.id} className={`tb-ph-squad ${i === 0 ? 'is-blue' : 'is-red'}`}>
+        <b>{i === reader ? 'You' : p.name}</b>
+        <span>{p.rack.length} in hand{p.pinnedTileId ? ', 1 locked' : ''} · {p.reserve.length} in the bag</span>
+        <button type="button" className="tb-btn" disabled={p.discard.length === 0} onClick={() => onShowLost(i)}>{p.discard.length} lost</button>
       </div>
     );
   };
 
-  const rack = reviving ? me.discard : me.rack;
   return (
-    <div className="tb-ph" data-board={boardOpen}>
+    <div className="tb-ph">
       <header className="tb-ph-top">
-        {([0, 1] as const).map((idx) => {
-          const p = state.players[idx];
-          return (
-            <div
-              key={p.id}
-              className={`tb-ph-score is-${idx === 0 ? 'blue' : 'red'}${state.currentPlayerIndex === idx && !over ? ' is-turn' : ''}`}
-              role="img"
-              aria-label={`${p.name}: ${p.medals} of ${state.medalGoal} medals`}
-            >
-              <img src={idx === 0 ? HQ_STAR_BLUE_URL : HQ_STAR_RED_URL} alt="" />
-              <span>{idx === seat && isYou ? 'You' : p.name}</span>
-              <b><img src={MEDAL_IMAGE_URL} alt="" />{p.medals}/{state.medalGoal}</b>
-            </div>
-          );
-        })}
+        {state.players.map((p, i) => (
+          <div
+            key={p.id} className={`tb-ph-score ${i === 0 ? 'is-blue' : 'is-red'}`} data-turn={(state.currentPlayerIndex === i && !over) || undefined}
+            role="img" aria-label={`${i === reader ? 'You' : p.name}: ${p.medals} of ${state.medalGoal} medals`}
+          >
+            <span>{i === reader ? 'You' : p.name}</span>
+            <b><img src={MEDAL_IMAGE_URL} alt="" />{p.medals}/{state.medalGoal}</b>
+          </div>
+        ))}
         {menu}
       </header>
 
-      <div className="tb-ph-prompt" data-active={canAct}>
-        {selectedTile && <img src={getTroopImageUrl(seat, selectedTile.kind)} alt="" />}
-        <div>
-          <p role="status">{pickedBase ? 'Use this base?' : prompt}</p>
-          {info
-            ? info.lines.map((line) => <small key={line}>{line}</small>)
-            : selectedTile && <small>{TROOP_DEFS[selectedTile.kind].shortEffect}</small>}
-          {hqAtRisk && !info && (
-            <small className="tb-ph-warn"><AlertTriangle size={13} /> {isYou ? 'Your' : `${me.name}’s`} HQ can be reached</small>
-          )}
+      <div ref={promptBox} className="tb-ph-prompt">{prompt}</div>
+
+      {/* It stays there behind the hand, so that it can show what has moved since. */}
+      <main className="tb-ph-board tb-board-fit" data-off={!boardOpen || undefined}>
+        <ToyBattleBoard
+          {...board} landscape={landscape} big pickedBaseId={play.baseId} pickedTile={play.tile}
+          onBaseClick={(base) => (play.targets.has(base.id) ? play.pickBase(base.id) : onInspectBase(base))}
+        />
+      </main>
+      {!boardOpen && me && (
+        <div className="tb-ph-hold">
+          <main className="tb-ph-hand" aria-label={play.reviving ? 'Your lost troops' : 'Your troops'}>
+            {play.placing && !play.reviving && hand.length > 0 && (
+              <div className="tc-theme" data-theme="arcade">
+                <CoachTip tips={tips} id="hand" title="Your troops">Tap one to see where it can go and what it does there. You still decide after that.</CoachTip>
+              </div>
+            )}
+            {hand.length ? hand.map(card) : <p>{play.canAct ? 'You have no troops in your hand.' : 'No troops in your hand.'}</p>}
+          </main>
+          <section className="tb-ph-squads" aria-label="Both armies">{squad(rivalOf(seat!))}{squad(seat!)}</section>
         </div>
-      </div>
-
-      {boardOpen ? (
-        <main className="tb-ph-board tb-board-fit">
-          <ToyBattleBoard
-            {...board}
-            state={state}
-            landscape={landscape}
-            pickedBaseId={pickedBase?.id}
-            onBaseClick={(base) => (targets.has(base.id) ? setPicked({ choice, base }) : onInspectBase(base))}
-          />
-        </main>
-      ) : (
-        <main className="tb-ph-rack" aria-label={reviving ? 'Discarded troops' : `${me.name} troops`}>
-          {rack.length ? rack.map(card) : <p>No troops left. {me.reserve.length ? 'Draw from the bag.' : ''}</p>}
-        </main>
-      )}
-
-      {!boardOpen && (
-        <section className="tb-ph-squads" aria-label="Squads">
-          {squad(rival)}
-          {squad(seat)}
-          <button type="button" className="tb-ph-log" onClick={onShowLog} aria-label="Open the battle log">
-            <ScrollText size={16} /> <span>{state.log[0]?.message}</span>
-          </button>
-        </section>
       )}
 
       <footer className="tb-ph-actions">{actions()}</footer>
-      {logDrawer}
     </div>
   );
 };

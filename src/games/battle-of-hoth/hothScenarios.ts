@@ -2,7 +2,7 @@
  * Deployments taken from the local Tabletop Simulator workshop save
  * "Star Wars Battle of Hoth". Coordinates are the mod's piece positions
  * snapped onto the 10 by 7 snowfield. The epic mission uses the wider map.
- * Briefings are short restatements of the setup numbers. No workshop art.
+ * Briefings say in plain words who begins and how each side wins. No workshop art.
  */
 
 export type TerrainKind =
@@ -118,7 +118,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "scout-mission",
     name: "Imperial Scout Mission",
-    briefing: "Rebels open with 4 orders, the Empire with 3. The Rebellion moves first. First to 4 medals. A destroyed probe droid is worth 2 medals to the Rebellion.",
+    briefing: "The Rebellion begins. 4 medals win. A destroyed unit of Probe Droids brings the Rebellion 2 medals.",
     rebelHand: 4,
     empireHand: 3,
     rebelGoal: 4,
@@ -298,7 +298,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "speeder-counter",
     name: "Snowspeeder Counter-Attack",
-    briefing: "Both sides draw 4 orders. The Rebellion moves first. First to 4 medals.",
+    briefing: "The Rebellion begins. 4 medals win.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 4,
@@ -486,7 +486,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "enemy-spotted",
     name: "Enemy Spotted",
-    briefing: "Both sides draw 4 orders. The Empire moves first. First to 5 medals. Destroying the AT-AT is worth 2 medals to the Rebellion.",
+    briefing: "The Empire begins. 5 medals win. The AT-AT brings the Rebellion 2 medals.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -707,7 +707,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "successful-landings",
     name: "Successful Landings",
-    briefing: "Both sides draw 4 orders. The Empire moves first. First to 4 medals. The building the Rebels already hold is worth 1 medal while a Rebel unit stays on it.",
+    briefing: "The Empire begins. 4 medals win. The Rebellion has 1 medal as long as one of its units stands on the marked building.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 4,
@@ -905,7 +905,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "hill-alpha",
     name: "Hill Alpha Defense",
-    briefing: "Both sides draw 5 orders. The Empire moves first. First to 5 medals. The wreckage the Rebels already hold is worth 2 medals while a Rebel unit stays on it.",
+    briefing: "The Empire begins. 5 medals win. The Rebellion has 2 medals as long as one of its units stands on the marked wreckage.",
     rebelHand: 5,
     empireHand: 5,
     rebelGoal: 5,
@@ -1118,7 +1118,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "retrieve-data",
     name: "Retrieve Imperial Data",
-    briefing: "Both sides draw 4 orders. The Rebellion moves first. First to 5 medals. Rebel infantry on the shuttle wreck score 1 medal at the start of each Rebel turn they still hold it. Each Imperial infantry unit removed from the field returns on the Empire baseline at the end of the Empire's next turn.",
+    briefing: "The Rebellion begins. 5 medals win. Does Rebel infantry stand on the marked shuttle wreck when a Rebel turn begins? Then the Rebellion wins 1 medal, every time. Destroyed Snowtroopers come back at the top edge of the map, at the end of the next Imperial turn.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -1338,7 +1338,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "outpost-attack",
     name: "Outpost Attack",
-    briefing: "Both sides draw 4 orders. The Empire moves first. First to 5 medals. The outpost building becomes a permanent Imperial medal the moment an Imperial unit enters it. The Rebellion starts with 5 air tokens. After the last token is spent, they may once deploy two snowspeeders on their baseline instead of playing an order.",
+    briefing: "The Empire begins. 5 medals win. The first Imperial unit that enters the marked outpost wins 1 medal, for good. After 5 Rebel turns the Rebellion may once bring in two units of Snowspeeders instead of playing a card.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -1621,7 +1621,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "medevac",
     name: "Medevac",
-    briefing: "Both sides draw 4 orders. The Empire moves first. First to 5 medals. Retreats in this battle step away from the attacker. A Rebel unit may carry the officer medal. The Empire wins by moving onto that medal, and the Rebellion wins by carrying it off the left edge.",
+    briefing: "The Empire begins. 5 medals win. A Rebel officer waits for help (the gold star). A Rebel unit on his hex carries him along. If it leaves the map at a marked hex, the Rebellion wins at once. If an Imperial unit reaches him while he is alone, the Empire wins at once. A purple arrow pushes units away from the attacker in this mission.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -1839,7 +1839,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "securing-positions",
     name: "Securing Defensive Positions",
-    briefing: "Both sides draw 4 orders. The Rebellion moves first. First to 4 medals. The Rebellion also wins at once when Rebel units stand on all three marked hexes together.",
+    briefing: "The Rebellion begins. 4 medals win. The Rebellion also wins at once when its units stand on all three marked hexes at the same time.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 4,
@@ -2095,7 +2095,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "shield-generators",
     name: "Shield Generators",
-    briefing: "Both sides draw 4 orders. The Empire moves first. The Rebellion needs 5 medals. The Empire wins at once when both shield generators are destroyed. Only a blast symbol destroys a generator. Imperial eliminations do not score medals.",
+    briefing: "The Empire begins. The Rebellion wins with 5 medals. The Empire wins when both shield generators are destroyed, and only a blast does that. It gets no medals for destroyed units.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -2352,7 +2352,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "rebel-breakout",
     name: "Rebel Breakout",
-    briefing: "Rebels open with 3 orders, the Empire with 4. The Rebellion moves first. First to 5 medals. A Rebel unit that leaves through the Imperial baseline scores 1 medal. A destroyed probe droid is worth 1 medal. Ridges are steep: stepping onto one costs 2 hexes unless the unit is already on a ridge.",
+    briefing: "The Rebellion begins. 5 medals win. A Rebel unit that leaves the map at the top edge wins 1 medal. A destroyed unit of Probe Droids brings the Rebellion 1 medal. The ridges are steep: a step up costs 2 hexes, but not from one ridge to the next.",
     rebelHand: 3,
     empireHand: 4,
     rebelGoal: 5,
@@ -2590,7 +2590,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "under-siege",
     name: "Under Siege",
-    briefing: "Both sides draw 5 orders. The Empire moves first. First to 4 medals. One Imperial infantry unit on a marked base hex is worth 1 medal while it stays there. Retreats step away from the attacker. Either side may pass, discard its hand, and draw one fewer order.",
+    briefing: "The Empire begins. 4 medals win. The Empire has 1 medal as long as one of its infantry units stands on a marked hex of the base. A purple arrow pushes units away from the attacker in this mission. Instead of playing a card, both sides may pass: all their cards go, and one fewer comes in.",
     rebelHand: 5,
     empireHand: 5,
     rebelGoal: 4,
@@ -2830,7 +2830,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "enter-echo-base",
     name: "Enter Echo Base",
-    briefing: "Both sides draw 4 orders. The Empire moves first. The Rebellion needs 5 medals and also wins by destroying every AT-AT. The Empire wins by walking 3 infantry off the marked base hexes, and does not score medals for Rebel losses. At the end of each Imperial turn, the Empire may deploy one snowtrooper beside a living AT-AT.",
+    briefing: "The Empire begins. The Rebellion wins with 5 medals, or when every AT-AT is destroyed. The Empire wins when 3 of its infantry units have left the map at the marked hexes. It gets no medals for destroyed units. At the end of each Imperial turn, new Snowtroopers may land next to an AT-AT.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -3033,7 +3033,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "protect-transports",
     name: "Protect Rebel Transports",
-    briefing: "Both sides draw 4 orders. The Empire moves first. The Rebellion needs 3 medals and does not score for Imperial losses. The ion cannon gains 1 charge at the end of each Rebel turn, up to 3. With 3 charges the Rebellion may skip the order, score 1 medal, and clear the charges. The Empire wins at once if a blast destroys the cannon, and does not score for Rebel losses.",
+    briefing: "The Empire begins. The Rebellion wins with 3 medals from the ion cannon. The cannon charges at the end of each Rebel turn. With 3 charges the Rebellion may fire it instead of playing a card, for 1 medal. The Empire wins when it destroys the cannon, and only a blast does that. Destroyed units bring no medals here.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 3,
@@ -3289,7 +3289,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "south-gate",
     name: "South Gate Retreat",
-    briefing: "Rebels open with 5 orders, the Empire with 4. The Rebellion moves first and needs 5 medals. Rebel infantry may leave through the two marked exit hexes for 1 medal each. Imperial losses do not score. The Empire wins at once after eliminating 4 Rebel infantry units.",
+    briefing: "The Rebellion begins. It wins with 5 medals. Each Rebel infantry unit that leaves the map at a marked hex brings 1. The Empire wins when it has destroyed 4 units of Echo Troopers. Destroyed Imperial units bring no medals here.",
     rebelHand: 5,
     empireHand: 4,
     rebelGoal: 5,
@@ -3539,7 +3539,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "echo-evacuation",
     name: "Echo Base Evacuation",
-    briefing: "Both sides draw 4 orders. The Rebellion moves first. First to 5 medals. A Rebel unit that leaves through the Imperial baseline scores 1 medal. The side that holds the marked ridge draws one extra order at the end of its turn. Losing that ridge discards one order.",
+    briefing: "The Rebellion begins. 5 medals win. A Rebel unit that leaves the map at the top edge wins 1 medal. The side on the marked ridge draws 1 more card at the end of its turn. If it loses the ridge, it gives 1 card away.",
     rebelHand: 4,
     empireHand: 4,
     rebelGoal: 5,
@@ -3776,7 +3776,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "last-stand",
     name: "Last Stand",
-    briefing: "Both sides draw 5 orders. The Rebellion moves first. First to 5 medals. An Imperial unit that enters the marked ridge keeps 2 medals. A Rebel unit on the marked edge hex may leave the board for 1 medal. Retreats step away from the attacker. Either side may pass, discard its hand, and draw one fewer order.",
+    briefing: "The Rebellion begins. 5 medals win. The first Imperial unit on the marked ridge wins 2 medals, for good. A Rebel unit that leaves the map at the marked hex on the edge wins 1 medal. A purple arrow pushes units away from the attacker in this mission. Instead of playing a card, both sides may pass: all their cards go, and one fewer comes in.",
     rebelHand: 5,
     empireHand: 5,
     rebelGoal: 5,
@@ -4052,7 +4052,7 @@ export const WORKSHOP_SCENARIOS: readonly WorkshopScenario[] = [
   {
     id: "assault-on-hoth",
     name: "Assault on Hoth",
-    briefing: "Epic map. Both sides draw 6 orders. The Empire moves first. First to 10 medals. A blast destroys a shield generator or the ion cannon and scores 2 medals for the Empire. The ion cannon gains 1 charge at the end of each Rebel turn, up to 4. With 4 charges the Rebellion may skip the order, score 1 medal, and clear the charges. Elite snowspeeders that begin inside buildings cannot attack until they move out.",
+    briefing: "The big battle, for a long evening. The Empire begins. 10 medals win. Each shield generator and the ion cannon bring the Empire 2 medals, and only a blast destroys them. The ion cannon charges at the end of each Rebel turn. With 4 charges the Rebellion may fire it instead of playing a card, for 1 medal. Snowspeeders that start inside a building must move out before they can fire.",
     rebelHand: 6,
     empireHand: 6,
     rebelGoal: 10,

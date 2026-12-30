@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { BellRing, ChevronLeft, ChevronRight, Lightbulb, Tv } from 'lucide-react';
-import { readSaved, writeSaved } from './saved';
+import { getRoomCodeFromUrl } from './lanSync';
+import { readSaved, thisDeal, writeSaved } from './saved';
 import './partyCoach.css';
 
 export { savedPlayerName, savePlayerName } from './saved';
@@ -28,10 +29,12 @@ export function useSavedFlag(key: string, fallback: boolean): [boolean, (next: b
  * Something this device remembers for one match: a page that was closed or reloaded carries on where
  * it was, and the next match starts with a clean sheet.
  */
-export function useMatchMemory<T>(key: string, match: string | number, start: T): [T, (next: T) => void] {
+export function useMatchMemory<T>(key: string, seed: string | number, start: T): [T, (next: T) => void] {
+  // In a room everybody has the same seed, dealt at random. On one device the same one may come twice.
+  const match = getRoomCodeFromUrl() ? String(seed) : `${seed}/${thisDeal()}`;
   const recall = (): T => {
     try {
-      const saved = JSON.parse(readSaved(key) ?? 'null') as { match: string | number; value: T } | null;
+      const saved = JSON.parse(readSaved(key) ?? 'null') as { match: string; value: T } | null;
       return saved?.match === match ? saved.value : start;
     } catch {
       return start;
@@ -49,7 +52,7 @@ export function useMatchMemory<T>(key: string, match: string | number, start: T)
 /** A short buzz, on phones that can. iPhones ignore it, so never rely on it alone. */
 export function buzz(pattern: number | number[] = 18) {
   try {
-    navigator.vibrate?.(pattern);
+    if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(pattern);
   } catch {
     // Some browsers only allow it after a tap.
   }

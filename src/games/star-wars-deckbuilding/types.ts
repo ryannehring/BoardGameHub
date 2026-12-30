@@ -168,7 +168,6 @@ export interface CardReward {
   /** "Exile N cards" (not "up to"): Gauntlet Dropship */
   exileExactly?: number;
   freeFactionPurchase?: boolean;
-  summary: string;
 }
 
 export interface CardDef {
@@ -184,7 +183,7 @@ export interface CardDef {
   hp?: number; // Capital Ships only
   traits: CardTrait[];
   copiesInGalaxy: number; // 0 for starters / Outer Rim Pilots
-  targetValue?: number; // Printed bounty/sabotage target in Galaxy Row (Units only)
+  targetValue?: number; // Printed attack that it takes in the galaxy row (units only)
   reward?: CardReward; // Printed reward when defeated in Galaxy Row
   effect: CardEffectId;
   /** Optional numeric params for choice-res-or-repair (e.g. Landing Craft 4/4, Transport 1/2, Nebulon-B 3/3) */
@@ -281,6 +280,10 @@ export interface PlayerState {
   destroyedBaseIds: string[]; // Own bases destroyed by the opponent
   pendingDiscardNextTurn: number; // Forced discards from opponent's cards (in Local 2P privacy mode)
   pendingYavin4FromDiscard: number; // Yavin 4 triggers tied to deferred discards
+  /** The cards that ask for those discards, so that the question can name them. */
+  pendingDiscardFrom?: string[];
+  /** The computer plays for somebody who is away. The seat stays theirs. */
+  standIn?: boolean;
   /** Personal exile pile (Clone Wars rules). Missing = shared `state.exiled` pile (original rules). */
   exile?: CardInstance[];
   /** Mygeeto: resources kept from the end of this player's last turn */
@@ -327,6 +330,8 @@ export interface MatchSettings {
   factions?: { empire: FactionId; rebel: FactionId };
   /** Clone Wars optional rule: pay a neutral row card's cost to discard it */
   payOffNeutral?: boolean;
+  /** Everybody sees their own cards on their own device, so a forced discard is asked at once. */
+  ownScreens?: boolean;
 }
 
 export type RecoverFilter = 'trooper' | 'bounty-hunter' | 'unique-unit';
@@ -345,6 +350,8 @@ export type PendingPrompt =
       rewardDraw?: number;
       rewardRepair?: number;
       sourceCardUid?: string;
+      /** The cards of the opponent that ask for it */
+      sourceName?: string;
       canCancel?: boolean;
       triggerYavin4For?: Faction;
     }
@@ -509,8 +516,10 @@ export interface GameActionEvent {
   detail: string;
   cardDefId?: string;
   baseDefId?: string;
-  /** Enriched 2-card clash metadata for Combat Cutscene Pop-up */
+  /** Every hit on a base, a ship or a row card tells who hit what, for the scene */
   attackerCardDefIds?: string[];
+  /** A base did it: Death Star, Yavin 4, Rodia */
+  attackerBaseDefId?: string;
   targetCardDefId?: string;
   targetBaseDefId?: string;
   damageDealt?: number;
@@ -519,6 +528,10 @@ export interface GameActionEvent {
   targetHpAfter?: number;
   targetMaxHp?: number;
   targetDestroyed?: boolean;
+  /** It was a card in the galaxy row, not one that lay in front of somebody */
+  targetInRow?: boolean;
+  /** How many bases of that seat have fallen, this one included */
+  basesLost?: number;
 }
 
 export interface BattleLogEntry {
@@ -550,6 +563,8 @@ export interface StarWarsDeckState {
   winner: Faction | null;
   winReason: string | null;
   log: BattleLogEntry[];
+  /** The first log entry that is a move of the player on turn, after what happens by itself at the start */
+  turnBegan?: number;
   recentEvents: GameActionEvent[];
   nextUid: number;
   nextLogId: number;

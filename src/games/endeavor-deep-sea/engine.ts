@@ -1,14 +1,11 @@
 import { createSeededRng, generateCryptoSeed, resolveGameSeed, shuffleArray } from '../../hub/random';
 import {
-  ALL_JOURNALS,
   ANCHOR_JOURNALS,
   ATTRIBUTES,
   BONUS_GOALS,
-  COLUMN_LETTERS,
   DATA_VERSION,
   DIVE_TOKENS,
   REGULAR_JOURNALS,
-  SCENARIOS,
   SETBACKS,
   SPECIALISTS,
   ZONES,
@@ -24,30 +21,27 @@ import {
 import type {
   ActionChoice,
   AttributeId,
+  BonusGoalDef,
   CreateEndeavorOptions,
   EndeavorState,
   FieldSymbol,
   GameAction,
+  GameEvent,
   GoalOptionDef,
   GoalRule,
   GoalScoring,
   ImpactHexDef,
   ImpactSource,
+  OwnedSpecialist,
   PlacedZone,
   PlayerState,
   Reward,
   ScenarioDef,
   ScenarioGoalDef,
   ScoreBreakdown,
+  TeamGoal,
   ZoneDef,
 } from './types';
-
-function nextRand(state: EndeavorState): number {
-  const rng = createSeededRng(state.rngSeed);
-  const val = rng.next();
-  state.rngSeed = rng.getState();
-  return val;
-}
 
 function seededShuffle<T>(state: EndeavorState, items: readonly T[]): T[] {
   const rng = createSeededRng(state.rngSeed);
@@ -56,8 +50,13 @@ function seededShuffle<T>(state: EndeavorState, items: readonly T[]): T[] {
   return res;
 }
 
-function pushLog(state: EndeavorState, msg: string): void {
-  state.log = [msg, ...state.log].slice(0, 60);
+const MAX_EVENTS = 240;
+
+function addEvent(state: EndeavorState, event: Omit<GameEvent, 'id' | 'round'>): GameEvent {
+  const events = state.events ?? [];
+  const added: GameEvent = { id: (events.at(-1)?.id ?? 0) + 1, round: state.round, ...event };
+  state.events = [...events, added].slice(-MAX_EVENTS);
+  return added;
 }
 
 function allocUid(state: EndeavorState, prefix: string): string {
@@ -249,6 +248,8 @@ export function createGame(options: CreateEndeavorOptions): EndeavorState {
     state.sharedLinksCount[idx] = 0;
   });
 
+  addEvent(state, { kind: 'start', seat: 0 });
+
   // Apply starting Arrival Bonus of Launch Zone
   const launchDef = zoneFor(state, launchZoneId);
   for (let i = 0; i < state.players.length; i++) {
@@ -260,8 +261,6 @@ export function createGame(options: CreateEndeavorOptions): EndeavorState {
   if (mode === 'coop' || mode === 'solo') {
     revealRoundCoopCard(state);
   }
-
-  pushLog(state, `${scenario.name} begins! Round 1/${maxRounds} — Recruitment Phase.`);
   return state;
 }
 
@@ -283,70 +282,137 @@ function revealRoundCoopCard(state: EndeavorState): void {
   if (!card) return;
   if (card.kind === 'bonus') {
     state.activeBonusGoals.push(card.id);
-    const def = BONUS_GOALS.find((b) => b.id === card.id);
-    pushLog(state, `Bonus Goal revealed: ${def?.title ?? card.id} — ${def?.description ?? ''}`);
+    addEvent(state, { kind: 'bonus', card: card.id });
   } else {
     state.triggeredSetbacks.push(card.id);
     applySetback(state, card.id);
   }
 }
 
+/* ==================== SETBACKS (as printed on the cards) ==================== */
+
+/** Everybody, beginning with the player who starts the round */
+function seatsInOrder(state: EndeavorState): number[] {
+  return state.players.map((_, i) => (state.wavePlayer + i) % state.players.length);
+}
+
 function applySetback(state: EndeavorState, id: string): void {
-  const def = SETBACKS.find((s) => s.id === id);
-  pushLog(state, `Setback triggered: ${def?.title ?? id}! ${def?.description ?? ''}`);
+  addEvent(state, { kind: 'setback', card: id });
   switch (id) {
-    case 'setback-0': // Exhaustion: discard 1 staging disc
-      for (const p of state.players) {
-        if (p.stagingDiscs > 0) p.stagingDiscs -= 1;
+    case 'setback-0': // Exhaustion
+    case 'setback-4': {
+      // Government Intervention
+      const from = id === 'setback-0' ? 'conserve' : 'shallow';
+      for (const seat of seatsInOrder(state)) {
+        if (returnableDiscs(state, seat, from).length > 0) state.pending.push({ kind: 'return-disc', seat, from });
       }
       break;
-    case 'setback-1': // Tsunami: push vessels 1 col left if zone exists
-      for (const p of state.players) {
-        for (const v of p.vessels) {
-          const cur = state.zones.find((z) => z.zoneId === v.zoneId);
-          if (!cur) continue;
-          const left = state.zones.find((z) => z.depth === cur.depth && z.col === cur.col - 1);
-          if (left && vesselMayStop(state, left, p, v.id)) v.zoneId = left.zoneId;
-        }
+    }
+    case 'setback-1': // Tsunami
+      driftVessels(state, -1, 0);
+      break;
+    case 'setback-2': // Volcanic Activity
+      driftVessels(state, 0, -1);
+      break;
+    case 'setback-3': {
+      // Protected Waters
+      const depth3 = state.zones.filter((z) => z.depth === 3);
+      const most = Math.max(0, ...depth3.map((z) => Object.keys(z.discs).length));
+      const fullest = depth3.filter((z) => Object.keys(z.discs).length === most).map((z) => z.zoneId);
+      if (fullest.length === 1) closeZone(state, fullest[0]!);
+      else if (fullest.length > 1) {
+        state.pending.push({ kind: 'close-zone', seat: state.wavePlayer, options: fullest });
       }
       break;
-    case 'setback-2': // Volcanic Activity: vessels rise 1 depth if zone exists
-      for (const p of state.players) {
-        for (const v of p.vessels) {
-          const cur = state.zones.find((z) => z.zoneId === v.zoneId);
-          if (!cur) continue;
-          const up = state.zones.find((z) => z.col === cur.col && z.depth === cur.depth - 1);
-          if (up && vesselMayStop(state, up, p, v.id)) v.zoneId = up.zoneId;
-        }
-      }
-      break;
-    case 'setback-3': // Protected Waters: remove 1 dive token from each site
-      for (const z of state.zones) {
-        for (const site of openDiveSites(state, z)) {
-          state.diveDiscard.push(...takeDiveTokens(z, site.id, 1));
-        }
-      }
-      break;
-    case 'setback-4': // Gov Intervention: lose 2 research
-      for (const p of state.players) {
-        p.research = Math.max(0, p.research - 2);
-      }
-      break;
-    case 'setback-5': // Funding Shortage: reduce lowest non-zero attr by 1
-      for (const p of state.players) {
-        const nonZero = ATTRIBUTES.filter((attr) => p.attributes[attr] > 0);
-        if (nonZero.length > 0) {
-          nonZero.sort((x, y) => p.attributes[x] - p.attributes[y]);
-          p.attributes[nonZero[0]!] -= 1;
-        }
+    }
+    case 'setback-5': // Funding Shortage. A lowest track at 0 has nothing to lose.
+      for (const seat of seatsInOrder(state)) {
+        if (fundingOptions(state, seat).attrs.length > 0) state.pending.push({ kind: 'funding', seat });
       }
       break;
   }
 }
 
+/** Own discs a setback can take: from protected sites, or from any site at depth 1 or 2 */
+export function returnableDiscs(
+  state: EndeavorState,
+  seat: number,
+  from: 'conserve' | 'shallow'
+): { zoneId: string; siteId: string }[] {
+  return state.zones
+    .filter((z) => from === 'conserve' || z.depth <= 2)
+    .flatMap((z) => {
+      const def = zoneFor(state, z.zoneId);
+      return Object.entries(z.discs)
+        .filter(([siteId, owner]) => owner === seat && (from === 'shallow' || siteKindOf(def, siteId) === 'conserve'))
+        .map(([siteId]) => ({ zoneId: z.zoneId, siteId }));
+    });
+}
+
+/** The two ways to pay a Funding Shortage. No tracks: the lowest one is at 0 already. */
+export function fundingOptions(
+  state: EndeavorState,
+  seat: number
+): { attrs: AttributeId[]; crew: OwnedSpecialist[] } {
+  const player = state.players[seat]!;
+  const lowest = Math.min(...ATTRIBUTES.map((attr) => player.attributes[attr]));
+  return {
+    attrs: lowest > 0 ? ATTRIBUTES.filter((attr) => player.attributes[attr] === lowest) : [],
+    crew: player.specialists.filter((sp) => sp.senior && sp.defId !== 'team-leader'),
+  };
+}
+
+/** Every submarine goes two zones that way, or as far as it can. No arrival bonus. */
+function driftVessels(state: EndeavorState, cols: number, depths: number): void {
+  for (const seat of seatsInOrder(state)) {
+    const player = state.players[seat]!;
+    for (const v of player.vessels) {
+      const start = state.zones.find((z) => z.zoneId === v.zoneId);
+      if (!start) continue;
+      let stop: PlacedZone | undefined;
+      for (let step = 1; step <= 2; step++) {
+        const next = state.zones.find((z) => z.col === start.col + cols * step && z.depth === start.depth + depths * step);
+        if (!next || zoneFor(state, next.zoneId).noVessels) break;
+        if (vesselMayStop(state, next, player, v.id)) stop = next;
+      }
+      if (!stop) continue;
+      addEvent(state, { kind: 'drift', seat, zone: stop.zoneId, from: start.zoneId });
+      v.zoneId = stop.zoneId;
+    }
+  }
+}
+
+/** The zone goes away with its discs, and the next one of its stack takes its place. */
+function closeZone(state: EndeavorState, zoneId: string): void {
+  const index = state.zones.findIndex((z) => z.zoneId === zoneId);
+  const old = state.zones[index];
+  if (!old) return;
+  const nextId = state.zoneDecks[old.depth].shift();
+  const event = addEvent(state, { kind: 'close-zone', from: zoneId, ...(nextId ? { zone: nextId } : {}) });
+  for (const seat of seatsInOrder(state)) {
+    const n = Object.values(old.discs).filter((owner) => owner === seat).length;
+    if (n > 0) grantRewards(state, seat, [{ kind: 'disc', n }], undefined, event);
+  }
+  if (!nextId) {
+    old.discs = {};
+    return;
+  }
+  state.diveDiscard.push(...old.diveTokens);
+  state.zones[index] = createPlacedZone(state, nextId, old.col, old.depth);
+  for (const player of state.players) {
+    for (const v of player.vessels) if (v.zoneId === zoneId) v.zoneId = nextId;
+  }
+}
+
 /* ==================== REWARD & ATTRIBUTE ENGINE ==================== */
 
-function advanceAttribute(state: EndeavorState, seat: number, attr: AttributeId, amount = 1): void {
+function advanceAttribute(
+  state: EndeavorState,
+  seat: number,
+  attr: AttributeId,
+  amount = 1,
+  event = state.events?.at(-1)
+): void {
   const player = state.players[seat];
   if (!player) return;
   for (let i = 0; i < amount; i++) {
@@ -354,11 +420,11 @@ function advanceAttribute(state: EndeavorState, seat: number, attr: AttributeId,
     if (cur >= 12) {
       // Loop back to 10 and gain Impact!
       player.attributes[attr] = 10;
-      grantImpact(state, seat, 1);
+      grantImpact(state, seat, 1, undefined, event);
     } else {
       player.attributes[attr] = cur + 1;
       if (player.attributes[attr] === 10) {
-        grantImpact(state, seat, 1);
+        grantImpact(state, seat, 1, undefined, event);
       }
     }
     if (attr === 'ingenuity') {
@@ -380,7 +446,7 @@ function checkVesselUnlock(state: EndeavorState, seat: number): void {
     } else {
       const lz = state.zones.find((z) => z.zoneId === scenario.launchZoneId) ?? state.zones[0]!;
       player.vessels.push({ id: allocUid(state, 'v'), zoneId: lz.zoneId });
-      pushLog(state, `${player.name} unlocked Vessel #${player.vesselsUnlocked} at ${zoneFor(state, lz.zoneId).name}!`);
+      addEvent(state, { kind: 'launch', seat, zone: lz.zoneId, n: player.vessels.length });
       grantRewards(state, seat, zoneFor(state, lz.zoneId).arrivalBonus, zoneSource(state, lz.zoneId, 'zone'));
     }
   }
@@ -426,20 +492,20 @@ export function impactHexBlock(
     if (own && own.group !== hex.group) return 'Your markers are on the other dolphin';
   }
   if (hex.onlyFromZone && !(source?.direct && source.zoneId === hex.onlyFromZone)) {
-    return `Only for Impact gained directly from the ${zoneFor(state, hex.onlyFromZone).name} zone`;
+    return `Only for a marker that ${zoneFor(state, hex.onlyFromZone).name} itself brings`;
   }
   if (hex.opensWithZone && !state.zones.some((z) => z.zoneId === hex.opensWithZone)) {
-    return `Closed until the ${zoneFor(state, hex.opensWithZone).name} is discovered`;
+    return `Closed until somebody discovers ${zoneFor(state, hex.opensWithZone).name}`;
   }
   if (hex.depths) {
     const depths = source
       ? [source.depth]
       : (player?.vessels ?? []).map((v) => state.zones.find((z) => z.zoneId === v.zoneId)?.depth ?? 0);
     if (!hex.depths.some((d) => depths.includes(d))) {
-      return source ? `This Impact goes in the row of depth ${source.depth}` : 'You have no Vessel at this depth';
+      return source ? `This marker goes in the row of depth ${source.depth}` : 'You have no submarine at this depth';
     }
   }
-  if (hex.onlyWhenFull && hexes.some((o) => !o.infinite && !taken(o.id))) return 'Opens once every other hex is taken';
+  if (hex.onlyWhenFull && hexes.some((o) => !o.infinite && !taken(o.id))) return 'Opens when all the other spaces are taken';
   return null;
 }
 
@@ -523,13 +589,25 @@ export function impactClusters(state: EndeavorState, seat: number): number[] {
   return sizes.sort((x, y) => y - x);
 }
 
-function grantImpact(state: EndeavorState, seat: number, count = 1, source?: ImpactSource): void {
+function grantImpact(
+  state: EndeavorState,
+  seat: number,
+  count = 1,
+  source?: ImpactSource,
+  event = state.events?.at(-1)
+): void {
   const printed = Boolean(scenarioFor(state).printed);
+  noteReward(event, seat, { kind: 'impact', n: count });
   for (let i = 0; i < count; i++) {
     // In printed missions an Impact without a legal hex is dropped when its turn comes
     if (printed) state.pending.push({ kind: 'impact', seat, ...(source ? { source } : {}) });
     else if (availableImpactHexes(state).length > 0) state.pending.push({ kind: 'impact', seat });
   }
+}
+
+/** Remember with the event what it brought, so that everybody can be told */
+function noteReward(event: GameEvent | undefined, seat: number, reward: Reward): void {
+  if (event) (event.got ??= []).push({ seat, reward });
 }
 
 function addMilestone(state: EndeavorState, key: string, seat: number): void {
@@ -542,39 +620,46 @@ export function grantRewards(
   state: EndeavorState,
   seat: number,
   rewards: Reward[],
-  source?: ImpactSource
+  source?: ImpactSource,
+  event = state.events?.at(-1)
 ): void {
   const player = state.players[seat];
   if (!player) return;
   for (const r of rewards) {
     switch (r.kind) {
       case 'attr':
-        advanceAttribute(state, seat, r.attr, r.n ?? 1);
+        noteReward(event, seat, r);
+        advanceAttribute(state, seat, r.attr, r.n ?? 1, event);
         break;
       case 'anyAttr':
+        noteReward(event, seat, r);
         state.pending.push({ kind: 'any-attr', seat });
         break;
       case 'lowestAttr': {
         const minVal = Math.min(...ATTRIBUTES.map((at) => player.attributes[at]));
         const lowest = ATTRIBUTES.filter((at) => player.attributes[at] === minVal);
         if (lowest.length === 1) {
-          advanceAttribute(state, seat, lowest[0]!, 1);
+          noteReward(event, seat, { kind: 'attr', attr: lowest[0]! });
+          advanceAttribute(state, seat, lowest[0]!, 1, event);
         } else {
+          noteReward(event, seat, r);
           state.pending.push({ kind: 'lowest-attr', seat, options: lowest });
         }
         break;
       }
       case 'research':
-        player.research = Math.min(12, player.research + r.n);
+        gainResearch(state, seat, r.n, event);
         break;
       case 'impact':
-        grantImpact(state, seat, r.n ?? 1, source);
+        grantImpact(state, seat, r.n ?? 1, source, event);
         break;
       case 'disc':
+        noteReward(event, seat, r);
         player.stagingDiscs += r.n ?? 1;
         break;
       case 'promote':
         if (player.specialists.some((s) => !s.senior)) {
+          noteReward(event, seat, r);
           state.pending.push({ kind: 'promote', seat });
         }
         break;
@@ -601,14 +686,23 @@ export function grantRewards(
               ...(r.notToDepth ? { notToDepth: r.notToDepth } : {}),
             },
           ],
-          sourceLabel: `Bonus ${r.action}`,
+          sourceLabel: 'Bonus',
         });
         break;
       case 'field':
+        noteReward(event, seat, r);
         player.bonusFields.push(r.field);
         break;
     }
   }
+}
+
+/** The mat has room for 12 research; what does not fit is lost. */
+function gainResearch(state: EndeavorState, seat: number, n: number, event = state.events?.at(-1)): void {
+  const player = state.players[seat]!;
+  const gained = Math.min(n, Math.max(0, 12 - player.research));
+  player.research += gained;
+  if (gained > 0) noteReward(event, seat, { kind: 'research', n: gained });
 }
 
 /* ==================== DISCOVERY & OCEAN GRID HELPERS ==================== */
@@ -684,7 +778,7 @@ function queueDiscover(
   const free = ignoreAbove ? { ignoreAbove } : {};
   if (depths.length === 0) {
     // Ocean full -> +1 Impact
-    pushLog(state, 'Ocean grid is full — gaining +1 Impact instead of Discovery.');
+    addEvent(state, { kind: 'ocean-full', seat });
     grantImpact(state, seat, 1, source && { zoneId: source.zoneId, depth: source.depth });
     return;
   }
@@ -835,13 +929,14 @@ function checkZoneLinks(
       state.sharedLinksCount[ownerA] = (state.sharedLinksCount[ownerA] ?? 0) + 1;
       state.sharedLinksCount[ownerB] = (state.sharedLinksCount[ownerB] ?? 0) + 1;
     }
+    const event = addEvent(state, { kind: 'link', seat: activeSeat, zone: placed.zoneId });
     for (const seat of recipients) {
-      pushLog(state, `${state.players[seat]?.name} completed a Link in ${def.name}!`);
       grantRewards(
         state,
         seat,
         link.rewards,
-        zoneSource(state, placed.zoneId, seat === activeSeat ? via : 'zone')
+        zoneSource(state, placed.zoneId, seat === activeSeat ? via : 'zone'),
+        event
       );
     }
   });
@@ -891,7 +986,6 @@ function advancePrepOrActivation(state: EndeavorState): void {
     const player = state.players[cur]!;
     const effort = attributeLevel(player.attributes.inspiration);
     player.stagingDiscs += effort;
-    pushLog(state, `${player.name} gained +${effort} Effort disc(s).`);
 
     // Phase 1c: Reassignment
     const occupied = player.specialists.filter((s) => s.occupied);
@@ -901,11 +995,10 @@ function advancePrepOrActivation(state: EndeavorState): void {
         s.occupied = false;
         player.stagingDiscs += 1;
       }
-      if (occupied.length > 0) {
-        pushLog(state, `${player.name} reassigned all ${occupied.length} Specialist(s).`);
-      }
+      addEvent(state, { kind: 'discs', seat: cur, n: effort, freed: occupied.length });
       moveToNextPrepPlayer(state);
     } else {
+      addEvent(state, { kind: 'discs', seat: cur, n: effort });
       state.phase = 'reassign';
       state.pending.unshift({ kind: 'reassign', seat: cur, remaining: coordLevel });
     }
@@ -930,9 +1023,13 @@ function moveToNextPrepPlayer(state: EndeavorState): void {
   // Everyone finished Preparation -> Start Phase 2: Activation!
   state.phase = 'activation';
   state.activePlayer = state.wavePlayer;
-  state.turnActivated = false;
+  startTurn(state);
   for (const p of state.players) p.passed = false;
-  pushLog(state, `Round ${state.round} — Activation Phase begins with ${state.players[state.wavePlayer]!.name}.`);
+}
+
+function startTurn(state: EndeavorState): void {
+  state.turnActivated = false;
+  delete state.tokenUsed;
 }
 
 function advanceActivationTurn(state: EndeavorState): void {
@@ -946,7 +1043,7 @@ function advanceActivationTurn(state: EndeavorState): void {
     const nextSeat = (state.activePlayer + offset) % n;
     if (!state.players[nextSeat]!.passed) {
       state.activePlayer = nextSeat;
-      state.turnActivated = false;
+      startTurn(state);
       return;
     }
   }
@@ -962,10 +1059,10 @@ function endRound(state: EndeavorState): void {
   state.activePlayer = state.wavePlayer;
   state.phase = 'recruit';
   state.prepDone = [];
-  state.turnActivated = false;
+  startTurn(state);
   for (const p of state.players) p.passed = false;
 
-  pushLog(state, `=== Round ${state.round}/${state.maxRounds} === Wave passes to ${state.players[state.wavePlayer]!.name}.`);
+  addEvent(state, { kind: 'round', seat: state.wavePlayer, n: state.round });
   if (state.mode === 'coop' || state.mode === 'solo') {
     revealRoundCoopCard(state);
   }
@@ -973,8 +1070,42 @@ function endRound(state: EndeavorState): void {
 
 /* ==================== MAIN ACTION DISPATCHER ==================== */
 
+/** Who sits in a seat: a computer player stands in, the person is back, or a friend takes over */
+function changeSeat(
+  state: EndeavorState,
+  action: Extract<GameAction, { type: 'stand-in' | 'take-over' }>
+): EndeavorState {
+  const player = state.players[action.seat];
+  if (!player || state.phase === 'game-over') throw new Error('That seat cannot change now.');
+  if (action.type === 'stand-in') {
+    if (action.on === player.ai) throw new Error('Nothing changes for that seat.');
+    if (!action.on && !player.standIn) throw new Error('That is a computer player.');
+    player.ai = action.on;
+    if (action.on) player.standIn = true;
+    else delete player.standIn;
+    addEvent(state, { kind: action.on ? 'away' : 'back', seat: action.seat });
+    return state;
+  }
+  const name = action.name.trim();
+  if (!player.ai) throw new Error('A person plays that seat.');
+  if (!name || state.players.some((p) => p.id !== action.seat && p.name.trim().toLowerCase() === name.toLowerCase())) {
+    throw new Error('Somebody at the table has that name already.');
+  }
+  addEvent(state, { kind: 'take-over', seat: action.seat, name: player.name });
+  player.name = name;
+  player.ai = false;
+  delete player.standIn;
+  return state;
+}
+
 export function applyAction(prev: EndeavorState, action: GameAction): EndeavorState {
-  const state = performAction(structuredClone(prev), action);
+  if (action.type === 'stand-in' || action.type === 'take-over') return changeSeat(structuredClone(prev), action);
+  return applyInPlace(structuredClone(prev), action);
+}
+
+/** The same without a copy, for a table that somebody only thinks about */
+export function applyInPlace(table: EndeavorState, action: GameAction): EndeavorState {
+  const state = performAction(table, action);
   if (scenarioFor(state).printed) dropUnusableImpact(state);
   skipEmptyRecruit(state);
   return state;
@@ -989,7 +1120,7 @@ function skipEmptyRecruit(state: EndeavorState): void {
     availableSpecialistsForPlayer(state, state.activePlayer).length === 0
   ) {
     state.prepDone.push(state.activePlayer);
-    pushLog(state, `${state.players[state.activePlayer]!.name} has no Specialist to recruit.`);
+    addEvent(state, { kind: 'no-hire', seat: state.activePlayer });
     advancePrepOrActivation(state);
   }
 }
@@ -1000,7 +1131,7 @@ function dropUnusableImpact(state: EndeavorState): void {
     const top = state.pending[0];
     if (top?.kind !== 'impact' || legalImpactMoves(state, top.seat, top.source).length > 0) return;
     state.pending.shift();
-    pushLog(state, `${state.players[top.seat]!.name} has no legal Impact hex and loses 1 Impact.`);
+    addEvent(state, { kind: 'lost-impact', seat: top.seat });
     postPromptCleanup(state);
   }
 }
@@ -1019,8 +1150,8 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
         throw new Error('Must choose among your lowest attributes.');
       }
       state.pending.shift();
+      addEvent(state, { kind: 'track', seat, attr: action.attr });
       advanceAttribute(state, seat, action.attr, 1);
-      pushLog(state, `${player.name} advanced ${action.attr} +1.`);
       postPromptCleanup(state);
       return state;
     }
@@ -1036,9 +1167,8 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
           // Rulebook p.13: disc on Junior activation circle is returned to supply
           sp.occupied = false;
         }
-        const def = specialistById(sp.defId);
-        pushLog(state, `${player.name} promoted ${def.juniorName} → ${def.seniorName}!`);
-        grantRewards(state, seat, def.seniorRewards);
+        addEvent(state, { kind: 'promote', seat, card: sp.defId });
+        grantRewards(state, seat, specialistById(sp.defId).seniorRewards);
       }
       postPromptCleanup(state);
       return state;
@@ -1050,7 +1180,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       if (action.hexId === null) {
         if (!scenario.printed || scenario.printed.mustPlaceImpact) throw new Error('Choose a hex on the Impact Board.');
         state.pending.shift();
-        pushLog(state, `${player.name} skipped 1 Impact.`);
+        addEvent(state, { kind: 'skip-impact', seat });
         postPromptCleanup(state);
         return state;
       }
@@ -1074,21 +1204,13 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       }
       if (!state.impactOccupancy[hex.id]) state.impactOccupancy[hex.id] = [];
       state.impactOccupancy[hex.id]!.push(seat);
-      const rewardTags: string[] = [];
-      if (hex.vp) rewardTags.push(`${hex.vp} VP`);
-      for (const r of hex.rewards) {
-        if (r.kind === 'attr') rewardTags.push(`+${r.n ?? 1} ${r.attr.slice(0, 4).toUpperCase()}`);
-        else if (r.kind === 'anyAttr') rewardTags.push('+1 Any Attr');
-        else if (r.kind === 'lowestAttr') rewardTags.push('+1 Lowest Attr');
-        else if (r.kind === 'research') rewardTags.push(`+${r.n} Res`);
-        else if (r.kind === 'disc') rewardTags.push(`+${r.n ?? 1} Disc`);
-        else if (r.kind === 'promote') rewardTags.push('Promote');
-        else if (r.kind === 'impact') rewardTags.push('+1 Impact');
-      }
-      pushLog(
-        state,
-        `${player.name} ${move.fromHexId ? 'moved' : 'placed'} an Impact marker${rewardTags.length ? ` (${rewardTags.join(', ')})` : ''} on the Impact Board.`
-      );
+      addEvent(state, {
+        kind: 'impact',
+        seat,
+        n: impactHexVp(state, hex, seat),
+        hex: hex.id,
+        ...(move.fromHexId ? { from: move.fromHexId } : {}),
+      });
       grantRewards(state, seat, hex.rewards);
       if (hex.choosesGoal) state.pending.unshift({ kind: 'goal-option', seat, goalId: hex.choosesGoal });
       if (
@@ -1108,7 +1230,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       if (!goal || !option) throw new Error('That is not an option of this goal.');
       state.pending.shift();
       state.mission!.goalChoices[goal.id] = { optionId: option.id, seat };
-      pushLog(state, `${player.name} chose ${option.label} for ${goal.title}: ${option.description}.`);
+      addEvent(state, { kind: 'goal', seat, card: goal.id, name: option.id });
       postPromptCleanup(state);
       return state;
     }
@@ -1122,7 +1244,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
         if (i !== action.index) state.diveDiscard.push(id);
       });
       state.pending.unshift({ kind: 'dive-resolve', seat, tokenId: kept });
-      pushLog(state, `${player.name} kept ${diveTokenById(kept).name}.`);
+      addEvent(state, { kind: 'keep-token', seat, card: kept });
       return state;
     }
 
@@ -1135,7 +1257,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       const col = moving.col;
       state.pending.shift();
       moving.col = action.col;
-      pushLog(state, `${player.name} moved ${zoneFor(state, moving.zoneId).name} to column ${COLUMN_LETTERS[action.col]}.`);
+      addEvent(state, { kind: 'move-zone', seat, zone: moving.zoneId, col: action.col });
       placeDiscoveredZone(state, seat, topPending.placing, col);
       postPromptCleanup(state);
       return state;
@@ -1147,7 +1269,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       if (!z) throw new Error('Must choose a Depth-1 zone.');
       state.pending.shift();
       player.vessels.push({ id: allocUid(state, 'v'), zoneId: z.zoneId });
-      pushLog(state, `${player.name} launched a new Vessel at ${zoneFor(state, z.zoneId).name}!`);
+      addEvent(state, { kind: 'launch', seat, zone: z.zoneId, n: player.vessels.length });
       grantRewards(state, seat, zoneFor(state, z.zoneId).arrivalBonus, zoneSource(state, z.zoneId, 'zone'));
       postPromptCleanup(state);
       return state;
@@ -1209,11 +1331,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
         sp.occupied = false;
         player.stagingDiscs += 1;
         topPending.remaining -= 1;
-        const spDef = specialistById(sp.defId);
-        pushLog(
-          state,
-          `${player.name} reassigned ${sp.senior ? spDef.seniorName : spDef.juniorName} (+1 Staging disc).`
-        );
+        addEvent(state, { kind: 'take-back', seat, card: sp.defId, senior: sp.senior });
         const moreOccupied = player.specialists.some((s) => s.occupied);
         if (topPending.remaining <= 0 || !moreOccupied) {
           state.pending.shift();
@@ -1234,22 +1352,65 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       const token = diveTokenById(topPending.tokenId);
       state.pending.shift();
       if (action.mode === 'research') {
-        player.research = Math.min(12, player.research + token.research);
         state.diveDiscard.push(token.id);
-        pushLog(state, `${player.name} spent ${token.name} for +${token.research} Research.`);
+        addEvent(state, { kind: 'token-research', seat, card: token.id });
+        gainResearch(state, seat, token.research);
       } else if (action.mode === 'store') {
-        if (player.storedDiveToken) {
-          // Convert previous stored token to its research so nothing is wasted
-          const prevTok = diveTokenById(player.storedDiveToken);
-          player.research = Math.min(12, player.research + prevTok.research);
-          state.diveDiscard.push(prevTok.id);
-        }
+        if (topPending.spend) throw new Error('You can keep only one Dive token.');
+        // The mat holds one token: the one kept until now has to be used
+        const before = player.storedDiveToken;
         player.storedDiveToken = token.id;
-        pushLog(state, `${player.name} stored Dive Token (${token.name}) on their mat.`);
+        addEvent(state, { kind: 'store', seat, card: token.id });
+        if (before) state.pending.unshift({ kind: 'dive-resolve', seat, tokenId: before, spend: true });
       } else {
         state.diveDiscard.push(token.id);
         applyDiveEffect(state, seat, token.id);
       }
+      postPromptCleanup(state);
+      return state;
+    }
+
+    if (topPending.kind === 'return-disc') {
+      if (action.type !== 'return-disc') throw new Error('Choose one of your discs.');
+      const own = returnableDiscs(state, seat, topPending.from);
+      if (!own.some((d) => d.zoneId === action.zoneId && d.siteId === action.siteId)) {
+        throw new Error('That disc cannot come back.');
+      }
+      state.pending.shift();
+      delete state.zones.find((z) => z.zoneId === action.zoneId)!.discs[action.siteId];
+      // Exhaustion gives the disc back for use; for the government it goes to the supply
+      const toStaging = topPending.from === 'conserve';
+      if (toStaging) player.stagingDiscs += 1;
+      addEvent(state, { kind: 'disc-back', seat, zone: action.zoneId, n: toStaging ? 1 : 0 });
+      postPromptCleanup(state);
+      return state;
+    }
+
+    if (topPending.kind === 'funding') {
+      const options = fundingOptions(state, seat);
+      if (action.type === 'cut-track') {
+        if (!options.attrs.includes(action.attr)) throw new Error('Choose one of your lowest tracks.');
+        const cut = Math.min(2, player.attributes[action.attr]);
+        player.attributes[action.attr] -= cut;
+        addEvent(state, { kind: 'track-down', seat, attr: action.attr, n: cut });
+      } else if (action.type === 'demote') {
+        const sp = options.crew.find((o) => o.uid === action.uid);
+        if (!sp) throw new Error('Choose somebody who is promoted.');
+        sp.senior = false;
+        sp.occupied = false; // a disc on the card goes to the supply
+        addEvent(state, { kind: 'demote', seat, card: sp.defId });
+      } else throw new Error('Choose what you give up.');
+      state.pending.shift();
+      postPromptCleanup(state);
+      return state;
+    }
+
+    if (topPending.kind === 'close-zone') {
+      if (action.type !== 'close-zone' || !topPending.options.includes(action.zoneId)) {
+        throw new Error('Choose which zone goes away.');
+      }
+      state.pending.shift();
+      closeZone(state, action.zoneId);
       postPromptCleanup(state);
       return state;
     }
@@ -1266,7 +1427,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
           kind: 'action-step',
           seat,
           remaining: structuredClone(actions),
-          sourceLabel: `Robotics Copy (${target.senior ? def.seniorName : def.juniorName})`,
+          sourceLabel: target.senior ? def.seniorName : def.juniorName,
         });
       }
       return state;
@@ -1314,7 +1475,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       occupied: false,
     });
     state.prepDone.push(seat);
-    pushLog(state, `${player.name} recruited ${def.juniorName} (Tier ${def.tier}).`);
+    addEvent(state, { kind: 'hire', seat, card: def.id });
     grantRewards(state, seat, def.juniorRewards);
     advancePrepOrActivation(state);
     return state;
@@ -1341,7 +1502,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       sp.occupied = true;
       state.turnActivated = true;
       const label = sp.senior ? def.seniorName : def.juniorName;
-      pushLog(state, `${player.name} activated ${label}.`);
+      addEvent(state, { kind: 'crew', seat, card: def.id, senior: sp.senior });
 
       if (actions.some((a) => a.copySpecialist)) {
         state.pending.unshift({ kind: 'copy-specialist', seat });
@@ -1380,7 +1541,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
       player.stagingDiscs -= 1;
       owned.usedSlots[action.slotIndex] = true; // Disc stays permanently!
       state.turnActivated = true;
-      pushLog(state, `${player.name} activated Journal: ${jDef.title}.`);
+      addEvent(state, { kind: 'use-journal', seat, card: jDef.id });
 
       if (slot.promoteOnly) {
         if (player.specialists.some((s) => !s.senior)) {
@@ -1400,8 +1561,8 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
     }
 
     if (action.type === 'end-turn') {
-      if (!state.turnActivated) {
-        throw new Error('Activate a Specialist/Journal, use a Dive Token, or Pass.');
+      if (!state.turnActivated && !state.tokenUsed) {
+        throw new Error('Put a disc on a crew member, use your token, or pass.');
       }
       advanceActivationTurn(state);
       return state;
@@ -1413,7 +1574,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
         return state;
       }
       player.passed = true;
-      pushLog(state, `${player.name} passed for Round ${state.round}.`);
+      addEvent(state, { kind: 'pass', seat });
       advanceActivationTurn(state);
       return state;
     }
@@ -1425,10 +1586,7 @@ function performAction(state: EndeavorState, action: GameAction): EndeavorState 
 function placeDiscoveredZone(state: EndeavorState, seat: number, zoneId: string, col: number): void {
   const def = zoneFor(state, zoneId);
   state.zones.push(createPlacedZone(state, zoneId, col, def.depth));
-  pushLog(
-    state,
-    `${state.players[seat]!.name} discovered ${def.name} (Depth ${def.depth}, Col ${COLUMN_LETTERS[col]})!`
-  );
+  addEvent(state, { kind: 'discover', seat, zone: zoneId, col });
   if (state.mission) {
     const printed = scenarioFor(state).printed!;
     state.mission.discoveredBy[zoneId] = seat;
@@ -1451,13 +1609,11 @@ function handleUseStoredDive(
   const token = diveTokenById(player.storedDiveToken);
   player.storedDiveToken = null;
   state.diveDiscard.push(token.id);
-  // Rulebook p.11: Spending a Dive token may also count as taking a turn!
-  if (state.phase === 'activation' && seat === state.activePlayer) {
-    state.turnActivated = true;
-  }
+  // Rulebook p.11: a kept token may be used at any time in your turn, and counts as a turn by itself
+  if (state.phase === 'activation' && seat === state.activePlayer) state.tokenUsed = true;
   if (mode === 'research') {
-    player.research = Math.min(12, player.research + token.research);
-    pushLog(state, `${player.name} spent stored ${token.name} for +${token.research} Research.`);
+    addEvent(state, { kind: 'token-research', seat, card: token.id });
+    gainResearch(state, seat, token.research);
   } else {
     applyDiveEffect(state, seat, token.id);
   }
@@ -1467,19 +1623,17 @@ function handleUseStoredDive(
 function applyDiveEffect(state: EndeavorState, seat: number, tokenId: string): void {
   const player = state.players[seat]!;
   const token = diveTokenById(tokenId);
-  if (token.effect.kind === 'discardDiscFor5Research') {
-    if (player.stagingDiscs < 1) {
-      // Fallback to regular research if no staging disc
-      player.research = Math.min(12, player.research + token.research);
-      pushLog(state, `${player.name} took +${token.research} Research from ${token.name}.`);
-    } else {
-      player.stagingDiscs -= 1;
-      player.research = Math.min(12, player.research + 5);
-      pushLog(state, `${player.name} discarded 1 Staging disc via ${token.name} for +5 Research!`);
-    }
-  } else {
-    pushLog(state, `${player.name} triggered ${token.name}: ${token.effectLabel}.`);
+  if (token.effect.kind !== 'discardDiscFor5Research') {
+    addEvent(state, { kind: 'token-effect', seat, card: token.id });
     grantRewards(state, seat, [token.effect]);
+  } else if (player.stagingDiscs < 1) {
+    // No disc to pay with: the token still gives its research
+    addEvent(state, { kind: 'token-research', seat, card: token.id });
+    gainResearch(state, seat, token.research);
+  } else {
+    addEvent(state, { kind: 'token-effect', seat, card: token.id });
+    player.stagingDiscs -= 1;
+    gainResearch(state, seat, 5);
   }
 }
 
@@ -1494,6 +1648,14 @@ function handleActionStep(
   const choice = prompt.remaining[stepIndex];
   if (!choice) throw new Error('Invalid action step.');
 
+  if (action.type === 'do-promote') {
+    if (!choice.orPromote) throw new Error('This crew member cannot promote somebody.');
+    if (player.specialists.every((s) => s.senior)) throw new Error('Everybody in your crew is promoted already.');
+    consumeStep(state, prompt, stepIndex);
+    state.pending.unshift({ kind: 'promote', seat });
+    return state;
+  }
+
   if (action.type === 'do-travel') {
     if (!choice.options.includes('travel')) throw new Error('Travel is not available on this action.');
     const reachable = reachableZonesForVessel(state, player, action.vesselId, choice.techBonus ?? 0, choice);
@@ -1503,13 +1665,18 @@ function handleActionStep(
     vessel.zoneId = action.targetZoneId;
     const destDef = zoneFor(state, action.targetZoneId);
     consumeStep(state, prompt, stepIndex);
-    pushLog(state, `${player.name} traveled to ${destDef.name} (Depth ${destDef.depth}).`);
+    const event = addEvent(state, {
+      kind: 'travel',
+      seat,
+      zone: action.targetZoneId,
+      ...(leftZone ? { from: leftZone.zoneId } : {}),
+    });
     addMilestone(state, `travel-depth:${destDef.depth}`, seat);
     const leave = leftZone && zoneFor(state, leftZone.zoneId).leaveBonus;
     if (leave && leave.discIn.some((id) => leftZone.discs[id] === seat)) {
-      grantRewards(state, seat, leave.rewards, zoneSource(state, leftZone.zoneId, 'zone'));
+      grantRewards(state, seat, leave.rewards, zoneSource(state, leftZone.zoneId, 'zone'), event);
     }
-    grantRewards(state, seat, destDef.arrivalBonus, zoneSource(state, destDef.id, 'zone'));
+    grantRewards(state, seat, destDef.arrivalBonus, zoneSource(state, destDef.id, 'zone'), event);
     return state;
   }
 
@@ -1529,7 +1696,7 @@ function handleActionStep(
     player.stagingDiscs -= 1;
     placed.discs[nextSpace.id] = seat;
     consumeStep(state, prompt, stepIndex);
-    pushLog(state, `${player.name} performed Sonar in ${def.name}.`);
+    addEvent(state, { kind: 'sonar', seat, zone: placed.zoneId });
     const source = zoneSource(state, placed.zoneId, 'zone');
     if (nextSpace.rewards) grantRewards(state, seat, nextSpace.rewards, source);
     if (nextSpace.discover) {
@@ -1558,7 +1725,7 @@ function handleActionStep(
       if (tokens.length > 0) drawn.push(tokens);
     }
     consumeStep(state, prompt, stepIndex);
-    pushLog(state, `${player.name} dived in ${def.name} (${drawn.length} token${drawn.length > 1 ? 's' : ''}).`);
+    addEvent(state, { kind: 'dive', seat, zone: placed.zoneId, n: drawn.length });
     if (site.bonus.length > 0 && (def.diveBonusNeedsDiscIn?.some((id) => placed.discs[id] === seat) ?? true)) {
       grantRewards(state, seat, site.bonus, zoneSource(state, placed.zoneId, 'zone'));
     }
@@ -1598,14 +1765,14 @@ function handleActionStep(
     player.stagingDiscs -= discCost;
     placed.discs[site.id] = seat;
     consumeStep(state, prompt, stepIndex);
-    pushLog(state, `${player.name} conserved in ${def.name} (cost ${cost} Research).`);
+    const event = addEvent(state, { kind: 'conserve', seat, zone: placed.zoneId, n: cost });
     const track = scenarioFor(state).printed?.cleanup;
     if (track && discCost === 0 && (player.cleanup ?? 0) < track.max) {
       player.cleanup = (player.cleanup ?? 0) + 1;
-      pushLog(state, `${player.name} moved to Cleanup ${player.cleanup}.`);
+      addEvent(state, { kind: 'cleanup', seat, n: player.cleanup });
     }
     const source = zoneSource(state, placed.zoneId, 'conserve');
-    grantRewards(state, seat, site.rewards, source);
+    grantRewards(state, seat, site.rewards, source, event);
     if (site.discover) queueDiscover(state, seat, site.discover[0], site.discover[1], source);
     checkZoneLinks(state, placed, seat, 'conserve');
     if (
@@ -1628,13 +1795,11 @@ function handleActionStep(
     // Oil Rig special rule: when all 4 conservation sites filled, every player with a disc promotes 1!
     if (def.id === 'oil-rig' && def.conserveSites.every((c) => placed.discs[c.id] !== undefined)) {
       const present = new Set(Object.values(placed.discs));
+      const restored = addEvent(state, { kind: 'oil-rig', zone: placed.zoneId });
       for (let off = 0; off < state.players.length; off++) {
         const s = (seat + off) % state.players.length;
-        if (present.has(s) && state.players[s]!.specialists.some((sp) => !sp.senior)) {
-          state.pending.push({ kind: 'promote', seat: s });
-        }
+        if (present.has(s)) grantRewards(state, s, [{ kind: 'promote' }], undefined, restored);
       }
-      pushLog(state, 'Decommissioned Oil Rig fully restored — all participants may Promote a Specialist!');
     }
     return state;
   }
@@ -1672,14 +1837,11 @@ function handleActionStep(
     else state.journalDisplay.splice(dispIdx, 1);
 
     consumeStep(state, prompt, stepIndex);
-    pushLog(state, `${player.name} published "${jDef.title}" in ${def.name}!`);
-    if (site.rewards) grantRewards(state, seat, site.rewards, zoneSource(state, placed.zoneId, 'zone'));
-    grantRewards(state, seat, jDef.youRewards, zoneSource(state, placed.zoneId));
-    if (jDef.otherRewards.length > 0) {
-      for (let off = 1; off < state.players.length; off++) {
-        const other = (seat + off) % state.players.length;
-        grantRewards(state, other, jDef.otherRewards);
-      }
+    const event = addEvent(state, { kind: 'journal', seat, zone: placed.zoneId, card: jDef.id });
+    if (site.rewards) grantRewards(state, seat, site.rewards, zoneSource(state, placed.zoneId, 'zone'), event);
+    grantRewards(state, seat, jDef.youRewards, zoneSource(state, placed.zoneId), event);
+    for (let off = 1; off < state.players.length; off++) {
+      grantRewards(state, (seat + off) % state.players.length, jDef.otherRewards, undefined, event);
     }
     checkZoneLinks(state, placed, seat);
     return state;
@@ -1905,7 +2067,7 @@ function printedCoopGoal(
   const pCount = Math.min(4, Math.max(1, state.players.length)) as 1 | 2 | 3 | 4;
   const target = (scoring ?? goal).coopThresholds[pCount];
   if (!scoring) {
-    return { met: false, current: 0, target, note: 'No scoring option chosen' };
+    return { met: false, current: 0, target, note: 'Nobody has decided yet what counts' };
   }
   const seats = state.players.map((_, seat) => seat);
   if (scoring.coopCheck === 'by-round') {
@@ -1914,7 +2076,7 @@ function printedCoopGoal(
       met: done != null && done <= target,
       current: done ?? 0,
       target,
-      note: done == null ? `Not done (needed by round ${target})` : `Done in round ${done} (needed by round ${target})`,
+      note: done == null ? `In time until the end of round ${target}` : `Done in round ${done}, in time until round ${target}`,
     };
   }
   let current: number;
@@ -2031,6 +2193,21 @@ function tier5ScoreForPlayer(state: EndeavorState, seat: number): number {
   return total;
 }
 
+/** What the Impact goal of a team adds up */
+function impactGoalPoints(state: EndeavorState, seat: number): Pick<ScoreBreakdown, 'impact' | 'journals' | 'tier5'> {
+  const scenario = scenarioFor(state);
+  let impact = 0;
+  for (const hex of scenario.impactHexes) {
+    const own = hexSeats(state, hex.id).filter((s) => s === seat).length;
+    if (own > 0) impact += own * impactHexVp(state, hex, seat);
+  }
+  if (scenario.printed?.secondClusterVp) {
+    impact += (impactClusters(state, seat)[1] ?? 0) * scenario.printed.secondClusterVp;
+  }
+  const journals = state.players[seat]!.journals.reduce((sum, j) => sum + journalById(j.defId).vp, 0);
+  return { impact, journals, tier5: tier5ScoreForPlayer(state, seat) };
+}
+
 export function computeAllScores(state: EndeavorState): ScoreBreakdown[] {
   const scenario = scenarioFor(state);
   const n = state.players.length;
@@ -2080,16 +2257,7 @@ export function computeAllScores(state: EndeavorState): ScoreBreakdown[] {
 
   return state.players.map((player, seat) => {
     const attributes = ATTRIBUTES.reduce((sum, attr) => sum + attributeVp(player.attributes[attr]), 0);
-    let impact = 0;
-    for (const hex of scenario.impactHexes) {
-      const occ = state.impactOccupancy[hex.id] ?? [];
-      impact += occ.filter((s) => s === seat).length * impactHexVp(state, hex, seat);
-    }
-    if (scenario.printed?.secondClusterVp) {
-      impact += (impactClusters(state, seat)[1] ?? 0) * scenario.printed.secondClusterVp;
-    }
-    const journals = player.journals.reduce((sum, j) => sum + journalById(j.defId).vp, 0);
-    const tier5 = tier5ScoreForPlayer(state, seat);
+    const { impact, journals, tier5 } = impactGoalPoints(state, seat);
     const storedRes = player.storedDiveToken ? diveTokenById(player.storedDiveToken).research : 0;
     const leftovers = Math.floor((player.research + storedRes + player.stagingDiscs) / 3);
     const goals = goalPoints[seat]!;
@@ -2098,17 +2266,51 @@ export function computeAllScores(state: EndeavorState): ScoreBreakdown[] {
   });
 }
 
+/** No Dive token and no empty site is left in the zone */
+function isZoneComplete(state: EndeavorState, placed: PlacedZone): boolean {
+  const def = zoneFor(state, placed.zoneId);
+  const sites =
+    def.sonarTracks.reduce((n, t) => n + t.spaces.length, 0) + def.conserveSites.length + def.journalSites.length;
+  return placed.diveTokens.length === 0 && Object.keys(placed.discs).length >= sites;
+}
+
+/** The number a team card counts */
+function bonusGoalValue(state: EndeavorState, metric: BonusGoalDef['metric']): number {
+  const sum = (value: (p: PlayerState) => number) => state.players.reduce((n, p) => n + value(p), 0);
+  switch (metric) {
+    case 'leftover-research':
+      return sum((p) => p.research + (p.storedDiveToken ? diveTokenById(p.storedDiveToken).research : 0));
+    case 'full-zones':
+      return state.zones.filter((z) => isZoneComplete(state, z)).length;
+    case 'rep-insp':
+      return sum((p) => p.attributes.reputation + p.attributes.inspiration);
+    case 'coord-ing':
+      return sum((p) => p.attributes.coordination + p.attributes.ingenuity);
+    case 'all-players-zones':
+      return state.zones.filter((z) =>
+        state.players.every(
+          (p) => Object.values(z.discs).includes(p.id) || p.vessels.some((v) => v.zoneId === z.zoneId)
+        )
+      ).length;
+    case 'junior-specs':
+      return sum((p) => p.specialists.filter((sp) => !sp.senior).length);
+  }
+}
+
 export function evaluateCoopGoals(state: EndeavorState): NonNullable<EndeavorState['coopResult']> {
   const scenario = scenarioFor(state);
   const pCount = Math.min(4, Math.max(1, state.players.length)) as 1 | 2 | 3 | 4;
-  const scores = computeAllScores(state);
-  const details: NonNullable<EndeavorState['coopResult']>['details'] = [];
+  const details: TeamGoal[] = [];
 
   // 1. Impact + Journals + Tier 5 combined score goal
-  const impactBundle = scores.reduce((sum, s) => sum + s.impact + s.journals + s.tier5, 0);
+  const impactBundle = state.players.reduce((sum, _, seat) => {
+    const { impact, journals, tier5 } = impactGoalPoints(state, seat);
+    return sum + impact + journals + tier5;
+  }, 0);
   const impTarget = scenario.coopImpactThresholds[pCount];
   details.push({
-    title: 'Impact Board, Journals & Tier-5 Score',
+    title: 'Impact',
+    what: 'Points from the Impact board, journals and top crew',
     met: impactBundle >= impTarget,
     current: impactBundle,
     target: impTarget,
@@ -2123,34 +2325,9 @@ export function evaluateCoopGoals(state: EndeavorState): NonNullable<EndeavorSta
   for (const bgId of state.activeBonusGoals) {
     const bg = BONUS_GOALS.find((b) => b.id === bgId);
     if (!bg) continue;
-    let cur = 0;
-    if (bg.metric === 'leftover-research') {
-      cur = state.players.reduce(
-        (s, p) => s + p.research + (p.storedDiveToken ? diveTokenById(p.storedDiveToken).research : 0),
-        0
-      );
-    } else if (bg.metric === 'full-zones') {
-      cur = state.zones.filter((z) => {
-        const d = zoneFor(state, z.zoneId);
-        const totalSites =
-          d.sonarTracks.reduce((a, t) => a + t.spaces.length, 0) +
-          d.conserveSites.length +
-          d.journalSites.length;
-        return totalSites > 0 && Object.keys(z.discs).length >= totalSites;
-      }).length;
-    } else if (bg.metric === 'rep-insp') {
-      cur = state.players.reduce((s, p) => s + p.attributes.reputation + p.attributes.inspiration, 0);
-    } else if (bg.metric === 'coord-ing') {
-      cur = state.players.reduce((s, p) => s + p.attributes.coordination + p.attributes.ingenuity, 0);
-    } else if (bg.metric === 'all-players-zones') {
-      cur = state.zones.filter((z) =>
-        state.players.every((_, seat) => Object.values(z.discs).includes(seat))
-      ).length;
-    } else if (bg.metric === 'junior-specs') {
-      cur = state.players.reduce((s, p) => s + p.specialists.filter((sp) => sp.senior).length, 0);
-    }
+    const current = bonusGoalValue(state, bg.metric);
     const target = bg.thresholds[pCount];
-    details.push({ title: `Bonus: ${bg.title}`, met: cur >= target, current: cur, target });
+    details.push({ title: bg.title, what: bg.description, met: current >= target, current, target });
   }
 
   const achieved = details.filter((d) => d.met).length;
@@ -2170,71 +2347,6 @@ function finishGame(state: EndeavorState): void {
   state.scores = computeAllScores(state).sort(
     (a, b) => b.total - a.total || impactCount(b.seat) - impactCount(a.seat)
   );
-  if (state.mode === 'coop' || state.mode === 'solo') {
-    state.coopResult = evaluateCoopGoals(state);
-    pushLog(
-      state,
-      state.coopResult.won
-        ? `Mission Accomplished! Achieved ${state.coopResult.achieved}/${state.coopResult.details.length} goals!`
-        : `Mission Incomplete (${state.coopResult.achieved}/${state.coopResult.needed} goals).`
-    );
-  } else {
-    const winner = state.players[state.scores[0]!.seat];
-    pushLog(state, `Expedition Complete! ${winner?.name} wins with ${state.scores[0]!.total} VP!`);
-  }
+  if (state.mode !== 'competitive') state.coopResult = evaluateCoopGoals(state);
+  addEvent(state, state.mode === 'competitive' ? { kind: 'over', seat: state.scores[0]!.seat } : { kind: 'over' });
 }
-
-export function promptSummary(state: EndeavorState): string {
-  if (state.phase === 'game-over') return 'Expedition Complete — Final Scores';
-  const top = state.pending[0];
-  if (top) {
-    const p = state.players[top.seat]!;
-    switch (top.kind) {
-      case 'any-attr':
-        return `${p.name}: Choose any Attribute track to advance +1`;
-      case 'lowest-attr':
-        return `${p.name}: Advance one of your lowest Attribute tracks +1`;
-      case 'promote':
-        return `${p.name}: Choose a Junior Specialist to Promote to Senior`;
-      case 'impact':
-        return scenarioFor(state).printed?.movingMarkers
-          ? `${p.name}: Move or place an Impact marker on the Impact Board`
-          : `${p.name}: Place an Impact marker on the Impact Board`;
-      case 'discover-draw':
-        return `${p.name}: Pick 2 depth stacks to draw Ocean Zones from`;
-      case 'discover-place':
-        return `${p.name}: Choose 1 Ocean Zone and a column to place it`;
-      case 'move-zone':
-        return `${p.name}: Choose where ${zoneFor(state, top.zoneId).name} moves`;
-      case 'dive-keep':
-        return `${p.name}: Keep one of the revealed Dive tokens`;
-      case 'goal-option':
-        return `${p.name}: Choose how ${
-          scenarioFor(state).goals.find((g) => g.id === top.goalId)?.title ?? 'the goal'
-        } scores`;
-      case 'reassign':
-        return `${p.name}: Reassign ${top.remaining} more Specialist(s) to Staging`;
-      case 'dive-resolve':
-        return `${p.name}: Resolve Dive Token (${diveTokenById(top.tokenId).name})`;
-      case 'action-step':
-        return `${p.name}: Perform action from ${top.sourceLabel}`;
-      case 'copy-specialist':
-        return `${p.name}: Choose another Specialist to copy`;
-      case 'pick-launch':
-        return `${p.name}: Choose a Depth-1 zone to launch your ${p.vessels.length === 0 ? 'first' : 'new'} Vessel`;
-    }
-  }
-  const active = state.players[state.activePlayer]!;
-  if (state.phase === 'recruit') {
-    return `${active.name}: Recruit a Specialist (up to Tier ${attributeLevel(active.attributes.reputation)})`;
-  }
-  if (state.phase === 'activation') {
-    return state.turnActivated
-      ? `${active.name}: Use a Dive Token or End Turn`
-      : `${active.name}: Activate a Specialist, Journal, Dive Token, or Pass`;
-  }
-  return `${active.name}'s turn`;
-}
-
-// Keep unused helper referenced cleanly if needed later
-export const _internal = { nextRand, ALL_JOURNALS, SCENARIOS };

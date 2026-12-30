@@ -3,6 +3,7 @@ import {
   OBJECTIVES,
 } from './data';
 import {
+  applyAction,
   canPaySymbols,
   getCharacterRemainingActions,
   getFrodoSearchDiceCount,
@@ -10,6 +11,7 @@ import {
   getObjectiveReadiness,
   getShortestNextStep,
   getTotalActionsLeftThisTurn,
+  isSearchHarmless,
 } from './engine';
 import type {
   CharacterId,
@@ -96,12 +98,26 @@ function pickNextObjectiveForCharacter(
   return bestLoc;
 }
 
-export function chooseAiAction(state: FateGameState): FateAction {
-  if (state.status !== 'playing') {
-    return { type: 'DISMISS_CUTSCENE' };
-  }
+/** The computer's next step. */
+export function playComputerStep(state: FateGameState): FateGameState {
+  const next = applyAction(state, chooseAiAction(state));
+  // Should its choice ever change nothing, it does the simplest thing instead. The match must not stand still.
+  return next === state ? applyAction(state, simplestAction(state)) : next;
+}
 
-  // 1. Exhaustive PendingPrompt resolution
+function simplestAction(state: FateGameState): FateAction {
+  const prompt = state.pendingPrompt;
+  switch (prompt?.kind) {
+    case 'battle-mitigate': return { type: 'BATTLE_CONFIRM' };
+    case 'search-mitigate': return { type: 'SEARCH_CONFIRM' };
+    case 'discard-to-limit': return { type: 'DISCARD_HAND_CARD', playerIndex: prompt.playerIndex, cardUid: state.players[prompt.playerIndex].hand[0].uid };
+    case 'mirror-reorder': return { type: 'REORDER_SHADOW_TOP', orderedUids: prompt.cardUids };
+  }
+  return state.phase === 'actions' ? { type: 'END_ACTIONS' } : state.phase === 'draw' ? { type: 'DRAW_PLAYER_CARDS' } : { type: 'DRAW_NEXT_SHADOW_CARD' };
+}
+
+export function chooseAiAction(state: FateGameState): FateAction {
+  // 1. An open question
   if (state.pendingPrompt) {
     const prompt = state.pendingPrompt;
     switch (prompt.kind) {
@@ -125,6 +141,7 @@ export function chooseAiAction(state: FateGameState): FateAction {
 
       case 'search-mitigate': {
         const s = prompt.search;
+        if (isSearchHarmless(state, s)) return { type: 'SEARCH_CONFIRM' };
         const seat = state.players[s.actorPlayerIndex];
         const frodoChar = state.characters['frodo-sam'];
         const badIdx = s.diceFaces.findIndex(
@@ -271,95 +288,96 @@ export function chooseAiAction(state: FateGameState): FateAction {
     }
   }
 
-  // Work with first playable character (avoid bouncing!)
-  const charId = orderedChars[0];
-  const charState = state.characters[charId];
-  const loc = state.locations[charState.location];
+  // One hero after the other (avoid bouncing!): if the first has nothing to do, the second one acts.
+  for (const charId of orderedChars) {
+    const charState = state.characters[charId];
+    const loc = state.locations[charState.location];
 
-  // Priority C: Capture cleared Shadow Stronghold!
-  if (loc.hasShadowStronghold && loc.shadowTroops === 0 && (loc.friendlyTroops > 0 || seat.tokens.valor > 0)) {
-    return { type: 'CAPTURE', characterId: charId };
-  }
-
-  // Priority D: Attack if both sides present and warrior has decent odds
-  if (charId !== 'frodo-sam' && loc.shadowTroops > 0 && loc.friendlyTroops >= 1) {
-    const dice = Math.min(3, loc.friendlyTroops);
-    return { type: 'ATTACK', characterId: charId, diceCount: dice };
-  }
-
-  // Priority E: Muster at a Haven if low on defenders
-  if (loc.hasHaven && loc.friendlyTroops < 3 && state.friendlySupply >= 2 && charId !== 'frodo-sam') {
-    return { type: 'MUSTER', characterId: charId };
-  }
-
-  // Priority F: Prepare tokens at a Haven if missing tokens for objectives or Frodo needs Cloak
-  const totalTokens = seat.tokens.friendship + seat.tokens.valor + seat.tokens.cloak + seat.tokens.ring;
-  if (loc.hasHaven && (totalTokens < 5 || (charId === 'frodo-sam' && seat.tokens.cloak < 2))) {
-    const matchingRegionCard = seat.hand.find(
-      (c) => c.kind === 'region' && c.region === LOCATIONS[charState.location].region
-    );
-    if (matchingRegionCard) {
-      return { type: 'PREPARE', characterId: charId, cardUid: matchingRegionCard.uid };
+    // Priority C: Capture cleared Shadow Stronghold!
+    if (loc.hasShadowStronghold && loc.shadowTroops === 0 && (loc.friendlyTroops > 0 || seat.tokens.valor > 0)) {
+      return { type: 'CAPTURE', characterId: charId };
     }
-    return {
-      type: 'PREPARE',
-      characterId: charId,
-      chosenSymbol: pickMissingSymbolForObjectives(state, seat.index),
-    };
-  }
 
-  // Priority G: Travel toward urgent objective or threatened Haven
-  const urgentDefense = charId !== 'frodo-sam' ? findUrgentDefenseLocation(state) : null;
-  const objGoal = pickNextObjectiveForCharacter(state, charId);
-  const goal = urgentDefense ?? objGoal;
+    // Priority D: Attack if both sides present and warrior has decent odds
+    if (charId !== 'frodo-sam' && loc.shadowTroops > 0 && loc.friendlyTroops >= 1) {
+      const dice = Math.min(3, loc.friendlyTroops);
+      return { type: 'ATTACK', characterId: charId, diceCount: dice };
+    }
 
-  if (goal && goal !== charState.location) {
-    const step = getShortestNextStep(charState.location, goal);
-    if (step) {
-      if (charId === 'frodo-sam') {
-        const rawDanger = getFrodoSearchDiceCount(state, step, 0);
-        const cloaksToSpend = Math.min(seat.tokens.cloak, rawDanger);
-        const netDanger = rawDanger - cloaksToSpend;
-        // Avoid suicidal jumps when Hope is critical
-        if (netDanger >= 3 && state.hope <= 3) {
-          if (loc.hasHaven) {
-            return { type: 'PREPARE', characterId: charId, chosenSymbol: 'cloak' };
+    // Priority E: Muster at a Haven if low on defenders
+    if (loc.hasHaven && loc.friendlyTroops < 3 && state.friendlySupply >= 2 && charId !== 'frodo-sam') {
+      return { type: 'MUSTER', characterId: charId };
+    }
+
+    // Priority F: Prepare tokens at a Haven if missing tokens for objectives or Frodo needs Cloak
+    const totalTokens = seat.tokens.friendship + seat.tokens.valor + seat.tokens.cloak + seat.tokens.ring;
+    if (loc.hasHaven && (totalTokens < 5 || (charId === 'frodo-sam' && seat.tokens.cloak < 2))) {
+      const matchingRegionCard = seat.hand.find(
+        (c) => c.kind === 'region' && c.region === LOCATIONS[charState.location].region
+      );
+      if (matchingRegionCard) {
+        return { type: 'PREPARE', characterId: charId, cardUid: matchingRegionCard.uid };
+      }
+      return {
+        type: 'PREPARE',
+        characterId: charId,
+        chosenSymbol: pickMissingSymbolForObjectives(state, seat.index),
+      };
+    }
+
+    // Priority G: Travel toward urgent objective or threatened Haven
+    const urgentDefense = charId !== 'frodo-sam' ? findUrgentDefenseLocation(state) : null;
+    const objGoal = pickNextObjectiveForCharacter(state, charId);
+    const goal = urgentDefense ?? objGoal;
+
+    if (goal && goal !== charState.location) {
+      const step = getShortestNextStep(charState.location, goal);
+      if (step) {
+        if (charId === 'frodo-sam') {
+          const rawDanger = getFrodoSearchDiceCount(state, step, 0);
+          const cloaksToSpend = Math.min(seat.tokens.cloak, rawDanger);
+          const netDanger = rawDanger - cloaksToSpend;
+          // Avoid suicidal jumps when Hope is critical
+          if (netDanger >= 3 && state.hope <= 3) {
+            if (loc.hasHaven) {
+              return { type: 'PREPARE', characterId: charId, chosenSymbol: 'cloak' };
+            }
+            continue;
           }
-          return { type: 'END_ACTIONS' };
+          return {
+            type: 'TRAVEL',
+            characterId: charId,
+            destination: step,
+            bringTroops: 0,
+            cloaksToSpend,
+          };
         }
+
+        // Warriors carry surplus troops (leave 1 behind if defending a Haven)
+        const keepBehind = loc.hasHaven ? 1 : 0;
+        const availableToBring = Math.max(0, loc.friendlyTroops - keepBehind);
+        const maxCarry = charId === 'aragorn' || charId === 'eomer' ? 3 : 2;
+        const bring = Math.min(maxCarry, availableToBring);
         return {
           type: 'TRAVEL',
           characterId: charId,
           destination: step,
-          bringTroops: 0,
-          cloaksToSpend,
+          bringTroops: bring,
         };
       }
+    }
 
-      // Warriors carry surplus troops (leave 1 behind if defending a Haven)
-      const keepBehind = loc.hasHaven ? 1 : 0;
-      const availableToBring = Math.max(0, loc.friendlyTroops - keepBehind);
-      const maxCarry = charId === 'aragorn' || charId === 'eomer' ? 3 : 2;
-      const bring = Math.min(maxCarry, availableToBring);
+    // Priority H: If at an objective location needing symbols, check if we can prepare or pass
+    const hereObj = state.objectives.find(
+      (o) => !o.completed && OBJECTIVES[o.id].location === charState.location
+    );
+    if (hereObj && !canPaySymbols(seat, OBJECTIVES[hereObj.id].requiredSymbols) && loc.hasHaven) {
       return {
-        type: 'TRAVEL',
+        type: 'PREPARE',
         characterId: charId,
-        destination: step,
-        bringTroops: bring,
+        chosenSymbol: pickMissingSymbolForObjectives(state, seat.index),
       };
     }
-  }
-
-  // Priority H: If at an objective location needing symbols, check if we can prepare or pass
-  const hereObj = state.objectives.find(
-    (o) => !o.completed && OBJECTIVES[o.id].location === charState.location
-  );
-  if (hereObj && !canPaySymbols(seat, OBJECTIVES[hereObj.id].requiredSymbols) && loc.hasHaven) {
-    return {
-      type: 'PREPARE',
-      characterId: charId,
-      chosenSymbol: pickMissingSymbolForObjectives(state, seat.index),
-    };
   }
 
   return { type: 'END_ACTIONS' };

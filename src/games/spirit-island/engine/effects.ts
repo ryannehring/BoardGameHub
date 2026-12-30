@@ -1496,7 +1496,7 @@ export function resolvePowerCardOnSpirit(
       addLog(
         state,
         'power',
-        `Powerstorm granted ${target.name} +3 Energy and up to ${repeats} Power Repeat(s)!`
+        `Powerstorm granted ${target.name} +3 Energy and up to ${repeats} Power ${repeats === 1 ? 'Repeat' : 'Repeats'}!`
       );
       if (target.played.length > 0) {
         queuePending(state, {

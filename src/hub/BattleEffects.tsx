@@ -966,25 +966,15 @@ export function useBattleStepPlayer<T extends BattleStep = BattleStep>({
   const [speed, setSpeed] = useState<BattlePlaybackSpeed>(initialSpeed);
   const [replayNonce, setReplayNonce] = useState<number>(0);
 
-  const lastSeqKeyRef = useRef<string | null>(null);
-  const startPausedRef = useRef<boolean>(startPaused);
-  startPausedRef.current = startPaused;
-
-  // Reset & start playing whenever a new sequence arrives (or replay is requested)
-  useEffect(() => {
-    const fullKey = sequenceKey ? `${sequenceKey}#${replayNonce}` : null;
-    if (!sequenceKey || steps.length === 0) {
-      lastSeqKeyRef.current = null;
-      setActiveIndex(0);
-      setIsFinished(true);
-      return;
-    }
-    if (lastSeqKeyRef.current === fullKey) return;
-    lastSeqKeyRef.current = fullKey;
+  // A new sequence, or a replay, starts in this very render. Later, its end would be on the screen for a moment first.
+  const fullKey = sequenceKey && steps.length > 0 ? `${sequenceKey}#${replayNonce}` : null;
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  if (shownKey !== fullKey) {
+    setShownKey(fullKey);
     setActiveIndex(0);
-    setIsFinished(false);
-    setIsPaused(startPausedRef.current);
-  }, [sequenceKey, steps.length, replayNonce]);
+    setIsFinished(fullKey === null);
+    if (fullKey !== null) setIsPaused(startPaused);
+  }
 
   // Auto-advance timer when playing & not paused
   useEffect(() => {

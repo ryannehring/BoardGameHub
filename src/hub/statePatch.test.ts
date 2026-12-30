@@ -55,7 +55,7 @@ describe('state patches', () => {
     let full = 0;
     let sent = 0;
     for (let i = 0; i < 400 && state.phase !== 'game_over'; i++) {
-      state = runSingleAiStep(state)?.nextState ?? applyAction(state, { type: 'START_NEXT_RACE' });
+      state = runSingleAiStep(state) ?? applyAction(state, { type: 'START_NEXT_RACE' });
       const next = json(state);
       full += JSON.stringify(next).length;
       sent += check(held, next);

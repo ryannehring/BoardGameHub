@@ -1,4 +1,4 @@
-/* TV table and TV lobby. Sizes follow the screen so everything reads from the couch. */
+/* The TV. Sizes follow the screen so everything reads from the couch. */
 .app-shell.si-game.si-steam.is-tv { display: block; }
 .si-tv {
   --tv: clamp(12px, .55vw + .75vh, 34px);
@@ -49,8 +49,19 @@
 .si-tv-map .si-map-tools { inset: auto auto 8px 8px; transform: none; opacity: .85; }
 .si-tv-map .si-map-key-sheet { top: auto; bottom: calc(100% + 6px); left: 0; }
 .si-tv-map .land-valid-target { stroke-width: 3.4; }
-.si-tv-card { position: absolute; z-index: 12; top: 10px; right: 10px; width: 210px; zoom: clamp(.8, calc(100vh / 1000px), 2); pointer-events: none; animation: si-tv-in .28s ease-out; }
+.si-tv-map .si-island-table .si-land-terrain-name { font-size: 9px; }
+.si-tv-map .si-land-mark { scale: 1.3; }
+/* In the corner where every layout of the island leaves the most water. */
+.si-tv-card { position: absolute; z-index: 12; right: 10px; bottom: 10px; width: 210px; zoom: .85; pointer-events: none; animation: si-tv-in .28s ease-out; }
+@media (min-width: 1300px) and (min-height: 740px) { .si-tv-card { zoom: 1.12; } }
+@media (min-width: 1700px) and (min-height: 940px) { .si-tv-card { zoom: 1.5; } }
+@media (min-width: 2500px) and (min-height: 1380px) { .si-tv-card { zoom: 2; } }
+@media (min-width: 3700px) and (min-height: 2000px) { .si-tv-card { zoom: 3; } }
 .si-tv-card .si-power-card { width: 100%; box-shadow: 0 8px 26px #000a; }
+.si-tv-card.is-fear { border-radius: 10px; background: #2c2340; box-shadow: 0 8px 26px #000a; }
+.si-tv-card.is-fear img { display: block; width: 100%; border-radius: 10px; }
+.si-tv-card.is-fear p { margin: 0; padding: 8px 12px 12px; font-size: 15px; line-height: 1.35; }
+.si-tv-card.is-fear b { display: block; color: #d9c1ff; }
 @keyframes si-tv-in { from { opacity: 0; transform: translateX(24px); } }
 
 .si-tv-seats { grid-area: seats; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5em; padding: .5em; background: #1c1912; border-top: 2px solid #8d744a; }
@@ -72,20 +83,4 @@
 .si-tv-seat li[data-speed='fast'] { background: #8b3513; }
 .si-tv-seat li[data-done='true'] { background: #453d2d; color: #cbbd9d; }
 
-/* Lobby */
-.si-tv-lobby .setup-container > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-.si-tv-lobby h1 { margin: 0; font-size: clamp(28px, 3.2vw, 56px); }
-.si-tv-lobby-error { padding: 10px 14px; border: 1px solid #f87171; border-radius: 8px; background: #7f1d1d66; color: #fecaca; }
-.si-tv-lobby-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
-.si-tv-lobby-seats { display: grid; grid-auto-rows: 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.si-tv-lobby-seats li { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 8px 12px; border: 2px solid #6d5d40; border-radius: 10px; background: #14282b; }
-.si-tv-lobby-seats li.is-open { justify-content: center; border-style: dashed; color: #b9c6c0; background: #14282b99; }
-.si-tv-lobby-seats li > img, .si-tv-lobby-seats li > i { width: 50px; height: 50px; flex: none; border-radius: 50%; object-fit: cover; background: #29464a; }
-.si-tv-lobby-seats li > div { flex: 1; min-width: 0; }
-.si-tv-lobby-seats strong { display: block; font-size: 19px; }
-.si-tv-lobby-seats span { font-size: 15px; color: #d2dcd4; }
-.si-tv-lobby-options { margin-top: 16px; padding: 12px 16px; }
-.si-tv-lobby-options > label { display: inline-flex; align-items: center; gap: 8px; }
-.si-tv-lobby-start { display: flex; width: 100%; margin-top: 16px; padding: 16px; justify-content: center; font-size: 20px; }
-@media (max-width: 860px) { .si-tv-lobby-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .si-tv-card { animation: none; } }

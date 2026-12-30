@@ -8,15 +8,15 @@ export const MORDOR_TRACK_COORDS: readonly { step: number; label: string; x: num
   { step: 5, label: 'Crack of Doom!', x: 84.47, y: 66.64 },
 ];
 
-export const NATION_META: Record<NationId, { name: string; short: string; side: 'fp' | 'shadow'; color: string; tokenImg: string }> = {
-  dwarves: { name: 'Dwarves', short: 'DWR', side: 'fp', color: '#b45309', tokenImg: '/assets/wotr/tokens/pol_dwarves.webp' },
-  elves: { name: 'Elves', short: 'ELF', side: 'fp', color: '#10b981', tokenImg: '/assets/wotr/tokens/pol_elves.webp' },
-  north: { name: 'The North', short: 'NOR', side: 'fp', color: '#38bdf8', tokenImg: '/assets/wotr/tokens/pol_north.webp' },
-  rohan: { name: 'Rohan', short: 'ROH', side: 'fp', color: '#22c55e', tokenImg: '/assets/wotr/tokens/pol_rohan.webp' },
-  gondor: { name: 'Gondor', short: 'GON', side: 'fp', color: '#60a5fa', tokenImg: '/assets/wotr/tokens/pol_gondor.webp' },
-  sauron: { name: 'Sauron', short: 'SAU', side: 'shadow', color: '#ef4444', tokenImg: '/assets/wotr/tokens/pol_sauron.webp' },
-  isengard: { name: 'Isengard', short: 'ISE', side: 'shadow', color: '#eab308', tokenImg: '/assets/wotr/tokens/pol_isengard.webp' },
-  southrons: { name: 'Southrons & Easterlings', short: 'STH', side: 'shadow', color: '#f97316', tokenImg: '/assets/wotr/tokens/pol_haradrim.webp' },
+export const NATION_META: Record<NationId, { name: string; side: 'fp' | 'shadow'; color: string; tokenImg: string }> = {
+  dwarves: { name: 'Dwarves', side: 'fp', color: '#b45309', tokenImg: '/assets/wotr/tokens/pol_dwarves.webp' },
+  elves: { name: 'Elves', side: 'fp', color: '#10b981', tokenImg: '/assets/wotr/tokens/pol_elves.webp' },
+  north: { name: 'The North', side: 'fp', color: '#38bdf8', tokenImg: '/assets/wotr/tokens/pol_north.webp' },
+  rohan: { name: 'Rohan', side: 'fp', color: '#22c55e', tokenImg: '/assets/wotr/tokens/pol_rohan.webp' },
+  gondor: { name: 'Gondor', side: 'fp', color: '#60a5fa', tokenImg: '/assets/wotr/tokens/pol_gondor.webp' },
+  sauron: { name: 'Sauron', side: 'shadow', color: '#ef4444', tokenImg: '/assets/wotr/tokens/pol_sauron.webp' },
+  isengard: { name: 'Isengard', side: 'shadow', color: '#eab308', tokenImg: '/assets/wotr/tokens/pol_isengard.webp' },
+  southrons: { name: 'Southrons & Easterlings', side: 'shadow', color: '#f97316', tokenImg: '/assets/wotr/tokens/pol_haradrim.webp' },
 };
 
 export const INITIAL_POLITICS: Record<NationId, NationPolitics> = {
@@ -48,22 +48,22 @@ export const INITIAL_ELVEN_RINGS: ElvenRingState[] = [
 ];
 
 export const COMPANIONS: Record<CompanionDef['id'], CompanionDef> = {
-  gandalf_grey: { id: 'gandalf_grey', name: 'Gandalf the Grey', title: 'The Grey Wanderer', level: 3, leadership: 1, captainBonus: true, spriteIndex: 5, abilitySummary: 'Guide: After playing an Event card with an Event die, draw 1 matching Event card. Captain of the West (+1 Combat die).' },
-  gandalf_white: { id: 'gandalf_white', name: 'Gandalf the White', title: 'Emissary from the West', level: 3, leadership: 1, captainBonus: true, spriteIndex: 4, abilitySummary: 'Adds +1 Free Peoples Action Die! Shadowfax (moves 4 regions). White Rider (forfeit leadership to cancel all Nazgûl leadership).' },
-  strider: { id: 'strider', name: 'Strider', title: 'Ranger of the North', level: 3, leadership: 1, captainBonus: true, spriteIndex: 24, abilitySummary: 'Guide: Any Action die result may be used to Hide a Revealed Fellowship! Can be crowned Aragorn in Gondor.' },
-  aragorn: { id: 'aragorn', name: 'Aragorn', title: 'Heir to Isildur', level: 3, leadership: 2, captainBonus: true, spriteIndex: 0, abilitySummary: 'Adds +1 Free Peoples Action Die! Crowned in Minas Tirith, Dol Amroth, or Pelargir; activates Gondor; Leadership 2.' },
-  legolas: { id: 'legolas', name: 'Legolas', title: 'Son of Thranduil', level: 2, leadership: 1, captainBonus: true, spriteIndex: 13, abilitySummary: 'Prince of Mirkwood (advance Elves in an Elven Stronghold) & Captain of the West (+1 Combat Strength).' },
-  gimli: { id: 'gimli', name: 'Gimli', title: 'Son of Glóin', level: 2, leadership: 1, captainBonus: true, spriteIndex: 7, abilitySummary: 'Dwarf of Erebor (advance Dwarves in Erebor) & Captain of the West (+1 Combat Strength).' },
-  boromir: { id: 'boromir', name: 'Boromir', title: 'Son of Denethor', level: 2, leadership: 1, captainBonus: true, spriteIndex: 1, abilitySummary: 'High Warden of the White Tower (advance Gondor in a Gondor City/Stronghold) & Captain of the West.' },
-  meriadoc: { id: 'meriadoc', name: 'Meriadoc Brandybuck', title: 'Hobbit Companion', level: 1, leadership: 1, captainBonus: false, spriteIndex: 15, abilitySummary: 'Guide: Separate from Fellowship to reduce Hunt damage by 1. Take Them Alive! (returns to map if eliminated outside Mordor).' },
-  peregrin: { id: 'peregrin', name: 'Peregrin Took', title: 'Hobbit Companion', level: 1, leadership: 1, captainBonus: false, spriteIndex: 19, abilitySummary: 'Guide: Separate from Fellowship to reduce Hunt damage by 1. Take Them Alive! (returns to map if eliminated outside Mordor).' },
-  gollum: { id: 'gollum', name: 'Gollum', title: 'Slave of the Ring', level: 0, leadership: 0, captainBonus: false, spriteIndex: 9, abilitySummary: 'Guide when all Companions leave/fall: standard Reveal Hunt tiles do not reveal the Fellowship; may reveal Fellowship to reduce Hunt damage by 1.' },
+  gandalf_grey: { id: 'gandalf_grey', name: 'Gandalf the Grey', title: 'The Grey Wanderer', level: 3, leadership: 1, captainBonus: true, spriteIndex: 5, abilitySummary: 'While he guides the Fellowship, you draw a new card for every card that you play with an Event die. In a battle he adds 1 die.' },
+  gandalf_white: { id: 'gandalf_white', name: 'Gandalf the White', title: 'Emissary from the West', level: 3, leadership: 1, captainBonus: true, spriteIndex: 4, abilitySummary: 'You roll 1 more die in every round. He rides Shadowfax, up to 4 regions. In a battle he adds 1 die, and if the Nazgûl there have a leadership of 2 or more, he holds them back: then neither he nor they lead anybody.' },
+  strider: { id: 'strider', name: 'Strider', title: 'Ranger of the North', level: 3, leadership: 1, captainBonus: true, spriteIndex: 24, abilitySummary: 'While he guides the Fellowship, any die hides it. In a battle he adds 1 die. In Minas Tirith, Dol Amroth or Pelargir a Will of the West die crowns him: he becomes Aragorn.' },
+  aragorn: { id: 'aragorn', name: 'Aragorn', title: 'Heir to Isildur', level: 3, leadership: 2, captainBonus: true, spriteIndex: 0, abilitySummary: 'You roll 1 more die in every round. In a battle he adds 1 die.' },
+  legolas: { id: 'legolas', name: 'Legolas', title: 'Son of Thranduil', level: 2, leadership: 1, captainBonus: true, spriteIndex: 13, abilitySummary: 'In a city or stronghold of the Elves he moves the Elves closer to war with any die. In a battle he adds 1 die.' },
+  gimli: { id: 'gimli', name: 'Gimli', title: 'Son of Glóin', level: 2, leadership: 1, captainBonus: true, spriteIndex: 7, abilitySummary: 'In Erebor he moves the Dwarves closer to war with any die. In a battle he adds 1 die.' },
+  boromir: { id: 'boromir', name: 'Boromir', title: 'Son of Denethor', level: 2, leadership: 1, captainBonus: true, spriteIndex: 1, abilitySummary: 'In a city or stronghold of Gondor he moves Gondor closer to war with any die. In a battle he adds 1 die.' },
+  meriadoc: { id: 'meriadoc', name: 'Merry', title: 'Meriadoc Brandybuck', level: 1, leadership: 1, captainBonus: false, spriteIndex: 15, abilitySummary: 'As the guide he can lead the hunters away: 1 damage less, and he leaves the Fellowship. Outside of Mordor the Hunt never kills him.' },
+  peregrin: { id: 'peregrin', name: 'Pippin', title: 'Peregrin Took', level: 1, leadership: 1, captainBonus: false, spriteIndex: 19, abilitySummary: 'As the guide he can lead the hunters away: 1 damage less, and he leaves the Fellowship. Outside of Mordor the Hunt never kills him.' },
+  gollum: { id: 'gollum', name: 'Gollum', title: 'Slave of the Ring', level: 0, leadership: 0, captainBonus: false, spriteIndex: 9, abilitySummary: 'He guides Frodo and Sam when nobody else is left. Then tiles with a number do not find the Fellowship. He can also show the Eye the way: 1 damage less, but the Fellowship is found.' },
 };
 
 export const MINIONS: Record<MinionDef['id'], MinionDef> = {
-  saruman: { id: 'saruman', name: 'Saruman', title: 'Corrupted Wizard', level: 3, leadership: 1, bonusActionDie: true, spriteIndex: 21, summonRequirement: 'Isengard At War & Orthanc unconquered', abilitySummary: 'Adds +1 Shadow Action Die! Voice of Saruman (recruit in every Isengard settlement or upgrade 2 Regulars in Orthanc to Elites). Isengard Elites count as Leaders.' },
-  witch_king: { id: 'witch_king', name: 'The Witch-king', title: 'The Black Captain', level: 5, leadership: 2, bonusActionDie: true, spriteIndex: 28, summonRequirement: 'Sauron + at least 1 Free Peoples Nation At War', abilitySummary: 'Adds +1 Shadow Action Die! Flying Movement, Leadership 2, activates all FP Nations on arrival, Sorcerer (draw replacement Combat card in Round 1).' },
-  mouth_of_sauron: { id: 'mouth_of_sauron', name: 'The Mouth of Sauron', title: 'Lieutenant of Barad-dûr', level: 3, leadership: 2, bonusActionDie: true, spriteIndex: 17, summonRequirement: 'Fellowship on Mordor Track OR all Free Peoples Nations At War', abilitySummary: 'Adds +1 Shadow Action Die! Leadership 2; Messenger of the Dark Tower (use Muster die as Army die).' },
+  saruman: { id: 'saruman', name: 'Saruman', title: 'Corrupted Wizard', level: 3, leadership: 1, bonusActionDie: true, spriteIndex: 21, abilitySummary: 'You roll 1 more die in every round. With a Muster die his voice brings 1 Regular to every town and stronghold of Isengard, or turns 2 Regulars in Orthanc into Elites. All Elites of Isengard lead like a Nazgûl. He never leaves Orthanc.' },
+  witch_king: { id: 'witch_king', name: 'The Witch-king', title: 'The Black Captain', level: 5, leadership: 2, bonusActionDie: true, spriteIndex: 28, abilitySummary: 'You roll 1 more die in every round. He flies anywhere, like a Nazgûl. When he comes, all nations of the Free Peoples are active at once. If you use a card in the first round of his battle, you draw a new one.' },
+  mouth_of_sauron: { id: 'mouth_of_sauron', name: 'The Mouth of Sauron', title: 'Lieutenant of Barad-dûr', level: 3, leadership: 2, bonusActionDie: true, spriteIndex: 17, abilitySummary: 'You roll 1 more die in every round. He goes up to 3 regions. Once in every round a Muster die works like an Army die.' },
 };
 
 export const STANDARD_HUNT_TILES: readonly HuntTile[] = [

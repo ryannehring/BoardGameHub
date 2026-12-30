@@ -1,15 +1,18 @@
-import { useId, useMemo, useState, type Ref } from 'react';
+import { useId, useMemo, useRef, useState, type Ref } from 'react';
 import { PanZoomStage, type PanZoomHandle } from '../../../hub/PanZoomStage';
+import { useGlide } from '../../../hub/useGlide';
 import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
 import { getIslandLayout } from '../engine/boards';
 import { buildingCount, canBuild, canRavage, getEffectiveDefend, hasMovableInLand, isSacredSite, landMatchesInvaderCard, pushCounts } from '../engine/coreOps';
 import type { BoardId, GameState, LandState } from '../engine/types';
 import { TERRAIN_META } from './ElementIcon';
 import { landName } from '../tableRules';
+import { stepDone } from '../tableTalk';
 import { drawIsland, withOceans } from './islandCartography';
 import { MapAnnouncement, MapFeedbackLayer, useMapFeedback } from './MapFeedback';
 import { arrangePieces, BoardPieces } from './MapPieces';
 import { MapTools, TerrainPaint, useTerrainArt } from './MapTerrain';
+import { trackPieces } from './pieceTrack';
 import './islandTable.css';
 
 interface IslandMapProps {
@@ -19,6 +22,8 @@ interface IslandMapProps {
   onLandClick: (landId: string) => void;
   /** Phones: the drawing sits in a pinch/drag stage driven by this handle. */
   phoneStage?: Ref<PanZoomHandle>;
+  /** The TV: larger pieces, names and marks. */
+  fromAfar?: boolean;
 }
 
 /** Phone map: CSS pixels per drawing unit at scale 1. */
@@ -62,8 +67,9 @@ export function marksFor(state: GameState, land: LandState): LandMark[] {
   if (land.skipInvaderActions) {
     marks.push({ kind: 'skip', label: 'Invader actions skipped' });
   } else {
-    if (canRavage(land) && landMatchesInvaderCard(land, state.ravageCard)) marks.push({ kind: 'ravage', label: 'Ravage threatened' });
-    if (canBuild(state, land) && (landMatchesInvaderCard(land, state.buildCard) || landMatchesInvaderCard(land, state.immigrationCard ?? null))) {
+    if (!stepDone(state, 'ravage') && canRavage(land) && landMatchesInvaderCard(land, state.ravageCard)) marks.push({ kind: 'ravage', label: 'Ravage threatened' });
+    if (canBuild(state, land) && ((!stepDone(state, 'build') && landMatchesInvaderCard(land, state.buildCard)) ||
+      (!stepDone(state, 'immigration') && landMatchesInvaderCard(land, state.immigrationCard ?? null)))) {
       marks.push(land.disease ? { kind: 'blocked', label: 'Disease will prevent Build' } : { kind: 'build', label: 'Build threatened' });
     }
   }
@@ -128,7 +134,16 @@ function describeLand(land: LandState, state: GameState, marks: LandMark[]) {
   ].filter(Boolean).join(', ');
 }
 
-export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandClick, phoneStage }: IslandMapProps) {
+/** During rendering, so that every piece has its name before it is drawn. */
+function usePieceTrack(state: GameState) {
+  const [kept, keep] = useState(() => ({ state, track: trackPieces(null, state) }));
+  if (kept.state === state) return kept.track;
+  const track = trackPieces(kept.track, state);
+  keep({ state, track });
+  return track;
+}
+
+export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandClick, phoneStage, fromAfar }: IslandMapProps) {
   const prefix = useId();
   const { illustrated, toggle } = useTerrainArt();
   const feedback = useMapFeedback(state);
@@ -136,19 +151,28 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
   const focusBoard = boardView && state.boards.includes(boardView) ? boardView : '';
   const oceansInPlay = Boolean(state.lands[state.boards[0] + '-0']);
   const drawing = useMemo(() => {
-    const island = drawIsland(getIslandLayout(state.boards), focusBoard || undefined);
+    const island = drawIsland(getIslandLayout(state.boards), focusBoard || undefined, fromAfar ? .38 : undefined);
     return oceansInPlay ? withOceans(island) : island;
-  }, [state.boards, focusBoard, oceansInPlay]);
+  }, [state.boards, focusBoard, oceansInPlay, fromAfar]);
   const [inspected, setInspected] = useState<string | null>(null);
-  const targets = useMemo(() => targetsFor(state, suppressTargetHighlight), [state, suppressTargetHighlight]);
+  const targets = useMemo(() => {
+    const p = state.pending;
+    // The damage itself is dealt in a window on a phone. The TV shows everybody where.
+    if (fromAfar && p?.type === 'assign_damage') return { ids: new Set([p.landId]), color: '#ffdc63', source: undefined };
+    return targetsFor(state, suppressTargetHighlight);
+  }, [state, suppressTargetHighlight, fromAfar]);
   const pieces = useMemo(() => Object.fromEntries(Object.entries(drawing.lands)
     .filter(([id]) => state.lands[id]).map(([id, geom]) => [id, arrangePieces(state, state.lands[id], geom)])), [state, drawing]);
+  const track = usePieceTrack(state);
+  const island = useRef<SVGSVGElement>(null);
+  useGlide(island, [state.seed, ...state.boards, focusBoard].join(), { hold: setupAnim?.isAnimating });
+  const setupOrder = (land: LandState) => (land.landNumber - 1 + Math.max(0, state.boards.indexOf(land.boardId)) * 2) % 8;
   const view = drawing.bounds;
   const activeLand = inspected ?? state.selectedLandId;
   const ink = illustrated ? '#443d2c' : '#142e33';
 
   const svg = (
-    <svg className="island-svg si-island-drawing" role="group" aria-label="Island map"
+    <svg ref={island} className="island-svg si-island-drawing" role="group" aria-label="Island map"
       viewBox={[view.x, view.y, view.width, view.height].join(' ')} preserveAspectRatio="xMidYMid meet">
       <defs>{illustrated && <TerrainPaint prefix={prefix} />}</defs>
       <g aria-hidden="true" pointerEvents="none" strokeLinejoin="round" strokeLinecap="round">
@@ -176,8 +200,9 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
         const selected = state.selectedLandId === id;
         const marks = marksFor(state, land);
         const [left, right] = geom.labelSpan;
-        const idWidth = land.isCoastal ? 35 : 23;
-        const nameWidth = idWidth + 4 + terrain.label.length * 5.8;
+        const letter = fromAfar ? .74 : 1; // On the TV the name of the terrain is set smaller, and tightly.
+        const idWidth = (land.isCoastal ? 35 : 23) * letter;
+        const nameWidth = idWidth + (4 + terrain.label.length * 5.8) * letter;
         const fullLabel = right - left >= nameWidth;
         const halfLabel = Math.min(fullLabel ? nameWidth : idWidth, Math.max(0, right - left)) / 2;
         const labelX = Math.min(right - halfLabel, Math.max(left + halfLabel, 0));
@@ -186,10 +211,8 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
           land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland')) +
           (available ? ', available target' : '') + (source ? ', source land' : '');
         const description = describeLand(land, state, marks);
-        const boardIndex = Math.max(0, state.boards.indexOf(land.boardId));
-        const landStaggerIdx = ((land.landNumber - 1) + boardIndex * 2) % 8;
         const marksSetupClass = setupAnim ? setupAnim.waveClass('invaders', 'drop') : '';
-        const marksSetupStyle = setupAnim ? setupAnim.itemStyle('invaders', landStaggerIdx, 32) : undefined;
+        const marksSetupStyle = setupAnim ? setupAnim.itemStyle('invaders', setupOrder(land), 32) : undefined;
         return <g key={id} className="si-map-land" data-land-id={id} role="button" tabIndex={0}
           aria-label={name} aria-description={description} aria-pressed={selected} onClick={() => onLandClick(id)}
           onFocus={() => setInspected(id)} onBlur={() => setInspected(null)}
@@ -212,27 +235,6 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
               {fullLabel && <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>}
               {land.isCoastal && <tspan className="si-coastal-glyph" dx="2">≈</tspan>}
             </text>}
-            <BoardPieces
-              layout={pieces[id]}
-              getPieceSetup={
-                setupAnim
-                  ? (piece, pieceIndex) => {
-                      const waveId =
-                        piece.kind === 'presence'
-                          ? 'presence'
-                          : piece.kind === 'dahan' || piece.kind === 'blight'
-                          ? 'dahan'
-                          : 'invaders';
-                      const cls = setupAnim.waveClass(waveId, 'drop');
-                      if (!cls) return undefined;
-                      return {
-                        className: cls,
-                        style: setupAnim.itemStyle(waveId, (landStaggerIdx + pieceIndex) % 8, 32),
-                      };
-                    }
-                  : undefined
-              }
-            />
             <g transform="translate(0 23)">
               <g className={marksSetupClass ? `si-piece-setup ${marksSetupClass}` : undefined} style={marksSetupStyle}>
                 <LandMarks marks={marks} width={geom.pieceWidth} />
@@ -257,6 +259,19 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
           </g>;
         })}
       </g>
+      {/* Above all lands, so that a piece on its way is never behind one. */}
+      <g aria-hidden="true" pointerEvents="none">
+        {Object.entries(drawing.lands).map(([id, { center }]) => {
+          const land = state.lands[id];
+          return land && <g key={id} data-pieces-of={id} transform={'translate(' + center[0] + ' ' + center[1] + ')'}>
+            <BoardPieces landId={id} layout={pieces[id]} track={track} getPieceSetup={setupAnim && ((piece, index) => {
+              const wave = piece.kind === 'presence' ? 'presence' : piece.kind === 'dahan' || piece.kind === 'blight' ? 'dahan' : 'invaders';
+              const className = setupAnim.waveClass(wave, 'drop');
+              return className ? { className, style: setupAnim.itemStyle(wave, (setupOrder(land) + index) % 8, 32) } : undefined;
+            })} />
+          </g>;
+        })}
+      </g>
       {drawing.oceans.map(({ boardId, label }) => <g key={boardId} data-ocean-label={boardId}
         className="si-ocean-emblem" transform={oceansInPlay ? 'translate(' + drawing.lands[boardId + '-0'].center[0] + ' ' + (drawing.lands[boardId + '-0'].center[1] - 12) + ') scale(.9)'
           : 'translate(' + label.join(' ') + ')'} role="img" pointerEvents="none"
@@ -270,7 +285,7 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
   );
 
   return <div className={'si-island-table' + (illustrated ? '' : ' si-plain-terrain')} data-multi-board={state.boards.length > 1 || undefined}
-    data-overview={!focusBoard && state.boards.length > 1 || undefined}>
+    data-overview={!focusBoard && state.boards.length > 1 ? state.boards.length : undefined}>
     <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} oceans={oceansInPlay} innerLands={Boolean(state.innerLandIds?.length)} boardView={focusBoard} onBoardView={setBoardView} />
     {phoneStage ? (
       <PanZoomStage ref={phoneStage} className="si-ph-stage" maxScale={1.7}

@@ -1,6 +1,5 @@
 import { nextStateRandom, shuffleArray } from '../../hub/random';
 import {
-  ABILITY_NAME,
   ALL_BORDERS,
   COALITIONS,
   COALITION_NAME,
@@ -29,8 +28,10 @@ import type {
   DiscardCode,
   EventCard,
   EventCode,
+  Hit,
   MarketSlot,
   MoveStep,
+  News,
   PamirState,
   PlayerState,
   Prompt,
@@ -50,6 +51,7 @@ import {
   redArrowSeats,
   syncPragmaticLoyalty,
 } from './wakhanCards';
+import { EFFECT_LINE, SIDE, acrossFrom, armyPart, counted, listed, markLine, roadName, roadPart, rupees, type Part } from './words';
 
 /**
  * Pax Pamir: Second Edition, printed rules (rulebook second printing) with the printed deck.
@@ -62,18 +64,22 @@ import {
  */
 
 const EMPTY_BLOCKS = (): Record<Coalition, number> => ({ british: 0, russian: 0, afghan: 0 });
-const rs = (n: number) => `${n} ₹`;
+const SPENT = 'Both actions are used up.';
 
 /* ------------------------------------------------------------------ small helpers */
 
-function pushLog(state: PamirState, line: string) {
-  state.log.unshift(line);
-  if (state.log.length > 40) state.log.length = 40;
+/** Write a sentence to the log. It names seats as tokens, see `words.ts`. */
+export function pushLog(state: PamirState, text: string, moment?: News['moment']): News {
+  state.told = (state.told ?? 0) + 1;
+  const news: News = { n: state.told, turn: state.turn ?? 0, text, ...(moment ? { moment } : {}) };
+  state.log.unshift(news);
+  if (state.log.length > 60) state.log.length = 60;
+  return news;
 }
 
-/** Second-person grammar for a player named "You". */
-function says(person: PlayerState, you: string, other: string): string {
-  return `${person.name} ${person.name === 'You' ? you : other}`;
+/** Something that follows from the line before: both are read together. */
+function pushMore(state: PamirState, text: string, moment?: News['moment']) {
+  pushLog(state, text, moment).more = true;
 }
 
 function player(state: PamirState, seat = state.active): PlayerState {
@@ -104,9 +110,9 @@ function count(list: string[], key: string): number {
   return list.reduce((sum, item) => sum + (item === key ? 1 : 0), 0);
 }
 
-/** "a" or "an" before a coalition name. */
-function anC(coalition: Coalition): string {
-  return coalition === 'afghan' ? 'an' : 'a';
+/** "a British", "an Afghan" */
+function aC(coalition: Coalition): string {
+  return `${coalition === 'afghan' ? 'an' : 'a'} ${COALITION_NAME[coalition]}`;
 }
 
 export function cardName(card: Card): string {
@@ -278,10 +284,11 @@ export function purchaseBlocker(state: PamirState, row: number, col: number): st
   const slot = state.market[row]?.[col];
   const card = slot?.card;
   if (!card) return 'That market space is empty.';
-  if (card.kind === 'event' && card.code === 'public-withdrawal') return 'Public Withdrawal cannot be purchased.';
-  if (state.tainted.includes(card.id)) return 'You placed a rupee on this card this turn.';
-  if (state.actionsTaken >= 2) return 'Both actions are spent.';
-  if (player(state).rupees < purchaseCost(state, row, col)) return `It costs ${rs(purchaseCost(state, row, col))}.`;
+  if (card.kind === 'event' && card.code === 'public-withdrawal') return 'Nobody can buy this card.';
+  if (state.tainted.includes(card.id)) return 'You placed a rupee on this card this turn, so you cannot buy it now.';
+  if (state.actionsTaken >= 2) return SPENT;
+  const cost = purchaseCost(state, row, col);
+  if (player(state).rupees < cost) return `It costs ${rupees(cost)}, and you have ${player(state).rupees}.`;
   return null;
 }
 
@@ -316,7 +323,7 @@ function rightmost(state: PamirState, row: number, from: number): number {
  */
 function payToMarket(state: PamirState, seat: number, amount: number) {
   const person = player(state, seat);
-  if (person.rupees < amount) throw new Error(`That costs ${rs(amount)}.`);
+  if (person.rupees < amount) throw new Error(`That costs ${rupees(amount)}.`);
   person.rupees -= amount;
   let top = rightmost(state, 0, 5);
   let bottom = rightmost(state, 1, 5);
@@ -335,10 +342,13 @@ function payToMarket(state: PamirState, seat: number, amount: number) {
   publicWithdrawal(state);
 }
 
-/** Purchase cost: the same share on each card to the left in the row, or the other row's card if vacant. */
-function buyFromMarket(state: PamirState, row: 0 | 1, col: number): Card {
+/**
+ * Purchase cost: the same share on each card to the left in the row, or the other row's card if vacant.
+ * `line` tells it.
+ */
+function buyFromMarket(state: PamirState, row: 0 | 1, col: number): { card: Card; line: string } {
   const why = purchaseBlocker(state, row, col);
-  if (why && !(why === 'Both actions are spent.' && state.wakhan?.seat === state.active)) throw new Error(why);
+  if (why && !(why === SPENT && state.wakhan?.seat === state.active)) throw new Error(why);
   const target = slot(state, row, col);
   const cost = purchaseCost(state, row, col);
   const person = player(state);
@@ -354,17 +364,21 @@ function buyFromMarket(state: PamirState, row: 0 | 1, col: number): Card {
     }
   }
   publicWithdrawal(state);
-  const bought = target.card!;
-  person.rupees += target.rupees;
+  const card = target.card!;
+  const found = target.rupees;
+  person.rupees += found;
   target.rupees = 0;
   target.card = null;
-  return bought;
+  const me = person.id;
+  const price = cost ? `{${me} buys} ${cardName(card)} for ${rupees(cost)}` : `{${me} takes} ${cardName(card)} from the market for free`;
+  return { card, line: `${price}${found ? ` and {${me}:gets} the ${rupees(found)} lying on it` : ''}.` };
 }
 
 /* ------------------------------------------------------------------ prompts */
 
 function ask(state: PamirState, prompt: Prompt) {
-  state.prompt = prompt;
+  state.asked = (state.asked ?? 0) + 1;
+  state.prompt = { ...prompt, n: state.asked };
 }
 
 function opt(value: string, label: string, disabled?: string | null): PromptOption {
@@ -379,15 +393,17 @@ function pieceKey(piece: Piece, at: string, who: string | number): string {
   return `${piece}:${at}:${who}`;
 }
 
-function spotLabel(state: PamirState, piece: Piece, at: string): string {
+/** "Abbas Mirza (yours)", for the seat that reads it. */
+function courtName(state: PamirState, spot: { owner: number; card: CourtCard }, reader: number): string {
+  return `${cardName(spot.card)} (${spot.owner === reader ? 'yours' : `${player(state, spot.owner).name}’s`})`;
+}
+
+function spotLabel(state: PamirState, piece: Piece, at: string, reader: number): string {
   if (piece === 'army' || piece === 'tribe') return `${piece === 'army' ? 'Army' : 'Tribe'} in ${REGION_NAME[at as RegionId]}`;
-  if (piece === 'road') {
-    const [a, b] = borderEnds(at);
-    return `Road on ${REGION_NAME[a]} – ${REGION_NAME[b]}`;
-  }
-  if (piece === 'gift') return `Gift (${GIFT_COST[Number(at)]} ₹ space)`;
+  if (piece === 'road') return `Road ${roadName(at)}`;
+  if (piece === 'gift') return `Gift (${rupees(GIFT_COST[Number(at)]!)})`;
   const spot = ownerOf(state, at);
-  return spot ? `Spy on ${cardName(spot.card)} (${state.players[spot.owner]!.name})` : 'Spy';
+  return spot ? `Spy on ${courtName(state, spot, reader)}` : 'Spy';
 }
 
 /** Blocks of a coalition in play that were not placed this turn: values like `army:kabul`, `road:herat|kabul`. */
@@ -419,9 +435,9 @@ function cylinderSources(state: PamirState, seat: number, withGifts = true): str
   return out;
 }
 
-function sourceLabel(state: PamirState, value: string): string {
+function sourceLabel(state: PamirState, value: string, reader: number): string {
   const [piece, at] = value.split(/:(.*)/s) as [Piece, string];
-  return spotLabel(state, piece, at);
+  return spotLabel(state, piece, at, reader);
 }
 
 function takeBlock(state: PamirState, coalition: Coalition, value: string) {
@@ -458,20 +474,40 @@ function takeCylinder(state: PamirState, seat: number, value: string) {
   }
 }
 
+/** The log line of the card being played grows with everything its symbols do. */
+function tellPlay(state: PamirState, part?: Part) {
+  const telling = state.telling;
+  const line = telling && state.log.find((item): item is News => typeof item !== 'string' && item.n === telling.n);
+  if (!telling || !line) return;
+  if (part) telling.parts.push(part);
+  const done = telling.parts.length ? `: ${counted(telling.parts)}` : '';
+  line.text = `${telling.head}${done}.${telling.favored ? ` ${SUIT_NAME[telling.favored]} is now the favored suit.` : ''}`;
+}
+
+/** Where the spies or roads of the card being played have gone so far. */
+function placedBefore(state: PamirState, piece: 'road' | 'spy'): string {
+  const said = (state.telling?.parts ?? []).filter(([one]) => one.startsWith(`a ${piece} `)).map(([one]) => one.slice(3 + piece.length));
+  return said.length ? ` Already placed: ${listed(said)}.` : '';
+}
+
 /** Put a piece that is in hand (taken from the supply or from play) onto the table. */
 function putPiece(state: PamirState, seat: number, piece: Piece, at: string, coalition?: Coalition) {
   const placed = placedList(state);
   if (piece === 'army') {
     state.armies[at as RegionId][coalition!] += 1;
     placed.push(pieceKey('army', at, coalition!));
+    tellPlay(state, armyPart(coalition!));
   } else if (piece === 'road') {
     const pile = state.roads[at] ?? EMPTY_BLOCKS();
     pile[coalition!] += 1;
     state.roads[at] = pile;
     placed.push(pieceKey('road', at, coalition!));
+    const region = state.telling && ownerOf(state, state.telling.cardId)?.card.region;
+    if (region) tellPlay(state, [`a road to ${acrossFrom(region, at)}`, `roads to ${acrossFrom(region, at)}`]);
   } else if (piece === 'tribe') {
     state.tribes[at as RegionId][seat] = tribesIn(state, at as RegionId, seat) + 1;
     placed.push(pieceKey('tribe', at, seat));
+    tellPlay(state, ['1 tribe', 'tribes']);
   } else if (piece === 'spy') {
     const spot = ownerOf(state, at);
     if (!spot) {
@@ -480,6 +516,8 @@ function putPiece(state: PamirState, seat: number, piece: Piece, at: string, coa
     }
     spot.card.spies.push({ seat });
     placed.push(pieceKey('spy', at, seat));
+    const goal = spot.card.id === state.telling?.cardId ? 'on this card' : `on {${spot.owner}'s} ${cardName(spot.card)}`;
+    tellPlay(state, [`a spy ${goal}`, `spies ${goal}`]);
   } else {
     const person = player(state, seat);
     const spaces = person.giftSpaces ?? [false, false, false];
@@ -522,15 +560,15 @@ function runPlace(state: PamirState, task: Task) {
   }
   const options = block ? blockSources(state, coalition!) : cylinderSources(state, seat, !player(state, seat).wakhan);
   if (!options.length) {
-    pushLog(state, `No ${block ? `${COALITION_NAME[coalition!]} block` : 'cylinder'} is free, so the ${piece} is not placed.`);
+    pushLog(state, `No piece is free, so the ${piece} is not placed.`);
     return;
   }
   ask(state, {
     kind: 'relocate',
     seat,
-    title: block ? `No ${COALITION_NAME[coalition!]} block is left in the supply` : 'No cylinder is left in your supply',
-    text: `Take a piece from play to place as: ${spotLabel(state, piece, at)}. Pieces placed this turn cannot be taken.`,
-    options: options.map((value) => opt(value, sourceLabel(state, value))),
+    title: `All ${block ? `${COALITION_NAME[coalition!]} armies and roads` : 'your 10 pieces'} are in use`,
+    text: `Which one do you take back? It is placed again: ${spotLabel(state, piece, at, seat)}. Pieces placed this turn stay where they are.`,
+    options: options.map((value) => opt(value, sourceLabel(state, value, seat))),
     ctx: { piece, at, coalition: coalition ?? null },
   });
 }
@@ -550,7 +588,7 @@ function politicalOverthrow(state: PamirState, seat: number, region: RegionId) {
   if (!tribes) return;
   state.tribes[region][seat] = 0;
   person.supply += tribes;
-  pushLog(state, `${person.name} ${person.name === 'You' ? 'are' : 'is'} overthrown in ${REGION_NAME[region]}: ${tribes === 1 ? 'a tribe returns' : `${tribes} tribes return`}.`);
+  pushMore(state, `{${seat}'s} last political card of ${REGION_NAME[region]} is gone, so {${seat} loses} ${tribes === 1 ? 'the tribe' : `the ${tribes} tribes`} there too.`);
 }
 
 function runDiscardCourt(state: PamirState, task: Task) {
@@ -560,9 +598,11 @@ function runDiscardCourt(state: PamirState, task: Task) {
   if (index < 0) return;
   const [card] = person.court.splice(index, 1);
   returnSpies(state, card!);
-  pushLog(state, `${cardName(card!)} is discarded from ${person.name === 'You' ? 'your' : `${person.name}’s`} court${task.why ? ` (${task.why})` : ''}.`);
+  // Whoever changes sides, betrays or loses a last tribe has told already that the card goes.
+  if (task.why === 'full') pushLog(state, `{${seat}'s} court is full: ${cardName(card!)} is thrown away.`);
+  if (task.why === 'leverage') pushLog(state, insteadLine(seat, card!));
   if (card!.suit === 'political') politicalOverthrow(state, seat, card!.region);
-  if (card!.impacts.includes('leverage')) push(state, { t: 'leverage', seat, due: 2, cardId: card!.id });
+  if (card!.impacts.includes('leverage')) push(state, { t: 'leverage', seat, due: 2, name: cardName(card!) });
 }
 
 /** Overthrow, half two: losing your last tribe in a region discards your political cards there. */
@@ -571,8 +611,15 @@ function runTribeLost(state: PamirState, task: Task) {
   const region = task.region as RegionId;
   if (tribesIn(state, region, seat) > 0) return;
   const political = player(state, seat).court.filter((card) => card.suit === 'political' && card.region === region);
-  if (political.length) pushLog(state, `${player(state, seat).name} ${player(state, seat).name === 'You' ? 'lose' : 'loses'} the last tribe in ${REGION_NAME[region]}.`);
+  if (political.length) {
+    const names = listed(political.map(cardName));
+    pushMore(state, `{${seat}'s} last tribe in ${REGION_NAME[region]} is gone, so ${names} ${political.length === 1 ? 'leaves' : 'leave'} {${seat}'s} court.`);
+  }
   for (const card of political.reverse()) push(state, { t: 'discard-court', seat, cardId: card.id, why: 'overthrown' });
+}
+
+function insteadLine(seat: number, card: CourtCard): string {
+  return `{${seat} cannot} pay back a rupee and {${seat}:throws} ${cardName(card)} away instead.`;
 }
 
 /** Leverage: return two rupees, then discard one hand or court card for each rupee you cannot. */
@@ -583,18 +630,20 @@ function runLeverage(state: PamirState, task: Task) {
   const paid = Math.min(person.rupees, due);
   person.rupees -= paid;
   due -= paid;
+  const lender = (task.name as string | undefined) ?? 'A card';
+  if (paid) pushMore(state, `${lender} has left {${seat}'s} court, so {${seat} pays} back ${paid === 2 ? 'its 2 rupees' : '1 of its 2 rupees'}.`);
   if (!due || person.wakhan) return;
   if (!person.hand.length && !person.court.length) return;
   ask(state, {
     kind: 'leverage',
     seat,
-    title: 'Pay back leverage',
-    text: `${due === 1 ? 'One rupee is' : `${due} rupees are`} still owed for a leveraged card. Discard a card from your hand or court for each.`,
+    title: `You cannot pay back ${rupees(due)}`,
+    text: `${lender} has left your court, and you owe the bank its 2 rupees. Throw a card away for ${due === 1 ? 'the missing rupee' : 'each missing rupee'}.`,
     options: [
-      ...person.hand.map((card) => opt(`hand:${card.id}`, `Hand: ${cardName(card)}`)),
-      ...person.court.map((card) => opt(`court:${card.id}`, `Court: ${cardName(card)}`)),
+      ...person.hand.map((card) => opt(`hand:${card.id}`, `${cardName(card)} (hand)`)),
+      ...person.court.map((card) => opt(`court:${card.id}`, `${cardName(card)} (court)`)),
     ],
-    ctx: { due },
+    ctx: { due, name: task.name },
   });
 }
 
@@ -610,21 +659,32 @@ function removeAllTribesAndArmies(state: PamirState, region: RegionId) {
     person.supply += tribes;
     push(state, { t: 'tribe-lost', seat, region });
   });
-  pushLog(state, `All tribes and armies are removed from ${REGION_NAME[region]}.`);
+}
+
+/** What joining another side costs: "2 gifts, 1 prize and George Hayward", or nothing. */
+export function lostBySwitching(person: PlayerState, next: Coalition): string {
+  if (person.wakhan || person.loyalty === next) return '';
+  const patriots = person.court.filter((card) => card.patriot && card.loyalty !== next).map(cardName);
+  return listed([
+    ...(person.gifts ? [`${person.gifts} gift${person.gifts === 1 ? '' : 's'}`] : []),
+    ...(person.prizes.length ? [`${person.prizes.length} prize${person.prizes.length === 1 ? '' : 's'}`] : []),
+    ...(patriots.length ? [`the patriot${patriots.length === 1 ? '' : 's'} ${listed(patriots)}`] : []),
+  ]);
 }
 
 /** Patriot or prize of another coalition: discard patriots and prizes, remove gifts, turn the dial. */
 function changeLoyalty(state: PamirState, seat: number, next: Coalition) {
   const person = player(state, seat);
   if (person.wakhan || person.loyalty === next) return;
+  const lost = lostBySwitching(person, next);
+  pushMore(state, `{${seat} backs} ${SIDE[next]} now${lost ? ` and {${seat}:loses} ${lost}` : ''}.`, 'side');
   person.loyalty = next;
   person.supply += person.gifts;
   person.gifts = 0;
   person.giftSpaces = [false, false, false];
   person.prizes = [];
   const patriots = person.court.filter((card) => card.patriot && card.loyalty !== next);
-  for (const card of patriots.reverse()) push(state, { t: 'discard-court', seat, cardId: card.id, why: 'loyalty changed' });
-  pushLog(state, `${says(person, 'are', 'is')} now loyal to the ${COALITION_NAME[next]} coalition.`);
+  for (const card of patriots.reverse()) push(state, { t: 'discard-court', seat, cardId: card.id, why: 'side' });
 }
 
 /* ------------------------------------------------------------------ playing a card */
@@ -634,7 +694,10 @@ function runImpacts(state: PamirState, task: Task) {
   const person = player(state, seat);
   const card = person.court.find((item) => item.id === task.cardId);
   const i = task.i as number;
-  if (!card || i >= card.impacts.length) return;
+  if (!card || i >= card.impacts.length) {
+    state.telling = null;
+    return;
+  }
   push(state, { ...task, i: i + 1 });
   const impact = card.impacts[i]!;
   const before = card.impacts.slice(0, i);
@@ -644,12 +707,15 @@ function runImpacts(state: PamirState, task: Task) {
     push(state, { t: 'place', seat, piece: 'tribe', at: card.region });
   } else if (impact === 'leverage') {
     person.rupees += 2;
+    tellPlay(state, ['2 rupees lent by the bank', 'times 2 rupees lent by the bank']);
   } else if (impact.startsWith('favor')) {
     const suit = (impact === 'favor' ? card.suit : impact.slice(6)) as Suit;
-    if (anyMarked(state, 'pashtunwali-values')) pushLog(state, 'Pashtunwali Values: the favored suit icon is ignored.');
-    else if (state.favored !== suit) {
+    if (state.favored === suit) return;
+    if (anyMarked(state, 'pashtunwali-values')) pushLog(state, `The favored suit stays ${SUIT_NAME[state.favored]}, because of Pashtunwali Values.`);
+    else {
       state.favored = suit;
-      pushLog(state, `${SUIT_NAME[suit]} cards are now favored.`);
+      if (state.telling) state.telling.favored = suit;
+      tellPlay(state);
     }
   } else if (impact === 'road') {
     const n = before.filter((item) => item === 'road').length;
@@ -659,12 +725,13 @@ function runImpacts(state: PamirState, task: Task) {
       if (!options.includes(chosen)) throw new Error('That border does not touch the region.');
       push(state, { t: 'place', seat, piece: 'road', at: chosen, coalition: person.loyalty });
     } else {
+      const all = card.impacts.filter((item) => item === 'road').length;
       ask(state, {
         kind: 'road',
         seat,
-        title: `${cardName(card)}: place a road`,
-        text: `Place ${anC(person.loyalty)} ${COALITION_NAME[person.loyalty]} road on a border of ${REGION_NAME[card.region]}.`,
-        options: options.map((border) => opt(border, spotLabel(state, 'road', border).replace('Road on ', ''))),
+        title: all > 1 ? `Road ${n + 1} of ${all}: on which border?` : 'On which border does the road go?',
+        text: `${cardName(card)} brings ${aC(person.loyalty)} road to a border of ${REGION_NAME[card.region]}.${placedBefore(state, 'road')}`,
+        options: options.map((border) => opt(border, roadName(border))),
         ctx: { coalition: person.loyalty },
       });
     }
@@ -676,15 +743,14 @@ function runImpacts(state: PamirState, task: Task) {
       if (!options.some((spot) => spot.card.id === chosen)) throw new Error('Place the spy on a card of the same region.');
       push(state, { t: 'place', seat, piece: 'spy', at: chosen });
     } else {
+      const all = card.impacts.filter((item) => item === 'spy').length;
       ask(state, {
         kind: 'spy',
         seat,
-        title: `${cardName(card)}: place a spy`,
-        text: `Place a spy on any court card of ${REGION_NAME[card.region]}.`,
-        options: options.map((spot) =>
-          opt(spot.card.id, `${cardName(spot.card)} — ${spot.owner === seat ? 'your court' : `${state.players[spot.owner]!.name}’s court`}`)
-        ),
-        ctx: {},
+        title: all > 1 ? `Spy ${n + 1} of ${all}: on which card?` : 'On which card does the spy go?',
+        text: `${cardName(card)} puts a spy on any card of ${REGION_NAME[card.region]} that lies in front of a player.${placedBefore(state, 'spy')}`,
+        options: options.map((spot) => opt(spot.card.id, courtName(state, spot, seat))),
+        ctx: { region: card.region },
       });
     }
   }
@@ -705,7 +771,8 @@ function finishPlay(state: PamirState, action: PlayAction) {
   card.spies = [];
   if (action.side === 'left') person.court.unshift(card);
   else person.court.push(card);
-  if (!person.wakhan) pushLog(state, `${says(person, 'play', 'plays')} ${cardName(card)} (${REGION_NAME[card.region]}).`);
+  const head = `{${person.id} plays} ${cardName(card)} in ${REGION_NAME[card.region]}`;
+  state.telling = { n: pushLog(state, `${head}.`).n, cardId: card.id, head, parts: [] };
   push(state, { t: 'impacts', seat: person.id, cardId: card.id, i: 0, roads: action.roads ?? [], spies: action.spies ?? [] });
   if (card.patriot && card.loyalty !== person.loyalty) changeLoyalty(state, person.id, card.loyalty);
 }
@@ -714,15 +781,17 @@ function play(state: PamirState, action: PlayAction) {
   const person = player(state);
   const radical = person.wakhan ? state.wakhan! : null;
   if (radical && radical.playing !== action.cardId) throw new Error('Wakhan only plays the card she just bought.');
-  if (!radical && state.actionsTaken >= 2) throw new Error('Both actions are spent.');
+  if (!radical && state.actionsTaken >= 2) throw new Error(SPENT);
   const card = person.hand.find((item) => item.id === action.cardId);
   if (!card) throw new Error('That card is not in your hand.');
   const bribe = playBribe(state, person.id, card);
   if (bribe && radical) {
-    const pay = radical.agreed?.cardId === card.id ? radical.agreed.pay : bribe.amount;
+    const agreed = radical.agreed?.cardId === card.id;
+    const pay = agreed ? radical.agreed!.pay : bribe.amount;
     if (person.rupees < pay) throw new Error('Wakhan cannot pay the bribe.');
     person.rupees -= pay;
     player(state, bribe.seat).rupees += pay;
+    if (!agreed) pushLog(state, paidLine(person.id, bribe.seat, pay, card, 'play'));
   } else if (bribe) {
     bribePrompt(state, { purpose: 'play', to: bribe.seat, amount: bribe.amount, asked: false, reserve: 0, action, cardId: card.id });
     return;
@@ -737,6 +806,8 @@ interface BribeCtx {
   to: number;
   amount: number;
   asked: boolean;
+  /** The full bribe, when the other player has asked for less. */
+  was?: number;
   /** Rupees the action itself still needs once the bribe is paid. */
   reserve: number;
   action: Action;
@@ -744,39 +815,73 @@ interface BribeCtx {
   [key: string]: unknown;
 }
 
+function paidLine(payer: number, to: number, n: number, card: CourtCard, purpose: 'play' | 'hostage'): string {
+  const why = purpose === 'play' ? `{${to} rules} ${REGION_NAME[card.region]}` : `{${to} has} the most spies on ${cardName(card)}`;
+  return `{${payer} pays} {${to}} ${rupees(n)}, because ${why}.`;
+}
+
+function bribedCard(state: PamirState, ctx: BribeCtx): CourtCard {
+  const person = player(state);
+  const card = [...person.hand, ...person.court].find((item) => item.id === ctx.cardId);
+  if (!card) throw new Error('That card is gone.');
+  return card;
+}
+
 function bribePrompt(state: PamirState, ctx: BribeCtx) {
   const person = player(state);
-  const ruler = player(state, ctx.to);
-  const card = person.hand.find((item) => item.id === ctx.cardId) ?? person.court.find((item) => item.id === ctx.cardId);
-  const what = ctx.purpose === 'play' ? `play ${card ? cardName(card) : 'the card'}` : `use ${card ? cardName(card) : 'the card'}, which ${ruler.name === 'You' ? 'you hold' : `${ruler.name} holds`} hostage`;
+  const other = player(state, ctx.to);
+  const card = bribedCard(state, ctx);
+  const forPlay = ctx.purpose === 'play';
   const short = person.rupees - ctx.reserve < ctx.amount;
+  const due = rupees(ctx.amount);
+  const never = other.wakhan ? 'Wakhan never lets anybody off.' : null;
   ask(state, {
     kind: 'bribe',
     seat: person.id,
-    title: `Bribe ${ruler.name === 'You' ? 'yourself' : ruler.name}: ${rs(ctx.amount)}`,
-    text: `To ${what}, pay ${ruler.name === 'You' ? 'you' : ruler.name} ${rs(ctx.amount)}${ctx.purpose === 'play' ? ` (${ruler.name === 'You' ? 'your' : 'their'} tribes in ${card ? REGION_NAME[card.region] : 'the region'})` : ' (one per hostage spy)'}. The ruler may waive any part of it. If you do not pay, nothing happens and no action is spent.`,
+    title: ctx.was
+      ? `${other.name} takes ${due} instead of ${ctx.was}`
+      : ctx.asked
+        ? `${other.name} wants the full ${due}`
+        : forPlay
+          ? `${other.name} rules ${REGION_NAME[card.region]}`
+          : `${other.name} has the most spies on ${cardName(card)}`,
+    text: `${forPlay ? `To play ${cardName(card)} there, you owe ${other.name} ${due}` : `To use the card, you owe ${other.name} ${due}`}${
+      ctx.asked ? '' : forPlay ? ', 1 for each tribe there' : ', 1 for each spy'
+    }. If you do not pay, nothing happens and no action is used up.`,
     options: [
-      opt('pay', `Pay ${rs(ctx.amount)}`, short ? (ctx.reserve ? `You need ${rs(ctx.amount + ctx.reserve)} with the action’s cost.` : `You have only ${rs(person.rupees)}.`) : null),
-      opt('ask', `Ask ${ruler.name} to waive or reduce it`, ctx.asked ? `${ruler.name} already answered.` : null),
+      opt('pay', `Pay ${due}`, short ? (ctx.reserve ? `With the price of the action that makes ${rupees(ctx.amount + ctx.reserve)}, and you have ${person.rupees}.` : `You have only ${rupees(person.rupees)}.`) : null),
+      opt('ask', `Ask ${other.name} to let you off`, never ?? (ctx.asked ? `${other.name} has answered already.` : null)),
       ...(marked(person, 'courtly-manners') ? [opt('skip', 'Do not pay (Courtly Manners)')] : []),
-      opt('cancel', ctx.purpose === 'play' ? 'Do not play the card' : 'Do not take the action'),
+      opt('cancel', forPlay ? 'Keep the card in your hand' : 'Do not use the card'),
     ],
     ctx,
   });
 }
 
+/** What a card does when it is played, for the player who may let it happen for less. */
+function bringsWords(card: CourtCard, side: Coalition): string {
+  const parts = card.impacts.flatMap((impact): Part[] =>
+    impact === 'tribe' ? [['1 tribe', 'tribes']] : impact === 'spy' ? [['1 spy', 'spies']] : impact === 'army' ? [armyPart(side)] : impact === 'road' ? [roadPart(side)] : []
+  );
+  return parts.length ? ` The card brings ${counted(parts)}.` : '';
+}
+
 function waivePrompt(state: PamirState, ctx: BribeCtx) {
   const payer = player(state);
-  const most = Math.min(ctx.amount - 1, Math.max(0, payer.rupees - ctx.reserve));
+  const card = bribedCard(state, ctx);
+  const has = Math.max(0, payer.rupees - ctx.reserve);
+  const forPlay = ctx.purpose === 'play';
   ask(state, {
     kind: 'waive',
     seat: ctx.to,
-    title: `${payer.name} ${payer.name === 'You' ? 'ask' : 'asks'} you to waive a bribe`,
-    text: `${payer.name} owes you ${rs(ctx.amount)} to ${ctx.purpose === 'play' ? 'play a card in a region you rule' : 'use a card you hold hostage'}. Waive it, take less, or insist on the full bribe.`,
+    title: forPlay ? `${payer.name} wants to play ${cardName(card)} in ${REGION_NAME[card.region]}` : `${payer.name} wants to use ${cardName(card)}`,
+    text: `${forPlay ? `You rule ${REGION_NAME[card.region]}` : 'You have the most spies on it'}, so ${payer.name} owes you ${rupees(ctx.amount)} and asks you for less.${
+      forPlay ? bringsWords(card, card.patriot ? card.loyalty : payer.loyalty) : ''
+    }`,
     options: [
-      opt('waive', 'Waive the bribe'),
-      ...Array.from({ length: Math.max(0, most) }, (_, i) => opt(String(i + 1), `Take only ${rs(i + 1)}`)),
-      opt('refuse', `Insist on ${rs(ctx.amount)}`),
+      opt('refuse', has < ctx.amount ? `Insist on ${rupees(ctx.amount)} (${payer.name} can pay ${has})` : `Take the ${rupees(ctx.amount)}`),
+      ...Array.from({ length: Math.min(ctx.amount - 1, has) }, (_, i) => opt(String(i + 1), `Take only ${rupees(i + 1)}`)).reverse(),
+      opt('waive', `Let ${payer.name} off`),
     ],
     ctx,
   });
@@ -793,37 +898,37 @@ function answerBribe(state: PamirState, value: string, ctx: BribeCtx) {
     if (person.rupees - ctx.reserve < ctx.amount) throw new Error('You cannot pay that bribe.');
     person.rupees -= ctx.amount;
     player(state, ctx.to).rupees += ctx.amount;
-    pushLog(state, `${says(person, 'pay', 'pays')} ${player(state, ctx.to).name} a ${rs(ctx.amount)} bribe.`);
+    pushLog(state, paidLine(person.id, ctx.to, ctx.amount, bribedCard(state, ctx), ctx.purpose));
     continueBribed(state, ctx);
   } else if (value === 'ask') {
     if (ctx.asked) throw new Error('The bribe has already been answered.');
     const ruler = player(state, ctx.to);
     if (ruler.wakhan || ruler.ai) {
-      pushLog(state, `${ruler.name} ${ruler.wakhan ? 'never waives a bribe' : 'refuses to waive the bribe'}.`);
+      pushLog(state, `{${ctx.to} wants} the full ${rupees(ctx.amount)} from {${person.id}}.`);
       bribePrompt(state, { ...ctx, asked: true });
     } else waivePrompt(state, ctx);
   } else if (value === 'skip') {
     if (!marked(person, 'courtly-manners')) throw new Error('Only Courtly Manners lets you skip a bribe.');
-    pushLog(state, `${says(person, 'ignore', 'ignores')} the bribe (Courtly Manners).`);
+    pushLog(state, `{${person.id} pays} {${ctx.to}} no bribe, because of Courtly Manners.`);
     continueBribed(state, ctx);
   } else if (value === 'cancel') {
-    pushLog(state, `${says(person, 'decide', 'decides')} not to pay the bribe.`);
+    pushLog(state, `{${person.id} does} not pay {${ctx.to}} and {${person.id}:leaves} ${cardName(bribedCard(state, ctx))} where it is.`);
   } else throw new Error('Choose one of the offered answers.');
 }
 
 function answerWaive(state: PamirState, value: string, ctx: BribeCtx) {
-  const ruler = player(state, ctx.to);
+  const payer = state.active;
   if (value === 'waive') {
-    pushLog(state, `${says(ruler, 'waive', 'waives')} the bribe.`);
+    pushLog(state, `{${ctx.to} lets} {${payer}} off the ${rupees(ctx.amount)}.`);
     continueBribed(state, ctx);
   } else if (value === 'refuse') {
-    pushLog(state, `${says(ruler, 'insist', 'insists')} on the full bribe.`);
+    pushLog(state, `{${ctx.to} wants} the full ${rupees(ctx.amount)} from {${payer}}.`);
     bribePrompt(state, { ...ctx, asked: true });
   } else {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 1 || n >= ctx.amount) throw new Error('Choose one of the offered answers.');
-    pushLog(state, `${says(ruler, 'reduce', 'reduces')} the bribe to ${rs(n)}.`);
-    bribePrompt(state, { ...ctx, amount: n, asked: true });
+    pushLog(state, `{${ctx.to} asks} {${payer}} for only ${rupees(n)} instead of ${ctx.amount}.`);
+    bribePrompt(state, { ...ctx, amount: n, was: ctx.amount, asked: true });
   }
 }
 
@@ -837,7 +942,7 @@ function actingCard(state: PamirState, action: CardAction): CourtCard {
   if (!card) throw new Error('That card is not in your court.');
   if (!card.actions.includes(action.type)) throw new Error(`That card cannot ${action.type}.`);
   if (person.used.includes(card.id)) throw new Error('That card has already acted this turn.');
-  if (!isFavoredCard(state, person.id, card) && state.actionsTaken >= 2) throw new Error('Both actions are spent.');
+  if (!isFavoredCard(state, person.id, card) && state.actionsTaken >= 2) throw new Error(SPENT);
   return card;
 }
 
@@ -863,6 +968,7 @@ function beginCardAction(state: PamirState, action: CardAction) {
     if (person.rupees - actionCost(state, action) < pay) throw new Error('Wakhan cannot pay the hostage bribe.');
     person.rupees -= pay;
     player(state, held.seat).rupees += pay;
+    if (agreed?.cardId !== card.id) pushLog(state, paidLine(person.id, held.seat, pay, card, 'hostage'));
   } else if (held) {
     bribePrompt(state, { purpose: 'hostage', to: held.seat, amount: held.cost, asked: false, reserve: actionCost(state, action), action, cardId: card.id });
     return;
@@ -877,11 +983,15 @@ function runCardAction(state: PamirState, action: Action) {
   person.used.push(card.id);
   if (!isFavoredCard(state, person.id, card)) state.actionsTaken += 1;
   if (act.type === 'tax') doTax(state, card, act);
-  else if (act.type === 'gift') doGift(state, act);
-  else if (act.type === 'build') doBuild(state, act);
+  else if (act.type === 'gift') doGift(state, card, act);
+  else if (act.type === 'build') doBuild(state, card, act);
   else if (act.type === 'move') doMove(state, card, act);
-  else if (act.type === 'betray') doBetray(state, act);
+  else if (act.type === 'betray') doBetray(state, card, act);
   else doBattle(state, card, act);
+}
+
+function usesLine(state: PamirState, card: CourtCard, what: string): string {
+  return `{${state.active} uses} ${cardName(card)} to ${what}.`;
 }
 
 /* ---- tax */
@@ -924,25 +1034,27 @@ function doTax(state: PamirState, card: CourtCard, action: Extract<Action, { typ
   }
   const total = takes.reduce((sum, take) => sum + take.n, 0);
   if (total < 1) throw new Error('There is nothing to tax.');
-  if (total > card.rank) throw new Error(`A rank ${card.rank} card taxes at most ${rs(card.rank)}.`);
+  if (total > card.rank) throw new Error(`A rank ${card.rank} card taxes at most ${rupees(card.rank)}.`);
   const parts: string[] = [];
+  let market = 0;
   for (const take of takes) {
     if (!Number.isInteger(take.n) || take.n < 1) throw new Error('Take whole rupees.');
     if (take.kind === 'market') {
       const entry = slot(state, take.row, take.col);
       if (!entry.card || entry.rupees < take.n) throw new Error('Those rupees are not on that card.');
       entry.rupees -= take.n;
-      parts.push(`${rs(take.n)} from the market`);
+      market += take.n;
     } else {
       const source = taxSources(state).find((item) => item.kind === 'player' && item.seat === take.seat);
       if (!source) throw new Error('You cannot tax that player: you rule no region of their court, or their rupees are sheltered.');
       if (take.n > source.n) throw new Error('Those rupees are sheltered.');
       player(state, take.seat).rupees -= take.n;
-      parts.push(`${rs(take.n)} from ${player(state, take.seat).name}`);
+      parts.push(`${rupees(take.n)} from {${take.seat}}`);
     }
     person.rupees += take.n;
   }
-  pushLog(state, `${says(person, 'tax', 'taxes')} with ${cardName(card)}: ${parts.join(', ')}.`);
+  if (market) parts.push(`${rupees(market)} from the market`);
+  pushLog(state, usesLine(state, card, `tax: ${listed(parts)}`));
 }
 
 /* ---- gift */
@@ -960,24 +1072,24 @@ export function giftOptions(state: PamirState, seat = state.active): PromptOptio
   return GIFT_COST.map((cost, i) =>
     opt(
       String(i),
-      `${rs(cost)} gift`,
-      spaces[i] ? 'That gift space is full.' : person.rupees < cost ? `You have only ${rs(person.rupees)}.` : null
+      `Gift for ${rupees(cost)}`,
+      spaces[i] ? 'You have this gift already.' : person.rupees < cost ? `You have only ${rupees(person.rupees)}.` : null
     )
   );
 }
 
-function doGift(state: PamirState, action: Extract<Action, { type: 'gift' }>) {
+function doGift(state: PamirState, card: CourtCard, action: Extract<Action, { type: 'gift' }>) {
   const person = player(state);
   const space = giftSpace(state, action);
   const spaces = person.giftSpaces ?? [false, false, false];
   if (space < 0 || space > 2) throw new Error('Every gift space is full.');
   if (spaces[space]) throw new Error('That gift space is full.');
   if (person.supply <= 0 && !cylinderSources(state, person.id, false).length && !spaces.some(Boolean)) {
-    throw new Error('No cylinder is free for a gift.');
+    throw new Error('You have no piece left for a gift.');
   }
   payToMarket(state, person.id, GIFT_COST[space]!);
   push(state, { t: 'place', seat: person.id, piece: 'gift', at: String(space) });
-  pushLog(state, `${says(person, 'buy', 'buys')} the ${rs(GIFT_COST[space]!)} gift.`);
+  pushLog(state, usesLine(state, card, `buy a gift for ${rupees(GIFT_COST[space]!)}: 1 more influence with ${person.wakhan ? 'every side' : SIDE[person.loyalty]}`));
 }
 
 /* ---- build */
@@ -1006,7 +1118,7 @@ export function buildSpots(state: PamirState, seat = state.active): { regions: R
   return { regions, borders };
 }
 
-function doBuild(state: PamirState, action: Extract<Action, { type: 'build' }>) {
+function doBuild(state: PamirState, card: CourtCard, action: Extract<Action, { type: 'build' }>) {
   const person = player(state);
   const pieces = buildPieces(action);
   if (pieces.length < 1) throw new Error('Build at least one army or road.');
@@ -1023,12 +1135,11 @@ function doBuild(state: PamirState, action: Extract<Action, { type: 'build' }>) 
   for (const piece of [...pieces].reverse()) {
     push(state, { t: 'place', seat: person.id, piece: piece.kind, at: piece.kind === 'army' ? piece.region : piece.border, coalition: person.loyalty });
   }
-  const armies = pieces.filter((piece) => piece.kind === 'army').length;
-  const roads = pieces.length - armies;
-  pushLog(
-    state,
-    `${says(person, 'build', 'builds')} ${[armies ? `${armies} arm${armies === 1 ? 'y' : 'ies'}` : '', roads ? `${roads} road${roads === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} for ${rs(buildCost(state, pieces.length))}.`
-  );
+  const parts = pieces.map((piece): Part => {
+    const [[one, some], where] = piece.kind === 'army' ? [armyPart(person.loyalty), `in ${REGION_NAME[piece.region]}`] : [roadPart(person.loyalty), roadName(piece.border)];
+    return [`${one} ${where}`, `${some} ${where}`];
+  });
+  pushLog(state, usesLine(state, card, `build for ${rupees(buildCost(state, pieces.length))}: ${counted(parts)}`));
 }
 
 function runInfrastructure(state: PamirState, task: Task) {
@@ -1037,7 +1148,7 @@ function runInfrastructure(state: PamirState, task: Task) {
   const spots = buildSpots(state, seat);
   const options = [...spots.regions.map((region) => `army:${region}`), ...spots.borders.map((border) => `road:${border}`)];
   if (!options.length) {
-    pushLog(state, 'Infrastructure: there is no legal space for the extra block.');
+    pushLog(state, `{${seat} rules} no region, so there is no place for the free piece (Infrastructure).`);
     return;
   }
   if (person.wakhan) {
@@ -1049,9 +1160,9 @@ function runInfrastructure(state: PamirState, task: Task) {
   ask(state, {
     kind: 'infrastructure',
     seat,
-    title: 'Infrastructure: place one more block',
-    text: `Place one more ${COALITION_NAME[person.loyalty]} army or road, free, in a region you rule or on one of its borders.`,
-    options: options.map((value) => opt(value, sourceLabel(state, value))),
+    title: 'One more army or road for free: where?',
+    text: 'One of your cards has the ability Infrastructure. Place the piece in a region you rule, or on one of its borders.',
+    options: options.map((value) => opt(value, sourceLabel(state, value, seat))),
     ctx: {},
   });
 }
@@ -1059,7 +1170,8 @@ function runInfrastructure(state: PamirState, task: Task) {
 function answerInfrastructure(state: PamirState, seat: number, value: string) {
   const [piece, at] = value.split(/:(.*)/s) as ['army' | 'road', string];
   push(state, { t: 'place', seat, piece, at, coalition: player(state, seat).loyalty });
-  pushLog(state, `Infrastructure: ${spotLabel(state, piece, at).toLowerCase()}.`);
+  const where = piece === 'army' ? `army in ${REGION_NAME[at as RegionId]}` : `road ${roadName(at)}`;
+  pushLog(state, `{${seat} adds} 1 more ${where} for free (Infrastructure).`);
 }
 
 /* ---- move */
@@ -1106,7 +1218,8 @@ function moveCount(state: PamirState, from: RegionId, to: RegionId, coalition: C
   }
 }
 
-function applyStep(state: PamirState, seat: number, step: MoveStep) {
+/** Returns the card a spy has reached. */
+function applyStep(state: PamirState, seat: number, step: MoveStep): { owner: number; index: number } | null {
   const person = player(state, seat);
   if (step.kind === 'army' || step.kind === 'tribe') {
     if (!NEIGHBORS[step.from].includes(step.to)) throw new Error('Those regions do not share a border.');
@@ -1123,7 +1236,7 @@ function applyStep(state: PamirState, seat: number, step: MoveStep) {
       state.tribes[step.to][seat] = tribesIn(state, step.to, seat) + 1;
       push(state, { t: 'tribe-lost', seat, region: step.from });
     }
-    return;
+    return null;
   }
   const card = player(state, step.owner).court[step.index];
   if (!card) throw new Error('That card is gone.');
@@ -1139,6 +1252,7 @@ function applyStep(state: PamirState, seat: number, step: MoveStep) {
   if (!dest || !options.some((spot) => spot.owner === dest!.owner && spot.index === dest!.index)) throw new Error('The spy cannot reach that card.');
   card.spies.splice(spyIndex, 1);
   player(state, dest.owner).court[dest.index]!.spies.push({ seat });
+  return dest;
 }
 
 /** The table after some move steps, for choosing the next one; throws if a step is illegal. */
@@ -1152,9 +1266,21 @@ export function previewSteps(state: PamirState, seat: number, steps: MoveStep[])
 function doMove(state: PamirState, card: CourtCard, action: Extract<Action, { type: 'move' }>) {
   if (action.steps.length < 1) throw new Error('Move at least one piece.');
   if (action.steps.length > card.rank) throw new Error(`A rank ${card.rank} card moves at most ${card.rank} times.`);
-  for (const step of action.steps) applyStep(state, state.active, step);
-  const person = player(state);
-  pushLog(state, `${says(person, 'move', 'moves')} ${action.steps.length === 1 ? 'once' : `${action.steps.length} times`} with ${cardName(card)}.`);
+  const host = (spot: { owner: number; index: number }) => {
+    const on = player(state, spot.owner).court[spot.index];
+    return on ? `{${spot.owner}'s} ${cardName(on)}` : '';
+  };
+  const parts = action.steps.map((step): Part => {
+    if (step.kind !== 'spy') {
+      const way = `from ${REGION_NAME[step.from]} to ${REGION_NAME[step.to]}`;
+      applyStep(state, state.active, step);
+      return step.kind === 'army' ? [`an army ${way}`, `armies ${way}`] : [`a tribe ${way}`, `tribes ${way}`];
+    }
+    const from = host(step);
+    const way = `from ${from} to ${host(applyStep(state, state.active, step)!)}`;
+    return [`a spy ${way}`, `spies ${way}`];
+  });
+  pushLog(state, usesLine(state, card, `move: ${counted(parts)}`));
 }
 
 /* ---- betray */
@@ -1168,14 +1294,14 @@ export function betrayTargets(state: PamirState, seat = state.active): { owner: 
   );
 }
 
-function doBetray(state: PamirState, action: Extract<Action, { type: 'betray' }>) {
+function doBetray(state: PamirState, card: CourtCard, action: Extract<Action, { type: 'betray' }>) {
   const person = player(state);
   const target = player(state, action.owner).court[action.index];
   if (!target || !betrayTargets(state).some((spot) => spot.card.id === target.id)) {
     throw new Error(target?.suit === 'political' ? 'Bodyguards protect that card, or you have no spy on it.' : 'You have no spy on that card.');
   }
   payToMarket(state, person.id, 2);
-  pushLog(state, `${says(person, 'betray', 'betrays')} ${cardName(target)}.`);
+  pushLog(state, usesLine(state, card, `betray {${action.owner}'s} ${cardName(target)} for 2 rupees: it leaves {${action.owner}'s} court`));
   const prize = prizeOf(target);
   if (prize) push(state, { t: 'prize', seat: person.id, cardId: target.id, name: cardName(target), coalition: prize, take: action.takePrize ?? null });
   push(state, { t: 'discard-court', seat: action.owner, cardId: target.id, why: 'betrayed' });
@@ -1187,15 +1313,16 @@ function runPrize(state: PamirState, task: Task) {
   const coalition = task.coalition as Coalition;
   if (task.take === true || person.wakhan) return takePrize(state, seat, coalition, task.name as string);
   if (task.take === false) return;
+  const same = coalition === person.loyalty;
+  const lost = lostBySwitching(person, coalition);
   ask(state, {
     kind: 'prize',
     seat,
     title: `Take ${task.name as string} as a prize?`,
-    text:
-      coalition === person.loyalty
-        ? `It is ${anC(coalition)} ${COALITION_NAME[coalition]} prize, worth one influence.`
-        : `It is ${anC(coalition)} ${COALITION_NAME[coalition]} prize. Taking it changes your loyalty: you lose your gifts, prizes and patriots first.`,
-    options: [opt('accept', 'Take the prize'), opt('refuse', 'Leave it')],
+    text: same
+      ? `It is ${aC(coalition)} prize, so it gives you 1 more influence with your side.`
+      : `Careful: it is ${aC(coalition)} prize. If you take it, you change sides and back ${SIDE[coalition]} from now on.${lost ? ` You lose ${lost}.` : ''}`,
+    options: [opt('accept', same ? 'Take the prize' : 'Take it and change sides'), opt('refuse', 'Leave it')],
     ctx: { coalition, name: task.name },
   });
 }
@@ -1204,7 +1331,7 @@ function takePrize(state: PamirState, seat: number, coalition: Coalition, name: 
   const person = player(state, seat);
   if (coalition !== person.loyalty) changeLoyalty(state, seat, coalition);
   person.prizes.push({ loyalty: coalition, name });
-  pushLog(state, `${says(person, 'take', 'takes')} ${name} as ${anC(coalition)} ${COALITION_NAME[coalition]} prize.`);
+  pushLog(state, `{${seat} takes} ${name} as ${aC(coalition)} prize: 1 more influence.`);
 }
 
 /* ---- battle */
@@ -1275,7 +1402,7 @@ function doBattle(state: PamirState, card: CourtCard, action: Extract<Action, { 
   const person = player(state);
   const site = action.site;
   const cap = battleCap(state, person.id, site, card.rank);
-  if (cap < 1) throw new Error(site.kind === 'region' ? 'You have no loyal army there.' : 'You have no spy on that card.');
+  if (cap < 1) throw new Error(site.kind === 'region' ? 'You have no army of your side there.' : 'You have no spy on that card.');
   if (action.picks.length < 1) throw new Error('Remove at least one piece.');
   if (action.picks.length > cap) throw new Error(`You can remove at most ${cap} piece${cap === 1 ? '' : 's'} there.`);
   const legal = battleTargets(state, person.id, site);
@@ -1285,34 +1412,40 @@ function doBattle(state: PamirState, card: CourtCard, action: Extract<Action, { 
     if (at < 0) throw new Error('That piece cannot be removed in this battle.');
     pool.splice(at, 1);
   }
-  const removed: string[] = [];
+  const hits: Hit[] = [];
+  const parts: Part[] = [];
   const spies = action.picks.filter((pick) => pick.kind === 'spy').sort((a, b) => (b as { spy: number }).spy - (a as { spy: number }).spy);
   for (const pick of [...action.picks.filter((item) => item.kind !== 'spy'), ...spies]) {
     if (pick.kind === 'army') {
       state.armies[pick.region][pick.coalition] -= 1;
       state.pool[pick.coalition] += 1;
-      removed.push(`${anC(pick.coalition)} ${COALITION_NAME[pick.coalition]} army`);
+      hits.push({ kind: 'army', coalition: pick.coalition });
+      parts.push(armyPart(pick.coalition));
     } else if (pick.kind === 'road') {
       state.roads[pick.border]![pick.coalition] -= 1;
       state.pool[pick.coalition] += 1;
-      removed.push(`${anC(pick.coalition)} ${COALITION_NAME[pick.coalition]} road`);
+      hits.push({ kind: 'road', coalition: pick.coalition });
+      parts.push(roadPart(pick.coalition));
     } else if (pick.kind === 'tribe') {
       state.tribes[pick.region][pick.seat] -= 1;
       player(state, pick.seat).supply += 1;
       push(state, { t: 'tribe-lost', seat: pick.seat, region: pick.region });
-      removed.push(`${player(state, pick.seat).name}’s tribe`);
+      hits.push({ kind: 'tribe', seat: pick.seat });
+      parts.push([`{${pick.seat}'s} tribe`, `of {${pick.seat}'s} tribes`]);
     } else {
       const target = player(state, pick.owner).court[pick.index]!;
       const [spy] = target.spies.splice(pick.spy, 1);
       const victim = player(state, spy!.seat);
       victim.supply += 1;
-      removed.push(`${victim.name}’s spy`);
+      hits.push({ kind: 'spy', seat: spy!.seat });
+      parts.push([`{${spy!.seat}'s} spy`, `of {${spy!.seat}'s} spies`]);
       if (hasAbility(victim, 'safe-house')) push(state, { t: 'safe-house', seat: spy!.seat });
     }
   }
   const where = site.kind === 'region' ? REGION_NAME[site.region] : cardName(player(state, site.owner).court[site.index]!);
-  pushLog(state, `${says(person, 'battle', 'battles')} in ${where} with ${cardName(card)}, removing ${removed.join(', ')}.`);
-  state.lastBattle = { seat: person.id, where, removed, cardId: card.id };
+  const place = site.kind === 'region' ? `in ${where}` : `on {${site.owner}'s} ${where}`;
+  const line = pushLog(state, usesLine(state, card, `battle ${place}: ${counted(parts)} ${hits.length === 1 ? 'is' : 'are'} removed`));
+  state.lastBattle = { seat: person.id, where, cardId: card.id, n: line.n, hits, after: [], open: true };
 }
 
 function runSafeHouse(state: PamirState, task: Task) {
@@ -1329,21 +1462,24 @@ function runSafeHouse(state: PamirState, task: Task) {
   ask(state, {
     kind: 'safe-house',
     seat,
-    title: 'Safe House',
-    text: 'Your spy was removed in battle. You may place it on your Safe House card instead.',
-    options: [...houses.map((card) => opt(card.id, `Place it on ${cardName(card)}`)), opt('pass', 'Return it to your supply')],
+    title: 'Save your spy?',
+    text: 'Your spy was removed in a battle. You have a card with the ability Safe House: the spy may go there instead.',
+    options: [...houses.map((card) => opt(card.id, `Put it on ${cardName(card)}`)), opt('pass', 'Take it back')],
     ctx: {},
   });
 }
 
 function answerSafeHouse(state: PamirState, seat: number, value: string) {
-  if (value === 'pass') return;
+  if (value === 'pass') {
+    pushLog(state, `{${seat} takes} the spy back.`);
+    return;
+  }
   const person = player(state, seat);
   const card = person.court.find((item) => item.id === value && item.ability === 'safe-house');
   if (!card) throw new Error('Choose one of your Safe House cards.');
   person.supply -= 1;
   card.spies.push({ seat });
-  pushLog(state, `${says(person, 'save', 'saves')} the spy on ${cardName(card)} (Safe House).`);
+  pushLog(state, `{${seat} saves} the spy: it goes to {${seat}'s} ${cardName(card)} (Safe House).`);
 }
 
 /* ------------------------------------------------------------------ events */
@@ -1352,12 +1488,13 @@ function wakhanTarget(state: PamirState): number {
   return redArrowSeats(state)[0]!;
 }
 
-function purchasedEvent(state: PamirState, card: EventCard) {
+function purchasedEvent(state: PamirState, card: EventCard, line: string) {
   const person = player(state);
   const mark = (code: EventCode) => {
     person.marks = [...(person.marks ?? []), code];
+    said.text += ` ${markLine(code, person.id)}`;
   };
-  pushLog(state, `${says(person, 'buy', 'buys')} ${card.name}: ${card.buyLine}`);
+  const said = pushLog(state, line);
   switch (card.code) {
     case 'new-tactics':
     case 'koh-i-noor':
@@ -1369,6 +1506,7 @@ function purchasedEvent(state: PamirState, card: EventCard) {
       return;
     case 'persian-aristocracy':
       person.rupees += 3;
+      said.text += ` It brings {${person.id}} 3 rupees from the bank.`;
       return;
     case 'rumor':
     case 'persuasive-methods': {
@@ -1378,9 +1516,16 @@ function purchasedEvent(state: PamirState, card: EventCard) {
       ask(state, {
         kind: card.code,
         seat: person.id,
-        title: card.name,
-        text: card.code === 'rumor' ? 'Choose a player. Their patriots do not count for influence until after the next Dominance Check.' : 'Exchange your hand with another player. You may exchange an empty hand.',
-        options: others.map((other) => opt(String(other.id), card.code === 'rumor' ? other.name : `${other.name} (${other.hand.length} card${other.hand.length === 1 ? '' : 's'})`)),
+        title: card.code === 'rumor' ? 'Whose patriots shall not count?' : 'With whom do you swap hands?',
+        text: card.code === 'rumor' ? 'The patriots of this player give no influence at the next Dominance Check.' : `You get all cards from the other hand and give away your ${person.hand.length}.`,
+        options: others.map((other) =>
+          opt(
+            String(other.id),
+            card.code === 'rumor'
+              ? `${other.name} (${other.court.filter((item) => item.patriot).length} patriot${other.court.filter((item) => item.patriot).length === 1 ? '' : 's'})`
+              : `${other.name} (${other.hand.length} card${other.hand.length === 1 ? '' : 's'})`
+          )
+        ),
         ctx: {},
       });
       return;
@@ -1390,9 +1535,9 @@ function purchasedEvent(state: PamirState, card: EventCard) {
       ask(state, {
         kind: 'pashtunwali-values',
         seat: person.id,
-        title: card.name,
-        text: 'Choose a suit to favor. Favored suit icons are ignored until the next Dominance Check.',
-        options: SUITS.map((suit) => opt(suit, SUIT_NAME[suit])),
+        title: 'Which suit shall be the favored one?',
+        text: 'It stays favored until the next Dominance Check. Cards of this suit act for free, for everybody.',
+        options: SUITS.map((suit) => opt(suit, `${SUIT_NAME[suit]}${suit === state.favored ? ' (as now)' : ''}`)),
         ctx: {},
       });
       return;
@@ -1401,8 +1546,8 @@ function purchasedEvent(state: PamirState, card: EventCard) {
       ask(state, {
         kind: 'rebuke',
         seat: person.id,
-        title: card.name,
-        text: 'Remove all tribes and armies in a single region.',
+        title: 'Which region do you clear?',
+        text: 'All tribes and armies there go away, yours too.',
         options: REGIONS.map((region) => opt(region, REGION_NAME[region])),
         ctx: {},
       });
@@ -1420,47 +1565,55 @@ function answerEvent(state: PamirState, code: EventCode, value: string) {
     if (!target || seat === person.id) throw new Error('Choose another player.');
     if (code === 'rumor') {
       target.marks = [...(target.marks ?? []), 'rumor'];
-      pushLog(state, `Rumor: ${target.name}’s patriots do not count for influence until after the next Dominance Check.`);
+      pushLog(state, markLine('rumor', seat));
     } else {
       [person.hand, target.hand] = [target.hand, person.hand];
-      pushLog(state, `${says(person, 'exchange', 'exchanges')} hands with ${target.name}.`);
+      pushLog(state, `{${person.id} swaps} hands with {${seat}}: ${person.hand.length} card${person.hand.length === 1 ? '' : 's'} for ${target.hand.length}.`);
       queueWakhanHand(state);
     }
   } else if (code === 'pashtunwali-values') {
     if (!SUITS.includes(value as Suit)) throw new Error('Choose a suit.');
     state.favored = value as Suit;
     person.marks = [...(person.marks ?? []), 'pashtunwali-values'];
-    pushLog(state, `Pashtunwali Values: ${SUIT_NAME[value as Suit]} cards are favored.`);
+    pushLog(state, `{${person.id} makes} ${SUIT_NAME[value as Suit]} the favored suit until the next Dominance Check.`);
   } else if (code === 'rebuke') {
     if (!REGIONS.includes(value as RegionId)) throw new Error('Choose a region.');
+    pushLog(state, `{${person.id} clears} ${REGION_NAME[value as RegionId]}: all tribes and armies there go away.`);
     removeAllTribesAndArmies(state, value as RegionId);
   }
 }
 
 function discardedEvent(state: PamirState, card: Card) {
   if (card.kind === 'dominance') {
-    pushLog(state, 'Cleanup: the Dominance Check in the leftmost column is resolved.');
+    pushLog(state, 'The Dominance Check has reached the left end of the market, so it is scored now.');
     push(state, { t: 'dominance' });
     return;
   }
   if (card.kind !== 'event') return;
-  pushLog(state, `${card.discardTitle ?? card.name} (discarded): ${card.discardLine}`);
   const code = card.discardCode;
+  const tell = (what: string) => pushLog(state, `An event has reached the left end of the market and leaves it. ${what}`);
   if (code === 'favor-military' || code === 'favor-intelligence' || code === 'favor-political') {
-    if (anyMarked(state, 'pashtunwali-values')) pushLog(state, 'Pashtunwali Values: the favored suit does not change.');
-    else state.favored = code.slice(6) as Suit;
+    const suit = code.slice(6) as Suit;
+    const held = anyMarked(state, 'pashtunwali-values');
+    if (!held) state.favored = suit;
+    tell(held ? `The favored suit stays ${SUIT_NAME[state.favored]}, because of Pashtunwali Values.` : `${SUIT_NAME[suit]} is now the favored suit.`);
   } else if (code === 'embarrassment-of-riches' || code === 'disregard-for-customs') {
     state.effects = [...(state.effects ?? []), code];
+    tell(`${card.discardTitle}: ${EFFECT_LINE[code]}`);
   } else if (code === 'failure-to-impress') {
+    tell('Failure to Impress: everybody loses all prizes.');
     state.players.forEach((person) => {
       person.prizes = [];
     });
   } else if (code?.startsWith('riots-')) {
-    removeAllTribesAndArmies(state, code.slice(6) as RegionId);
+    const region = code.slice(6) as RegionId;
+    tell(`Riots in ${REGION_NAME[region]}: all tribes and armies there go away.`);
+    removeAllTribesAndArmies(state, region);
   } else if (code === 'confidence-failure') {
+    tell('Confidence Failure: everybody throws a card from the hand away.');
     const order = state.players.map((_p, i) => (state.active + i) % state.players.length);
     push(state, { t: 'confidence', seats: order });
-  }
+  } else tell('It does nothing.');
 }
 
 function runConfidence(state: PamirState, task: Task) {
@@ -1477,8 +1630,8 @@ function runConfidence(state: PamirState, task: Task) {
     ask(state, {
       kind: 'confidence-failure',
       seat,
-      title: 'Confidence Failure',
-      text: 'Discard a card from your hand.',
+      title: 'Which card of your hand do you throw away?',
+      text: 'An event has left the market. It makes everybody throw one away.',
       options: person.hand.map((card) => opt(card.id, cardName(card))),
       ctx: {},
     });
@@ -1491,7 +1644,7 @@ function answerConfidence(state: PamirState, seat: number, value: string) {
   const index = person.hand.findIndex((card) => card.id === value);
   if (index < 0) throw new Error('Choose a card in your hand.');
   const [card] = person.hand.splice(index, 1);
-  pushLog(state, `${says(person, 'discard', 'discards')} ${cardName(card!)} from hand (Confidence Failure).`);
+  pushLog(state, `{${seat} throws} ${cardName(card!)} away.`);
 }
 
 /* ------------------------------------------------------------------ Dominance Checks */
@@ -1512,13 +1665,19 @@ function award(scores: { seat: number; score: number }[], values: number[]): Rec
   return points;
 }
 
-function dominanceLeft(state: PamirState): number {
+/** Dominance Checks still to come: in the market and in the deck. */
+export function dominanceLeft(state: PamirState): number {
   return state.market.flat().filter((entry) => entry.card?.kind === 'dominance').length + state.deck.filter((card) => card.kind === 'dominance').length;
+}
+
+/** How many blocks a coalition has to be ahead of each other one. */
+function neededLead(state: PamirState): number {
+  return anyMarked(state, 'conflict-fatigue') ? 2 : 4;
 }
 
 /** The coalition that would be dominant now, with Conflict Fatigue's lower margin. */
 export function dominantNow(state: PamirState): Coalition | null {
-  const margin = anyMarked(state, 'conflict-fatigue') ? 2 : 4;
+  const margin = neededLead(state);
   return COALITIONS.find((coalition) => COALITIONS.every((other) => other === coalition || blocksInPlay(state, coalition) >= blocksInPlay(state, other) + margin)) ?? null;
 }
 
@@ -1531,16 +1690,29 @@ function finish(state: PamirState, reason: string) {
   state.pending = null;
   state.prompt = null;
   state.tasks = [];
-  const names = state.winners.map((seat) => player(state, seat).name);
-  state.reason = `${reason} ${names.length === 1 ? `${names[0]} ${names[0] === 'You' ? 'win' : 'wins'}.` : `${names.join(' and ')} share the win.`}`;
-  pushLog(state, state.reason);
+  state.reason = reason;
+  const { vp } = player(state, state.winners[0]);
+  const points = `${vp} point${vp === 1 ? '' : 's'}`;
+  pushLog(state, `${reason} ${state.winners.length > 1 ? `${listed(state.winners.map((seat) => `{${seat}}`))} win together with ${points}.` : `{${state.winners[0]} wins} with ${points}.`}`);
 }
 
-function runDominance(state: PamirState) {
-  state.checks += 1;
-  const final = dominanceLeft(state) === 0;
-  const coalitionBlocks: Record<Coalition, number> = { british: 0, russian: 0, afghan: 0 };
-  COALITIONS.forEach((coalition) => (coalitionBlocks[coalition] = blocksInPlay(state, coalition)));
+/** What a Dominance Check gives. */
+export interface Scoring {
+  blocks: Record<Coalition, number>;
+  /** How many blocks a coalition has to be ahead of both others. */
+  needed: number;
+  dominant: Coalition | null;
+  /** The last check counts double. */
+  final: boolean;
+  /** What counts for each seat: influence with the dominant coalition, or pieces in play. */
+  basis: number[];
+  points: number[];
+}
+
+/** The check as it would come out on this table. */
+export function scoring(state: PamirState, final: boolean): Scoring {
+  const blocks: Record<Coalition, number> = { british: 0, russian: 0, afghan: 0 };
+  COALITIONS.forEach((coalition) => (blocks[coalition] = blocksInPlay(state, coalition)));
   const dominant = dominantNow(state);
   const basis: Record<number, number> = {};
   let points: Record<number, number>;
@@ -1555,19 +1727,39 @@ function runDominance(state: PamirState) {
     scores.forEach((entry) => (basis[entry.seat] = entry.score));
     points = award(scores, final ? [6, 2] : [3, 1]);
   }
-  for (const [seat, vp] of Object.entries(points)) player(state, Number(seat)).vp += vp;
-  pushLog(
+  return {
+    blocks,
+    needed: neededLead(state),
+    dominant,
+    final,
+    basis: state.players.map((_person, seat) => basis[seat] ?? 0),
+    points: state.players.map((_person, seat) => points[seat] ?? 0),
+  };
+}
+
+function runDominance(state: PamirState) {
+  state.checks += 1;
+  const { blocks, needed, dominant, final, basis, points } = scoring(state, dominanceLeft(state) === 0);
+  points.forEach((vp, seat) => (player(state, seat).vp += vp));
+  const got = points
+    .map((vp, seat) => ({ vp, seat }))
+    .filter((entry) => entry.vp > 0)
+    .sort((a, b) => b.vp - a.vp)
+    .map(({ vp, seat }, i) => (i ? `{${seat}} ${vp}` : `{${seat} gets} ${vp} point${vp === 1 ? '' : 's'}`));
+  const line = pushLog(
     state,
-    dominant
-      ? `${final ? 'Final ' : ''}Dominance Check: the ${COALITION_NAME[dominant]} coalition is dominant (${coalitionBlocks[dominant]} blocks). Its loyal players score by influence, then all blocks leave the map.`
-      : `${final ? 'Final ' : ''}Dominance Check: no coalition is dominant. Players score by cylinders in play.`
+    `${final ? 'The last Dominance Check counts double' : 'Dominance Check'}: ${
+      dominant ? `${SIDE[dominant]} are dominant, so influence with them counts` : 'no side is dominant, so pieces in play count'
+    }. ${listed(got) || 'Nobody gets points'}.${dominant ? ' All armies and roads leave the map.' : ''}`
   );
   state.lastDominance = {
     checkNumber: state.checks,
     successful: !!dominant,
     final,
     dominantCoalition: dominant,
-    coalitionBlocks,
+    coalitionBlocks: blocks,
+    needed,
+    n: line.n,
     awards: state.players.map((person, seat) => ({
       seat,
       name: person.name,
@@ -1578,6 +1770,7 @@ function runDominance(state: PamirState) {
     })),
     triggeredBySeat: state.active,
   };
+  state.reports = [...(state.reports ?? []), state.lastDominance];
   if (dominant) {
     for (const region of REGIONS) state.armies[region] = EMPTY_BLOCKS();
     for (const border of ALL_BORDERS) state.roads[border] = EMPTY_BLOCKS();
@@ -1585,15 +1778,15 @@ function runDominance(state: PamirState) {
     state.placed = (state.placed ?? []).filter((key) => !key.startsWith('army:') && !key.startsWith('road:'));
   }
   const vps = state.players.map((person) => person.vp).sort((a, b) => b - a);
-  if (vps.length > 1 && vps[0]! >= vps[1]! + 4) return finish(state, 'A lead of four victory points after a Dominance Check ends the game.');
-  if (final) return finish(state, 'The final Dominance Check is resolved.');
+  if (vps.length > 1 && vps[0]! >= vps[1]! + 4) return finish(state, 'A lead of four points after a Dominance Check ends the match.');
+  if (final) return finish(state, 'All Dominance Checks are scored.');
   state.players.forEach((person) => {
     person.marks = [];
   });
   state.effects = [];
   const prince = state.players.findIndex((person) => hasAbility(person, 'insurrection'));
   if (prince >= 0) {
-    pushLog(state, `Insurrection: ${player(state, prince).name} ${player(state, prince).name === 'You' ? 'place' : 'places'} two Afghan armies in Kabul.`);
+    pushLog(state, `{${prince} adds} 2 Afghan armies in Kabul (Insurrection).`);
     push(state, { t: 'place', seat: prince, piece: 'army', at: 'kabul', coalition: 'afghan' }, { t: 'place', seat: prince, piece: 'army', at: 'kabul', coalition: 'afghan' });
   }
 }
@@ -1638,6 +1831,7 @@ function runDiscardEvents(state: PamirState) {
 
 function runRefill(state: PamirState) {
   for (const row of state.market) compactRow(row);
+  let redCard = false;
   let checks = state.market.flat().filter((entry) => entry.card?.kind === 'dominance').length;
   for (let col = 0; col < 6; col += 1) {
     for (const row of [0, 1]) {
@@ -1646,12 +1840,16 @@ function runRefill(state: PamirState) {
       target.card = state.deck.shift()!;
       if (target.card.kind === 'dominance' && ++checks > 1) {
         for (const line of state.market) for (const entry of line) if (entry.card?.kind === 'dominance') entry.card = null;
-        pushLog(state, 'Instability: a second Dominance Check is drawn. One check is resolved and both are discarded.');
+        pushLog(state, 'A second Dominance Check has come into the market: one of them is scored now, and both are gone.');
         push(state, { t: 'refill' }, { t: 'dominance' });
         return;
       }
+      if (target.card.kind === 'dominance') redCard = true;
     }
   }
+  if (!redCard) return;
+  const last = dominanceLeft(state) === 1 ? ' It is the last one: it counts double and ends the match.' : '';
+  pushLog(state, `A Dominance Check is in the market now. It is scored when somebody buys it, when it reaches the left end, or when a second one comes.${last}`, 'red');
 }
 
 function startTurn(state: PamirState) {
@@ -1673,12 +1871,17 @@ function startTurn(state: PamirState) {
 function runNextTurn(state: PamirState) {
   player(state).used = [];
   state.active = (state.active + 1) % state.players.length;
+  state.turn = (state.turn ?? 0) + 1;
   startTurn(state);
 }
 
 /** Blackmail targets: court cards of the region without any spy. */
 function blackmailTargets(state: PamirState, region: RegionId) {
   return allCourtCards(state).filter((spot) => spot.card.region === region && !spot.card.spies.length);
+}
+
+function blackmailLine(seat: number, spot: { owner: number; card: CourtCard }): string {
+  return `{${seat} puts} a spy on {${spot.owner}'s} ${cardName(spot.card)} (Blackmail).`;
 }
 
 function runBlackmail(state: PamirState, task: Task) {
@@ -1689,19 +1892,16 @@ function runBlackmail(state: PamirState, task: Task) {
   if (!spots.length || (person.supply <= 0 && !cylinderSources(state, seat, !person.wakhan).length)) return;
   if (person.wakhan) {
     const best = highestPriority(state, spots)!;
-    pushLog(state, `Wakhan — Blackmail: places a spy on ${cardName(best.spot.card)} (${best.why}).`);
+    pushLog(state, blackmailLine(seat, best.spot));
     push(state, { t: 'place', seat, piece: 'spy', at: best.spot.card.id });
     return;
   }
   ask(state, {
     kind: 'blackmail',
     seat,
-    title: `Blackmail (${REGION_NAME[region]})`,
-    text: `At the start of your turn you may place a spy on any ${REGION_NAME[region]} court card without a spy.`,
-    options: [
-      ...spots.map((spot) => opt(spot.card.id, `${cardName(spot.card)} — ${spot.owner === seat ? 'your court' : `${state.players[spot.owner]!.name}’s court`}`)),
-      opt('pass', 'Do not blackmail'),
-    ],
+    title: `Put a spy on a card of ${REGION_NAME[region]}?`,
+    text: 'One of your cards has the ability Blackmail. At the start of your turn a spy may go on a card there that has none.',
+    options: [...spots.map((spot) => opt(spot.card.id, courtName(state, spot, seat))), opt('pass', 'No spy this time')],
     ctx: { region },
   });
 }
@@ -1738,16 +1938,17 @@ function wakhanToAct(state: PamirState) {
 function radicalize(state: PamirState, row: 0 | 1, col: number) {
   const wakhan = wakhanToAct(state);
   if (wakhan.playing) throw new Error('Wakhan must play the card she bought.');
-  if (state.actionsTaken >= 2) throw new Error('Both actions are spent.');
-  const bought = buyFromMarket(state, row, col);
+  if (state.actionsTaken >= 2) throw new Error(SPENT);
+  const { card: bought, line } = buyFromMarket(state, row, col);
   state.actionsTaken += 1;
   const person = player(state);
-  if (bought.kind === 'dominance') {
-    push(state, { t: 'dominance' });
+  if (bought.kind === 'event') {
+    purchasedEvent(state, bought, line);
     return;
   }
-  if (bought.kind === 'event') {
-    purchasedEvent(state, bought);
+  pushLog(state, line);
+  if (bought.kind === 'dominance') {
+    push(state, { t: 'dominance' });
     return;
   }
   bought.spies = [];
@@ -1762,7 +1963,7 @@ function discardUnplayed(state: PamirState) {
   const card = person.hand.find((item) => item.id === wakhan.playing);
   person.hand = person.hand.filter((item) => item.id !== wakhan.playing);
   wakhan.playing = null;
-  const line = `Wakhan cannot bribe the ruler of ${card ? REGION_NAME[card.region] : 'that region'}, so ${card ? cardName(card) : 'her card'} is discarded.`;
+  const line = `Wakhan does not pay the bribe in ${card ? REGION_NAME[card.region] : 'that region'}, so ${card ? cardName(card) : 'her card'} is thrown away.`;
   wakhan.notes.push({ at: 'bribe', done: false, text: line });
   pushLog(state, line);
   queueWakhanHand(state);
@@ -1782,12 +1983,9 @@ function answerWakhanBribe(state: PamirState, pay: number | null) {
   if (!Number.isInteger(pay) || pay < 0 || pay > Math.min(offer.amount, offer.purse)) throw new Error('Take no more than the bribe, and no more than Wakhan has.');
   wakhan.ask = null;
   wakhan.agreed = { cardId: offer.cardId, pay };
-  const line =
-    pay === 0
-      ? `${says(ruler, 'waive', 'waives')} Wakhan’s bribe.`
-      : `${says(ruler, 'take', 'takes')} a ${rs(pay)} bribe from Wakhan${pay < offer.amount ? ` and ${ruler.name === 'You' ? 'waive' : 'waives'} the rest` : ''}.`;
-  wakhan.notes.push({ at: 'bribe', done: true, text: line, target: offer.seat });
-  pushLog(state, line);
+  const how = pay === 0 ? 'lets Wakhan off the bribe' : `takes ${rupees(pay)}${pay < offer.amount ? ` instead of ${offer.amount}` : ''} from Wakhan`;
+  wakhan.notes.push({ at: 'bribe', done: true, text: `${ruler.name} ${how}.`, target: offer.seat });
+  pushLog(state, `{${offer.seat} ${how.replace(' ', '} ')}.`);
 }
 
 /* ------------------------------------------------------------------ answering prompts */
@@ -1824,10 +2022,10 @@ function answer(state: PamirState, value: string) {
       const [pile, id] = value.split(/:(.*)/s) as ['hand' | 'court', string];
       const person = player(state, seat);
       const due = (ctx.due as number) - 1;
-      if (due > 0) push(state, { t: 'leverage', seat, due });
+      if (due > 0) push(state, { t: 'leverage', seat, due, name: ctx.name });
       if (pile === 'hand') {
         const [card] = person.hand.splice(person.hand.findIndex((item) => item.id === id), 1);
-        pushLog(state, `${says(person, 'discard', 'discards')} ${cardName(card!)} from hand to pay back leverage.`);
+        pushLog(state, insteadLine(seat, card!));
       } else push(state, { t: 'discard-court', seat, cardId: id, why: 'leverage' });
       return;
     }
@@ -1838,7 +2036,7 @@ function answer(state: PamirState, value: string) {
       return answerSafeHouse(state, seat, value);
     case 'blackmail':
       if (value !== 'pass') {
-        pushLog(state, `${says(player(state, seat), 'blackmail', 'blackmails')} ${cardName(ownerOf(state, value)!.card)} with a spy.`);
+        pushLog(state, blackmailLine(seat, ownerOf(state, value)!));
         push(state, { t: 'place', seat, piece: 'spy', at: value });
       }
       return;
@@ -1961,10 +2159,10 @@ function reduce(state: PamirState, action: Action) {
     const card = list[action.index];
     if (!card) throw new Error('That card is not there.');
     push(state, { t: 'cleanup' });
-    if (action.pile === 'court') push(state, { t: 'discard-court', seat: person.id, cardId: card.id, why: 'over the court limit' });
+    if (action.pile === 'court') push(state, { t: 'discard-court', seat: person.id, cardId: card.id, why: 'full' });
     else {
       person.hand.splice(action.index, 1);
-      pushLog(state, `${says(person, 'discard', 'discards')} ${cardName(card)} from hand.`);
+      pushLog(state, `{${person.id}'s} hand is full: ${cardName(card)} is thrown away.`);
     }
     return;
   }
@@ -1984,22 +2182,22 @@ function reduce(state: PamirState, action: Action) {
   if (state.wakhan?.playing && state.active === state.wakhan.seat && action.type !== 'play') throw new Error('Wakhan must play the card she bought.');
   if (action.type === 'end') {
     if (state.wakhan?.seat === state.active) state.wakhan.playing = null;
+    if (!state.actionsTaken && !player(state).used.length) pushLog(state, `{${state.active} ends} the turn without doing anything.`);
     push(state, { t: 'cleanup' });
     return;
   }
   if (action.type === 'purchase') {
     if (player(state).wakhan) throw new Error('Wakhan radicalizes instead.');
-    const bought = buyFromMarket(state, action.row, action.col);
+    const { card: bought, line } = buyFromMarket(state, action.row, action.col);
     state.actionsTaken += 1;
-    const person = player(state);
-    if (bought.kind === 'dominance') {
-      pushLog(state, `${says(person, 'buy', 'buys')} the Dominance Check.`);
-      push(state, { t: 'dominance' });
-    } else if (bought.kind === 'event') purchasedEvent(state, bought);
+    if (bought.kind === 'event') purchasedEvent(state, bought, line);
     else {
-      bought.spies = [];
-      person.hand.push(bought);
-      pushLog(state, `${says(person, 'buy', 'buys')} ${cardName(bought)} (${REGION_NAME[bought.region]}).`);
+      pushLog(state, line);
+      if (bought.kind === 'dominance') push(state, { t: 'dominance' });
+      else {
+        bought.spies = [];
+        player(state).hand.push(bought);
+      }
     }
     return;
   }
@@ -2010,11 +2208,41 @@ function reduce(state: PamirState, action: Action) {
   beginCardAction(state, action);
 }
 
+/** Once a move is done to its end: who rules a region now, and who no longer does. */
+function tellRulers(state: PamirState) {
+  if (state.over || state.prompt || state.tasks?.length || state.wakhan?.ask) return;
+  const now = REGIONS.map((region) => rulerOf(state, region));
+  const before = state.rulers;
+  state.rulers = now;
+  if (!before) return;
+  const changes = new Map<string, string[]>();
+  REGIONS.forEach((region, i) => {
+    const [old, next] = [before[i] ?? null, now[i] ?? null];
+    if (old === next) return;
+    const line = next === null ? `{${old!}} no longer {${old!}:rules} #.` : `{${next} rules} # now${old === null ? '' : `, no longer {${old}}`}.`;
+    changes.set(line, [...(changes.get(line) ?? []), REGION_NAME[region]]);
+  });
+  if (changes.size) pushMore(state, [...changes].map(([line, regions]) => line.replace('#', listed(regions))).join(' '));
+}
+
+/** What a battle has led to, until every question that came of it is answered. */
+function tellAfterBattle(state: PamirState) {
+  const battle = state.lastBattle;
+  if (!battle?.open) return;
+  battle.after = state.log.flatMap((line) => (typeof line !== 'string' && line.n > battle.n! ? [line.text] : [])).reverse();
+  if (state.prompt) return;
+  delete battle.open;
+  battle.told = state.told;
+}
+
 export function apply(state: PamirState, action: Action): PamirState {
   const next = structuredClone(state);
   reduce(next, action);
   run(next);
   syncPragmaticLoyalty(next);
+  tellRulers(next);
+  tellAfterBattle(next);
+  next.fresh = (next.told ?? 0) - (state.told ?? 0);
   return next;
 }
 
@@ -2052,7 +2280,7 @@ export function createGame(options: CreateOptions): PamirState {
     over: false,
     winners: [],
     reason: '',
-    log: ['The court is open. Political cards are favored.'],
+    log: [],
     ordered: !!options.ordered,
     stabilizing: false,
     prompt: null,
@@ -2085,9 +2313,11 @@ export function createGame(options: CreateOptions): PamirState {
     for (let row = 0; row < 2; row += 1) state.market[row]![col] = { card: state.deck.shift() ?? null, rupees: 0 };
   }
   if (wakhanSeat >= 0) state.wakhan = newWakhanState(state, wakhanSeat);
+  pushLog(state, 'The market is laid out. Political is the favored suit.');
   startTurn(state);
   run(state);
   syncPragmaticLoyalty(state);
+  tellRulers(state);
   return state;
 }
 
@@ -2098,34 +2328,24 @@ export function actorSeat(state: PamirState): number | null {
   return state.prompt?.seat ?? state.wakhan?.ask?.seat ?? state.active;
 }
 
-export function promptLine(state: PamirState): string {
-  if (state.over) return state.reason || 'The game is over.';
-  if (state.prompt) return `${state.prompt.title}.`;
-  if (state.wakhan?.ask) return 'Wakhan owes a bribe. Decide how much to take.';
-  if (state.pending?.pile === 'court') return 'Discard court cards down to your limit.';
-  if (state.pending?.pile === 'hand') return 'Discard hand cards down to your limit.';
-  if (state.actionsTaken >= 2) return 'Both actions are spent. Favored cards can still act.';
-  return 'Take up to two actions. Favored cards act for free.';
-}
-
 /** Why a court card cannot take this action now, or null when it can. */
 export function actionBlocker(state: PamirState, card: CourtCard, act: CourtCard['actions'][number]): string | null {
   const person = player(state);
   if (busy(state)) return 'Finish what is being resolved first.';
   if (!card.actions.includes(act)) return 'The card does not show that action.';
   if (person.used.includes(card.id)) return 'This card has already acted this turn.';
-  if (!isFavoredCard(state, person.id, card) && state.actionsTaken >= 2) return 'Both actions are spent.';
+  if (!isFavoredCard(state, person.id, card) && state.actionsTaken >= 2) return SPENT;
   // A human may ask to have a hostage bribe waived, so only Wakhan's purse is reduced by it.
   const fee = person.wakhan ? (hostageDue(state, card)?.cost ?? 0) : 0;
   const purse = person.rupees - fee;
-  if (act === 'tax' && !taxSources(state).length) return 'No market card holds rupees and no player can be taxed.';
+  if (act === 'tax' && !taxSources(state).length) return 'No rupees lie in the market, and you can tax no player: they need a card in a region you rule.';
   if (act === 'gift') {
     const open = giftOptions(state).filter((item) => !item.disabled);
-    if (!open.length) return person.gifts >= 3 ? 'Every gift space is full.' : 'You cannot afford a gift.';
+    if (!open.length) return person.gifts >= 3 ? 'You have all three gifts already.' : 'The cheapest gift costs more than you have.';
   }
   if (act === 'build') {
     if (!buildSpots(state).regions.length) return 'You rule no region.';
-    if (purse < 2) return 'Building costs 2 ₹ a piece.';
+    if (purse < 2) return 'Building costs 2 rupees a piece.';
   }
   if (act === 'move') {
     const armies = REGIONS.some((region) => state.armies[region][person.loyalty] > 0 && armyDestinations(state, person.id, region).length);
@@ -2134,15 +2354,11 @@ export function actionBlocker(state: PamirState, card: CourtCard, act: CourtCard
     if (!armies && !tribes && !spies) return 'You have no army with a road to cross and no spy.';
   }
   if (act === 'betray') {
-    if (purse < 2) return 'Betraying costs 2 ₹.';
-    if (!betrayTargets(state).length) return 'None of your spies sits on a card you may betray.';
+    if (purse < 2) return 'Betraying costs 2 rupees.';
+    if (!betrayTargets(state).length) return 'You need a spy on the card you want to betray.';
   }
   if (act === 'battle' && !battleSites(state).length) return 'You have no army or spy facing an enemy piece.';
   return null;
-}
-
-export function abilityLabel(card: CourtCard): string {
-  return card.ability ? ABILITY_NAME[card.ability] : '';
 }
 
 export { isCourt };

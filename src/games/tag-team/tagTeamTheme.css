@@ -1,4295 +1,530 @@
-/* ==========================================================================
-   TAG TEAM — SUNLIT COLOSSEUM FULL-BLEED ARENA DESIGN SYSTEM (.tt-*)
-   Inspired by Spirit Island (full-bleed stage, slim flow bar, prompt ribbon),
-   Arnak/CoB (click-anywhere inspectors), Battle of Hoth (visual roster &
-   contextual help card), and shared Hub CardHandFan + GameMenu.
-   ========================================================================== */
+/* Tag Team. The team on the left is orange and the one on the right is blue, on every device and in every window. */
 
 :root {
-  --tt-bg-deep: #0b0811;
-  --tt-bg-ring: #161020;
-  --tt-surface: rgba(20, 15, 30, 0.86);
-  --tt-surface-strong: rgba(15, 11, 24, 0.94);
-  --tt-surface-glass: rgba(24, 18, 34, 0.78);
-  --tt-border: rgba(251, 146, 60, 0.28);
-  --tt-border-soft: rgba(226, 200, 174, 0.14);
-  --tt-accent: #fb923c;
-  --tt-accent-bright: #fdba74;
-  --tt-gold: #facc15;
-  --tt-gold-soft: #fde68a;
-  --tt-cyan: #38bdf8;
-  --tt-cyan-soft: #7dd3fc;
-  --tt-emerald: #34d399;
-  --tt-rose: #fb7185;
-  --tt-purple: #c084fc;
-  --tt-text: #f8fafc;
-  --tt-text-soft: #cbd5e1;
-  --tt-text-muted: #94a3b8;
-}
-
-/* ==========================================================================
-   1. FULL-BLEED ARENA SHELL & SLIM FLOW BAR
-   ========================================================================== */
-
-.app-shell.tt-arena-shell {
-  position: relative;
-  height: 100dvh;
-  width: 100vw;
-  overflow: hidden;
-  display: grid;
-  grid-template-rows: 60px minmax(0, 1fr);
-  background-color: var(--tt-bg-deep);
-  background-image:
-    radial-gradient(ellipse 85% 55% at 50% 42%, rgba(234, 88, 12, 0.16) 0%, rgba(124, 45, 18, 0.08) 42%, transparent 74%),
-    linear-gradient(180deg, rgba(14, 9, 20, 0.80) 0%, rgba(16, 11, 24, 0.86) 48%, rgba(10, 7, 16, 0.94) 100%),
-    url('/assets/tag-team/arena-bg.webp');
-  background-size: cover;
-  background-position: center 22%;
-  color: var(--tt-text);
-}
-
-/* Subtle colosseum ring floor glow */
-.app-shell.tt-arena-shell::before {
-  content: '';
-  position: fixed;
-  inset: 60px 0 0 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 68% 40% at 50% 52%, rgba(251, 146, 60, 0.09) 0%, transparent 66%),
-    radial-gradient(circle at 12% 18%, rgba(244, 63, 94, 0.09) 0%, transparent 40%),
-    radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.09) 0%, transparent 40%);
-  z-index: 0;
-}
-
-/* Slim Top Flow Bar (~60px) */
-.tt-flowbar {
-  position: relative;
-  z-index: 40;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 0 14px;
-  height: 60px;
-  background: linear-gradient(90deg, rgba(22, 13, 24, 0.96) 0%, rgba(44, 21, 26, 0.95) 50%, rgba(22, 13, 24, 0.96) 100%);
-  border-bottom: 1.5px solid rgba(251, 146, 60, 0.42);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.48);
-}
-
-.tt-flowbar-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tt-brand-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--tt-accent);
-  text-shadow: 0 2px 12px rgba(251, 146, 60, 0.35);
-  white-space: nowrap;
-}
-
-.tt-round-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(251, 146, 60, 0.16);
-  border: 1px solid rgba(251, 146, 60, 0.45);
-  color: var(--tt-accent-bright);
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-.tt-turn-subchip {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--tt-text-soft);
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  white-space: nowrap;
-}
-
-.tt-flowbar-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.tt-phase-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(8, 6, 14, 0.72);
-  border: 1px solid rgba(251, 146, 60, 0.24);
-}
-
-.tt-phase-pill {
-  padding: 4px 11px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--tt-text-muted);
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.tt-phase-pill.is-active.is-fight {
-  background: linear-gradient(135deg, #ea580c, #dc2626);
-  color: #fff;
-  box-shadow: 0 0 14px rgba(234, 88, 12, 0.55);
-}
-
-.tt-phase-pill.is-active.is-build {
-  background: linear-gradient(135deg, #0284c7, #0891b2);
-  color: #fff;
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.5);
-}
-
-.tt-phase-pill.is-active.is-over {
-  background: linear-gradient(135deg, #ca8a04, #eab308);
-  color: #0f172a;
-}
-
-/* Compact KO / Vitality Pips in Flow Bar */
-.tt-score-pips {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(10, 8, 18, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.tt-score-side {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.tt-score-name {
-  max-width: 82px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tt-text-soft);
-}
-
-.tt-ko-pip {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-
-.tt-ko-pip.is-ko {
-  background: #334155 !important;
-  border-color: #f43f5e;
-  box-shadow: 0 0 6px rgba(244, 63, 94, 0.7);
-  opacity: 0.65;
-}
-
-.tt-score-vs {
-  font-size: 10px;
-  font-weight: 900;
-  color: var(--tt-accent);
-  letter-spacing: 0.08em;
-}
-
-.tt-flowbar-right {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.tt-icon-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 9px;
-  border: 1px solid rgba(251, 146, 60, 0.34);
-  background: rgba(24, 15, 30, 0.85);
-  color: var(--tt-text);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
-}
-
-.tt-icon-pill-btn:hover {
-  border-color: var(--tt-accent);
-  background: rgba(251, 146, 60, 0.18);
-}
-
-.tt-icon-pill-btn.is-open {
-  border-color: var(--tt-gold);
-  background: rgba(250, 204, 21, 0.18);
-  color: var(--tt-gold-soft);
-}
-
-.tt-count-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(251, 146, 60, 0.28);
-  color: var(--tt-accent-bright);
-  font-size: 10px;
-  font-weight: 800;
-}
-
-/* ==========================================================================
-   2. ARENA STAGE, CONTEXTUAL PROMPT RIBBON & FIGHTER HUDS
-   ========================================================================== */
-
-.tt-stage {
-  position: relative;
-  z-index: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 14px 14px;
-}
-
-/* Floating Contextual Prompt Ribbon */
-.tt-prompt-ribbon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 9px 14px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(28, 17, 30, 0.92) 0%, rgba(42, 22, 32, 0.9) 55%, rgba(24, 17, 32, 0.92) 100%);
-  border: 1.5px solid rgba(251, 146, 60, 0.45);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(254, 215, 170, 0.12);
-  backdrop-filter: blur(8px);
-}
-
-.tt-prompt-ribbon.is-build {
-  background: linear-gradient(90deg, rgba(12, 28, 44, 0.94) 0%, rgba(14, 52, 74, 0.9) 55%, rgba(12, 26, 42, 0.94) 100%);
-  border-color: rgba(56, 189, 248, 0.52);
-}
-
-.tt-prompt-ribbon.is-locked {
-  border-color: rgba(52, 211, 153, 0.55);
-}
-
-.tt-prompt-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.tt-prompt-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(251, 146, 60, 0.2);
-  border: 1px solid rgba(251, 146, 60, 0.45);
-  color: var(--tt-accent-bright);
-  flex-shrink: 0;
-}
-
-.tt-prompt-ribbon.is-build .tt-prompt-icon {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(56, 189, 248, 0.48);
-  color: var(--tt-cyan-soft);
-}
-
-.tt-prompt-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.tt-prompt-title {
-  font-size: 13.5px;
-  font-weight: 800;
-  color: #fff;
-  letter-spacing: 0.02em;
-}
-
-.tt-prompt-sub {
-  font-size: 12px;
-  color: var(--tt-text-soft);
-}
-
-.tt-prompt-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.tt-kbd-hint {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(0, 0, 0, 0.35);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--tt-text-soft);
-  margin-left: 4px;
-}
-
-/* Fighter Teams HUD Row */
-.tt-teams-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.tt-team-panel {
-  padding: 9px 11px;
-  border-radius: 13px;
-  background: var(--tt-surface);
-  border: 1.5px solid var(--tt-border-soft);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(8px);
-}
-
-.tt-team-panel.is-mine {
-  border-color: rgba(250, 204, 21, 0.55);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), 0 0 18px rgba(250, 204, 21, 0.14);
-}
-
-.tt-team-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 7px;
-}
-
-.tt-team-ident {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.tt-team-name {
-  font-size: 13.5px;
-  font-weight: 800;
-  color: #fff;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tt-tag-you {
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(250, 204, 21, 0.22);
-  border: 1px solid rgba(250, 204, 21, 0.5);
-  color: var(--tt-gold-soft);
-  letter-spacing: 0.05em;
-}
-
-.tt-tag-reanim {
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(217, 119, 6, 0.28);
-  border: 1px solid rgba(251, 146, 60, 0.5);
-  color: #fed7aa;
-}
-
-.tt-build-status {
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
-.tt-build-status.is-done {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
-  border: 1px solid rgba(52, 211, 153, 0.4);
-}
-
-.tt-build-status.is-drafting {
-  background: rgba(251, 146, 60, 0.16);
-  color: #fdba74;
-  border: 1px solid rgba(251, 146, 60, 0.36);
-}
-
-.tt-fighters-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-/* Individual Fighter HUD Card */
-.tt-fighter-card {
-  position: relative;
-  padding: 8px 10px;
-  border-radius: 11px;
-  background: linear-gradient(145deg, rgba(18, 22, 36, 0.92), rgba(11, 15, 26, 0.95));
-  border: 1.5px solid rgba(148, 179, 209, 0.2);
-  transition: transform 0.16s ease, border-color 0.18s ease, box-shadow 0.2s ease;
-}
-
-.tt-fighter-card.is-active {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--tt-fighter-color, #fb923c) 20%, rgba(16, 22, 36, 0.94)) 0%, rgba(12, 16, 28, 0.96) 100%);
-  border-color: var(--tt-fighter-color, #fb923c);
-  box-shadow: 0 0 18px color-mix(in srgb, var(--tt-fighter-color, #fb923c) 28%, transparent);
-}
-
-.tt-fighter-card.is-ko {
-  border-color: rgba(244, 63, 94, 0.65);
-  filter: saturate(0.45);
-  opacity: 0.78;
-}
-
-.tt-fighter-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.tt-fighter-inspect-btn {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-  border: 0;
-  color: inherit;
-  text-align: left;
-  cursor: zoom-in;
-}
-
-.tt-fighter-inspect-btn:hover .tt-fighter-portrait {
-  transform: scale(1.07);
-}
-
-.tt-fighter-inspect-btn:hover .tt-fighter-name {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.tt-fighter-portrait {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid var(--tt-fighter-color, #fb923c);
-  background: #0b131e;
-  flex-shrink: 0;
-  transition: transform 0.16s ease;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-}
-
-.tt-fighter-card.is-active .tt-fighter-portrait {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 0 12px color-mix(in srgb, var(--tt-fighter-color, #fb923c) 65%, transparent);
-}
-
-.tt-fighter-titles {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tt-fighter-name {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--tt-fighter-color, #fff);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tt-fighter-sub {
-  font-size: 10px;
-  color: var(--tt-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tt-role-pill {
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.05em;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(148, 179, 209, 0.14);
-  color: var(--tt-text-muted);
-  flex-shrink: 0;
-}
-
-.tt-role-pill.is-active {
-  background: var(--tt-fighter-color, #fb923c);
-  color: #09111a;
-}
-
-.tt-role-pill.is-ko {
-  background: #dc2626;
-  color: #fff;
-}
-
-/* HP Bar */
-.tt-hp-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 5px;
-}
-
-.tt-hp-track {
-  flex: 1;
-  height: 10px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.52);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  overflow: hidden;
-}
-
-.tt-hp-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.35s ease;
-}
-
-.tt-hp-fill.is-high {
-  background: linear-gradient(90deg, #16a34a, #4ade80);
-}
-
-.tt-hp-fill.is-mid {
-  background: linear-gradient(90deg, #d97706, #facc15);
-}
-
-.tt-hp-fill.is-low {
-  background: linear-gradient(90deg, #b91c1c, #f43f5e);
-}
-
-.tt-hp-num {
-  font-size: 11.5px;
-  font-weight: 800;
-  min-width: 44px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Fey Folk 3-Sprite HP Bars */
-.tt-fey-sprites {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin-bottom: 5px;
-}
-
-.tt-fey-sprite {
-  padding: 2px 4px;
-  border-radius: 6px;
-  text-align: center;
-  font-size: 10.5px;
-  font-weight: 800;
-  background: rgba(34, 197, 94, 0.18);
-  border: 1px solid rgba(74, 222, 128, 0.65);
-  color: #bbf7d0;
-}
-
-.tt-fey-sprite.is-down {
-  background: rgba(148, 163, 184, 0.14);
-  border-color: #64748b;
-  color: #94a3b8;
-}
-
-/* Power Cubes Row */
-.tt-power-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 10.5px;
-  margin-bottom: 5px;
-}
-
-.tt-power-label {
-  color: var(--tt-text-muted);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 9.5px;
-}
-
-.tt-power-cubes {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.tt-power-cube {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
-.tt-power-cube.is-filled {
-  background: linear-gradient(135deg, #e9d5ff, #9333ea);
-  border-color: #f3e8ff;
-  box-shadow: 0 0 6px rgba(192, 132, 252, 0.55);
-}
-
-.tt-power-cube-img {
-  width: 14px;
-  height: 14px;
-  object-fit: contain;
-  filter: drop-shadow(0 0 4px rgba(192, 132, 252, 0.55));
-  flex-shrink: 0;
-}
-
-.tt-token-icon {
-  width: 15px;
-  height: 15px;
-  object-fit: contain;
-  vertical-align: middle;
-  flex-shrink: 0;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
-}
-
-.tt-power-val {
-  color: #d8b4fe;
-  font-weight: 800;
-  margin-left: 3px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Special Track & Token Badges */
-.tt-token-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tt-token-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-weight: 800;
-  border: 1px solid transparent;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--tt-text);
-  transition: transform 0.14s ease, filter 0.14s ease;
-}
-
-.tt-token-badge:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.12);
-}
-
-.tt-token-badge.tone-rage { background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
-.tt-token-badge.tone-ships { background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7; }
-.tt-token-badge.tone-voice { background: rgba(250, 204, 21, 0.2); border-color: rgba(250, 204, 21, 0.45); color: #fde047; }
-.tt-token-badge.tone-serpent { background: rgba(124, 58, 237, 0.26); border-color: rgba(167, 139, 250, 0.5); color: #ddd6fe; }
-.tt-token-badge.tone-schemes { background: rgba(225, 29, 72, 0.25); border-color: rgba(251, 113, 133, 0.45); color: #fda4af; }
-.tt-token-badge.tone-spirits { background: rgba(34, 197, 94, 0.2); border-color: rgba(74, 222, 128, 0.45); color: #86efac; }
-.tt-token-badge.tone-stop { background: rgba(234, 179, 8, 0.2); border-color: rgba(250, 204, 21, 0.45); color: #fde047; }
-.tt-token-badge.tone-golem { background: rgba(217, 119, 6, 0.28); border-color: rgba(251, 146, 60, 0.55); color: #fed7aa; }
-.tt-token-badge.tone-sheriff { background: rgba(250, 204, 21, 0.26); border-color: rgba(253, 224, 71, 0.55); color: #fef08a; }
-.tt-token-badge.tone-aflame { background: rgba(249, 115, 22, 0.34); border-color: rgba(251, 146, 60, 0.65); color: #fdba74; }
-.tt-token-badge.tone-conc { background: rgba(14, 165, 233, 0.3); border-color: rgba(56, 189, 248, 0.55); color: #7dd3fc; }
-
-/* ==========================================================================
-   3. CENTER RING STAGE — FIGHT! CLASH & BUILD! FAN + INSERTION
-   ========================================================================== */
-
-.tt-ring-stage {
-  position: relative;
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 20px 24px;
-  border-radius: 16px;
-  background:
-    linear-gradient(180deg, rgba(16, 12, 18, 0.44) 0%, rgba(12, 10, 18, 0.58) 100%),
-    url('/assets/tag-team/ring-mat-parchment.webp') center / 100% 100% no-repeat;
-  border: 2px solid rgba(224, 152, 74, 0.55);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(254, 215, 170, 0.18);
-}
-
-.tt-ring-stage.is-build {
-  background:
-    linear-gradient(180deg, rgba(10, 18, 28, 0.52) 0%, rgba(12, 16, 26, 0.64) 100%),
-    url('/assets/tag-team/ring-mat-parchment.webp') center / 100% 100% no-repeat;
-  border-color: rgba(56, 189, 248, 0.55);
-}
-
-.tt-clash-arena {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  flex-wrap: wrap;
-  padding: 6px 0;
-}
-
-.tt-clash-corner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.tt-clash-corner-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(9, 13, 24, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 11.5px;
-  color: var(--tt-text-soft);
-}
-
-.tt-clash-center {
-  flex: 1 1 310px;
-  max-width: 410px;
-  min-width: 265px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.tt-step-checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: left;
-  background: rgba(8, 12, 22, 0.78);
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 11.5px;
-  max-height: 162px;
-  overflow-y: auto;
-}
-
-.tt-step-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 3px 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  transition: opacity 0.2s ease, background 0.2s ease;
-}
-
-.tt-clash-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 28px 16px;
-  gap: 8px;
-  color: var(--tt-text-soft);
-}
-
-.tt-clash-empty-emblem {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(circle, rgba(251, 146, 60, 0.28), rgba(251, 146, 60, 0.05));
-  border: 1.5px solid rgba(251, 146, 60, 0.5);
-  color: var(--tt-accent-bright);
-  box-shadow: 0 0 24px rgba(251, 146, 60, 0.25);
-}
-
-/* Build! Step Fan + Insertion Track */
-.tt-build-locked-box,
-.tt-privacy-cover {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 28px 16px;
-  gap: 10px;
-}
-
-.tt-build-fan-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.tt-build-fan {
-  --hf-lift-y: -22px;
-  --hf-hover-scale: 1.09;
-  --hf-selected-y: -20px;
-  --hf-selected-scale: 1.07;
-  --hf-selected-hover-y: -26px;
-  --hf-selected-hover-scale: 1.11;
-  padding-top: 22px;
-  padding-bottom: 14px;
-}
-
-.tt-section-kicker {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tt-gold-soft);
-  margin-bottom: 8px;
-}
-
-.tt-insert-track {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 6px 4px 10px;
-}
-
-.tt-insert-slot {
-  position: relative;
-  min-width: 82px;
-  padding: 10px 7px;
-  border-radius: 11px;
-  border: 2px dashed rgba(56, 189, 248, 0.6);
-  background: rgba(14, 116, 144, 0.16);
-  color: var(--tt-cyan-soft);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 10.5px;
-  font-weight: 800;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.18s ease;
-}
-
-.tt-insert-slot:hover {
-  transform: translateY(-2px);
-  border-color: #7dd3fc;
-  background: rgba(56, 189, 248, 0.24);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.4);
-}
-
-.tt-insert-slot.is-ready {
-  animation: ttSlotPulse 2s ease-in-out infinite;
-}
-
-.tt-insert-slot.is-picked {
-  animation: none;
-  border-style: solid;
-  border-color: var(--tt-emerald);
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.3), rgba(6, 95, 70, 0.35));
-  color: #a7f3d0;
-  box-shadow: 0 0 22px rgba(52, 211, 153, 0.55);
-  transform: translateY(-2px);
-}
-
-.tt-insert-ghost {
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(9, 17, 26, 0.84);
-  border: 1px solid rgba(52, 211, 153, 0.65);
-  color: #fde047;
-  max-width: 78px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@keyframes ttSlotPulse {
-  0%, 100% { box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
-  50% { box-shadow: 0 0 16px rgba(56, 189, 248, 0.42); }
-}
-
-/* ==========================================================================
-   4. BOTTOM FIGHT DECKS DOCK (FULL-WIDTH — LOG MOVED TO DRAWER!)
-   ========================================================================== */
-
-.tt-decks-dock {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.tt-deck-panel {
-  padding: 9px 11px;
-  border-radius: 13px;
-  background: var(--tt-surface);
-  border: 1.5px solid var(--tt-border-soft);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-  min-width: 0;
-}
-
-.tt-deck-panel.is-mine {
-  border-color: rgba(251, 146, 60, 0.38);
-}
-
-.tt-deck-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--tt-gold-soft);
-}
-
-.tt-deck-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tt-deck-scroll {
-  overflow-x: auto;
-  overflow-y: visible;
-  padding-top: 8px;
-  padding-bottom: 4px;
-}
-
-.tt-deck-fan {
-  --hf-lift-y: -14px;
-  --hf-hover-scale: 1.07;
-  justify-content: flex-start;
-  width: max-content;
-  min-width: 100%;
-  padding: 6px 8px 6px;
-}
-
-.tt-deck-card-ring {
-  border-radius: 12px;
-}
-
-.tt-deck-card-ring.is-current {
-  outline: 2.5px solid var(--tt-gold);
-  box-shadow: 0 0 16px rgba(250, 204, 21, 0.45);
-}
-
-.tt-deck-card-ring.is-next {
-  outline: 2.5px solid var(--tt-cyan);
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.4);
-}
-
-.tt-card-back {
-  position: relative;
-  width: 116px;
-  min-width: 116px;
-  height: 164px;
-  padding: 6px;
-  border-radius: 11px;
-  overflow: hidden;
-  background: #0b0e19;
-  border: 1.5px solid rgba(148, 179, 209, 0.34);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  text-align: center;
-}
-
-.tt-card-back-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0.92;
-  pointer-events: none;
-}
-
-.tt-card-back-pill,
-.tt-card-back-footer {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(8, 10, 18, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  font-size: 9.5px;
-  font-weight: 800;
-  color: #e2e8f0;
-  backdrop-filter: blur(4px);
-}
-
-.tt-card-back.is-next {
-  border-color: var(--tt-gold);
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.24);
-}
-
-/* ==========================================================================
-   5. COLLAPSIBLE BATTLE LOG DRAWER
-   ========================================================================== */
-
-.tt-drawer-backdrop {
-  position: fixed;
-  inset: 60px 0 0 0;
-  z-index: 80;
-  background: rgba(5, 4, 10, 0.45);
-  backdrop-filter: blur(2px);
-}
-
-.tt-log-drawer {
-  position: fixed;
-  top: 60px;
-  right: 0;
-  bottom: 0;
-  width: min(370px, 92vw);
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  background: linear-gradient(180deg, rgba(20, 14, 28, 0.98) 0%, rgba(11, 10, 20, 0.99) 100%);
-  border-left: 1.5px solid rgba(251, 146, 60, 0.45);
-  box-shadow: -14px 0 38px rgba(0, 0, 0, 0.65);
-  animation: ttDrawerSlideIn 0.2s cubic-bezier(0.2, 0.88, 0.25, 1);
-}
-
-@keyframes ttDrawerSlideIn {
-  from { transform: translateX(100%); opacity: 0.6; }
-  to { transform: translateX(0); opacity: 1; }
-}
-
-.tt-log-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid rgba(251, 146, 60, 0.25);
-}
-
-.tt-log-drawer-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--tt-accent-bright);
-}
-
-.tt-log-drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.tt-log-entry {
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  background: rgba(255, 255, 255, 0.04);
-  border-left: 3px solid rgba(148, 163, 184, 0.45);
-  color: var(--tt-text-soft);
-}
-
-.tt-log-entry.cat-ko {
-  background: rgba(220, 38, 38, 0.16);
-  border-left-color: #f43f5e;
-  color: #fecdd3;
-  font-weight: 700;
-}
-
-.tt-log-entry.cat-bonus {
-  background: rgba(250, 204, 21, 0.12);
-  border-left-color: #facc15;
-  color: #fef08a;
-}
-
-.tt-log-entry.cat-block {
-  background: rgba(56, 189, 248, 0.12);
-  border-left-color: #38bdf8;
-  color: #bae6fd;
-}
-
-.tt-log-entry.cat-damage {
-  background: rgba(249, 115, 22, 0.12);
-  border-left-color: #fb923c;
-}
-
-.tt-log-entry.cat-system {
-  background: rgba(148, 163, 184, 0.08);
-  border-left-color: #64748b;
-  color: var(--tt-text-muted);
-}
-
-/* ==========================================================================
-   6. FIGHT CARD VIEW (.tt-card-*)
-   ========================================================================== */
-
-.tt-card-wrap {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.tt-card-btn {
-  position: relative;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-  border-radius: 11px;
-  overflow: hidden;
-  background: #111827;
-  border: 2.5px solid color-mix(in srgb, var(--tt-card-accent, #fb923c) 58%, transparent);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-  display: flex;
-  flex-direction: column;
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.16s ease;
-}
-
-.tt-card-btn.is-selectable {
-  cursor: pointer;
-}
-
-.tt-card-btn.is-zoomable {
-  cursor: zoom-in;
-}
-
-.tt-card-btn.is-selected {
-  border-color: var(--tt-gold);
-  box-shadow: 0 0 22px rgba(250, 204, 21, 0.52);
-}
-
-.tt-card-btn.is-flipped {
-  border-color: #4ade80;
-}
-
-.tt-card-badges {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 5;
-  display: flex;
-  gap: 4px;
-  pointer-events: none;
-}
-
+  --tt-left: #fb923c; --tt-right: #38bdf8; --tt-gold: #fde68a; --tt-ink: #1a0e08;
+  --tt-panel: rgba(24, 15, 22, 0.93); --tt-raised: #38222a; --tt-edge: rgba(251, 146, 60, 0.42); --tt-soft: #e0ccc2;
+}
+
+.tt-shell, .tt-setup {
+  box-sizing: border-box; min-height: 100dvh; color: #fff4eb; font: 500 16px/1.35 'Inter', system-ui, sans-serif; text-align: left;
+  background: linear-gradient(180deg, rgba(14, 9, 20, 0.72), rgba(10, 7, 16, 0.9)), url('/assets/tag-team/arena-bg.webp') center 22% / cover fixed #0b0811;
+}
+.tt-shell [data-side='0'] { --side: var(--tt-left); }
+.tt-shell [data-side='1'] { --side: var(--tt-right); }
+/* Something that flies in over the edge must not make the page wider. */
+.tt-shell { overflow-x: clip; }
+:where(.tt-shell, .tt-setup, .tt-team-pick, .tt-help) * { box-sizing: border-box; }
+:where(.tt-shell, .tt-setup, .tt-team-pick, .tt-help) :is(h1, h2, h3, h4, p, ul, ol) { margin: 0; padding: 0; list-style: none; font-family: inherit; letter-spacing: 0; }
+:where(.tt-shell, .tt-setup, .tt-team-pick, .tt-help) button { font-family: inherit; touch-action: manipulation; }
+:is(.tt-shell, .tt-setup, .tt-team-pick, .tt-roster) button:focus-visible { outline: 3px solid var(--tt-gold); outline-offset: 2px; }
+.tt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tt-sign { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; object-fit: contain; font-size: 19px; font-style: normal; line-height: 1; }
+.tt-sign.is-cut { border-radius: 50%; background-repeat: no-repeat; }
+
+/* ---- A card ---- */
+.tt-card { position: relative; width: 100%; aspect-ratio: 360 / 555; }
+.tt-card-face { display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border: 2px solid color-mix(in srgb, var(--tt-fighter-color, #fff) 60%, #1b1216); border-radius: 10px; background: #1b1216; color: inherit; cursor: pointer; }
+.tt-card-face:disabled { cursor: default; }
+.tt-card-face > img, .tt-card.is-closed > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tt-card-face > img[data-flipped] { transform: rotate(180deg); }
+.tt-card-face[data-selected] { border-color: #fff; box-shadow: 0 0 0 4px var(--tt-gold), 0 8px 22px #000a; }
+.tt-card.is-closed { display: block; }
+.tt-card.is-closed > img { border: 2px solid #6b4a3a; border-radius: 10px; }
+.tt-card-words { display: grid; align-content: start; gap: 6px; padding: 26px 8px 8px; font-size: 13px; line-height: 1.25; text-align: left; }
 .tt-card-badge {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(9, 13, 24, 0.9);
-  border: 1px solid rgba(250, 204, 21, 0.62);
-  color: #fde047;
-}
-
-.tt-card-badge.is-flipped {
-  background: rgba(22, 163, 74, 0.94);
-  border-color: #86efac;
-  color: #fff;
-}
-
-.tt-card-art-frame {
-  width: 100%;
-  aspect-ratio: 0.715;
-  overflow: hidden;
-  background: #0b131e;
-}
-
-.tt-card-art-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.tt-card-art-img.is-flipped {
-  transform: rotate(180deg);
-}
-
-.tt-card-fallback {
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-height: 200px;
-}
-
-.tt-card-zoom-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 10;
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
-  background: rgba(9, 13, 24, 0.9);
-  border: 1px solid rgba(250, 204, 21, 0.68);
-  color: #fde047;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: zoom-in;
-  transition: transform 0.14s ease, background 0.14s ease;
-}
-
-.tt-card-zoom-btn:hover {
-  transform: scale(1.12);
-  background: rgba(250, 204, 21, 0.24);
-}
-
-/* ==========================================================================
-   7. VISUAL 12-FIGHTER SETUP SCREEN & LAN LOBBY
-   ========================================================================== */
-
-.tt-setup-shell {
-  min-height: 100dvh;
-  background-color: var(--tt-bg-deep);
-  background-image:
-    linear-gradient(180deg, rgba(14, 9, 20, 0.76) 0%, rgba(13, 9, 20, 0.92) 44%, rgba(9, 7, 14, 0.97) 100%),
-    url('/assets/tag-team/arena-bg.webp');
-  background-size: cover;
-  background-position: center 22%;
-  background-attachment: fixed;
-  color: var(--tt-text);
-  padding: 18px 16px 36px;
-}
-
-.tt-setup-inner {
-  max-width: 1180px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.tt-setup-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.tt-setup-hero {
-  position: relative;
-  padding: 20px 24px;
-  border-radius: 16px;
-  overflow: hidden;
-  background:
-    linear-gradient(105deg, rgba(16, 10, 22, 0.90) 0%, rgba(36, 16, 22, 0.72) 55%, rgba(16, 10, 24, 0.84) 100%),
-    url('/assets/tag-team/arena-bg.webp');
-  background-size: cover;
-  background-position: center 24%;
-  border: 1.5px solid rgba(251, 146, 60, 0.45);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-
-.tt-setup-hero h1 {
-  margin: 0;
-  font-size: 32px;
-  letter-spacing: 0.08em;
-  color: var(--tt-accent);
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
-}
-
-.tt-setup-hero p {
-  margin: 4px 0 0;
-  font-size: 13.5px;
-  color: var(--tt-text-soft);
-}
-
-.tt-mode-tabs {
-  display: inline-flex;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 12px;
-  background: rgba(10, 8, 18, 0.8);
-  border: 1px solid rgba(251, 146, 60, 0.28);
-}
-
-.tt-mode-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--tt-text-soft);
-  font-size: 12.5px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-}
-
-.tt-mode-tab:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.tt-mode-tab.is-active {
-  background: linear-gradient(135deg, #ea580c, #d97706);
-  color: #fff;
-  border-color: rgba(253, 186, 116, 0.65);
-  box-shadow: 0 4px 16px rgba(234, 88, 12, 0.42);
-}
-
-/* Matchup Bar & Presets */
-.tt-matchup-bar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--tt-surface);
-  border: 1.5px solid var(--tt-border);
-}
-
-.tt-matchup-side {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 11px;
-  background: rgba(10, 12, 22, 0.72);
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.tt-matchup-side.is-drafting {
-  border-color: var(--tt-gold);
-  box-shadow: 0 0 18px rgba(250, 204, 21, 0.2);
-}
-
-.tt-matchup-side-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.tt-matchup-slots {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.tt-picked-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 5px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1.5px solid var(--tt-fighter-color, #fb923c);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.tt-picked-chip.is-lead {
-  box-shadow: 0 0 12px color-mix(in srgb, var(--tt-fighter-color, #fb923c) 38%, transparent);
-}
-
-.tt-slot-order-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(250, 204, 21, 0.18);
-  border: 1px solid rgba(250, 204, 21, 0.48);
-  color: var(--tt-gold-soft, #fde68a);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.tt-picked-chip:not(.is-lead) .tt-slot-order-badge {
-  background: rgba(148, 163, 184, 0.16);
-  border-color: rgba(148, 163, 184, 0.35);
-  color: #cbd5e1;
-}
-
-.tt-swap-order-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(250, 204, 21, 0.55);
-  background: rgba(250, 204, 21, 0.14);
-  color: #fde68a;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
-}
-
-.tt-swap-order-btn:hover {
-  background: rgba(250, 204, 21, 0.28);
-  border-color: #facc15;
-  transform: scale(1.04);
-}
-
-.tt-swap-order-btn:focus-visible {
-  outline: 2px solid #facc15;
-  outline-offset: 2px;
-}
-
-.tt-picked-chip img {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.tt-presets-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.tt-presets-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* Visual 12-Fighter Roster Grid */
-.tt-roster-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
-  gap: 11px;
-}
-
-.tt-roster-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px;
-  border-radius: 13px;
-  background: linear-gradient(155deg, rgba(22, 18, 34, 0.94) 0%, rgba(12, 13, 24, 0.96) 100%);
-  border: 1.5px solid color-mix(in srgb, var(--tt-fighter-color, #fb923c) 32%, rgba(255, 255, 255, 0.08));
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.18s ease, opacity 0.16s ease;
-}
-
-.tt-roster-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--tt-fighter-color, #fb923c);
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5), 0 0 16px color-mix(in srgb, var(--tt-fighter-color, #fb923c) 24%, transparent);
-}
-
-.tt-roster-card.is-picked-p1 {
-  border-color: #fb923c;
-  box-shadow: 0 0 20px rgba(251, 146, 60, 0.32);
-}
-
-.tt-roster-card.is-picked-p2 {
-  border-color: #38bdf8;
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.3);
-}
-
-.tt-roster-card.is-taken {
-  opacity: 0.55;
-}
-
-.tt-roster-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tt-roster-portrait-btn {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: zoom-in;
-  flex-shrink: 0;
-}
-
-.tt-roster-portrait {
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
-  object-fit: cover;
-  border: 2px solid var(--tt-fighter-color, #fb923c);
-  background: #0b131e;
-  display: block;
-}
-
-.tt-roster-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.tt-roster-name {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--tt-fighter-color, #fff);
-  line-height: 1.15;
-}
-
-.tt-roster-nick {
-  font-size: 11px;
-  color: var(--tt-text-muted);
-  margin-top: 1px;
-}
-
-.tt-roster-stats {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 4px;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.tt-roster-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.tt-archetype-pill {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tt-fighter-color, #fb923c) 18%, rgba(15, 23, 42, 0.8));
-  border: 1px solid color-mix(in srgb, var(--tt-fighter-color, #fb923c) 45%, transparent);
-  color: #f1f5f9;
-}
-
-.tt-complexity-pill {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--tt-gold-soft);
-  margin-left: auto;
-}
-
-.tt-roster-summary {
-  font-size: 11.5px;
-  line-height: 1.38;
-  color: var(--tt-text-soft);
-  flex: 1;
-}
-
-.tt-roster-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.tt-roster-inspect-icon {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(10, 12, 22, 0.82);
-  color: var(--tt-text-soft);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: zoom-in;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-
-.tt-roster-inspect-icon:hover {
-  border-color: var(--tt-gold);
-  color: var(--tt-gold);
-}
-
-.tt-setup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 14px 18px;
-  border-radius: 14px;
-  background: var(--tt-surface);
-  border: 1.5px solid var(--tt-border);
-}
-
-/* ==========================================================================
-   8. CONTEXTUAL FIGHTER / CARD / RULES INSPECTOR MODAL
-   ========================================================================== */
-
-.tt-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 220;
-  background: rgba(5, 5, 12, 0.78);
-  backdrop-filter: blur(5px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.tt-inspector-modal {
-  width: min(860px, 96vw);
-  max-height: 90dvh;
-  overflow-y: auto;
-  border-radius: 16px;
-  background: linear-gradient(160deg, rgba(22, 16, 34, 0.98) 0%, rgba(11, 13, 24, 0.99) 100%);
-  border: 2px solid var(--tt-modal-accent, var(--tt-accent));
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
-  padding: 18px 20px;
-  color: var(--tt-text);
-}
-
-.tt-inspector-layout {
-  display: flex;
-  gap: 20px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.tt-inspector-art-col {
-  width: 295px;
-  max-width: 100%;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.tt-inspector-art-frame {
-  border-radius: 13px;
-  overflow: hidden;
-  border: 2.5px solid var(--tt-modal-accent, var(--tt-accent));
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
-  background: #0b131e;
-}
-
-.tt-inspector-art-frame img {
-  width: 100%;
-  display: block;
-}
-
-.tt-inspector-body {
-  flex: 1;
-  min-width: 260px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-
-.tt-inspector-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.tt-inspector-tabs {
-  display: inline-flex;
-  gap: 6px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(8, 10, 20, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  align-self: flex-start;
-}
-
-.tt-inspector-tab {
-  padding: 5px 11px;
-  border-radius: 7px;
-  border: 0;
-  background: transparent;
-  color: var(--tt-text-muted);
-  font-size: 11.5px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.tt-inspector-tab.is-active {
-  background: rgba(251, 146, 60, 0.24);
-  color: var(--tt-accent-bright);
-}
-
-.tt-stat-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.tt-stat-chip {
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.tt-callout-box {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(250, 204, 21, 0.1);
-  border: 1px solid rgba(250, 204, 21, 0.35);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--tt-gold-soft);
-}
-
-.tt-deck-breakdown {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 7px;
-  margin-top: 4px;
-}
-
-.tt-mini-card-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  background: rgba(14, 18, 32, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: var(--tt-text);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
-}
-
-.tt-mini-card-btn:hover {
-  border-color: var(--tt-gold);
-  transform: translateY(-1px);
-}
-
-.tt-mini-card-thumb {
-  width: 32px;
-  height: 44px;
-  border-radius: 5px;
-  object-fit: cover;
-  flex-shrink: 0;
-  background: #0b131e;
-}
-
-.tt-legend-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 9px;
-}
-
-.tt-legend-item {
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: rgba(12, 16, 28, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--tt-text-soft);
-}
-
-.tt-legend-item strong {
-  display: block;
-  color: #fff;
-  margin-bottom: 2px;
-  font-size: 12.5px;
-}
-
-/* Focus-visible outlines for accessibility */
-.tt-arena-shell button:focus-visible,
-.tt-setup-shell button:focus-visible,
-.tt-modal-backdrop button:focus-visible {
-  outline: 2px solid var(--tt-gold);
-  outline-offset: 2px;
-}
-
-/* ==========================================================================
-   9. RESPONSIVE & REDUCED MOTION
-   ========================================================================== */
-
-@media (max-width: 1020px) {
-  .tt-flowbar {
-    grid-template-columns: auto 1fr auto;
-    gap: 8px;
-    padding: 0 10px;
-  }
-  .tt-score-pips {
-    display: none;
-  }
-  .tt-teams-grid,
-  .tt-decks-dock {
-    grid-template-columns: 1fr;
-  }
-  .tt-matchup-bar {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 680px) {
-  .app-shell.tt-arena-shell {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-    grid-template-rows: auto 1fr;
-  }
-  .tt-flowbar {
-    height: auto;
-    padding: 8px 10px;
-    grid-template-columns: 1fr auto;
-  }
-  .tt-flowbar-center {
-    grid-column: 1 / -1;
-    order: 3;
-  }
-  .tt-fighters-pair {
-    grid-template-columns: 1fr;
-  }
-  .tt-turn-subchip,
-  .tt-kbd-hint {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tt-insert-slot.is-ready,
-  .tt-log-drawer {
-    animation: none !important;
-  }
-  .tt-fighter-card,
-  .tt-roster-card,
-  .tt-hp-fill,
-  .tt-card-btn {
-    transition: none !important;
-  }
-}
-
-/* ==========================================================================
-   POPPED-OUT ANIMATED FIGHT ARENA POPUP & MULTIPLAYER AUTO-FIGHT CONSENSUS
-   ========================================================================== */
-.tt-fight-popup {
-  width: min(1040px, 96vw) !important;
-  max-height: 92vh !important;
-  max-height: 92dvh !important;
-}
-
-.tt-popup-auto-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(249, 115, 22, 0.24);
-  border: 1px solid rgba(251, 146, 60, 0.65);
-  color: #fed7aa;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  margin-left: 6px;
-}
-
-.tt-popup-vitality-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.tt-popup-team-vitals {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(8, 12, 22, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.tt-popup-team-label {
-  font-size: 10.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #94a3b8;
-}
-
-.tt-popup-fighters-mini {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.tt-popup-fighter-pill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 7px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.tt-popup-fighter-pill.is-active {
-  border-color: var(--tt-fcol, #fb923c);
-  background: color-mix(in srgb, var(--tt-fcol, #fb923c) 16%, rgba(12, 16, 28, 0.85));
-}
-
-.tt-popup-fighter-pill.is-ko {
-  opacity: 0.55;
-  filter: grayscale(0.75);
-}
-
-.tt-popup-fighter-thumb {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid var(--tt-fcol, #fb923c);
-  flex-shrink: 0;
-}
-
-.tt-popup-fighter-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.tt-popup-fighter-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px;
-  font-size: 11px;
-  color: #e2e8f0;
-  white-space: nowrap;
-}
-
-.tt-popup-fighter-top strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tt-popup-fighter-top span {
-  font-size: 10px;
-  color: #cbd5e1;
-  flex-shrink: 0;
-}
-
-.tt-popup-hp-bar {
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-}
-
-.tt-popup-hp-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
-  transition: width 0.28s ease;
-}
-
-.tt-popup-stage-host {
-  padding: 6px 4px;
-}
-
-.tt-popup-foot {
-  align-items: center;
-}
-
-.tt-popup-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.tt-ring-popped-out {
-  min-height: 220px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  opacity: 0.72;
-}
-
-.tt-autofight-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 9px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-}
-
-.tt-autofight-group.is-agreed {
-  border-color: rgba(249, 115, 22, 0.75);
-  background: rgba(124, 45, 18, 0.45);
-}
-
-.tt-autofight-seat-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tt-autofight-seat-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.tt-autofight-seat-btn.is-on {
-  background: rgba(34, 197, 94, 0.24);
-  border-color: rgba(74, 222, 128, 0.65);
-  color: #bbf7d0;
-}
-
-.tt-autofight-tally {
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #94a3b8;
-  padding: 0 4px;
-}
-
-.tt-autofight-tally.is-agreed {
-  color: #fdba74;
-}
-
-@media (max-width: 780px) {
-  .tt-popup-vitality-strip,
-  .tt-popup-fighters-mini {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ==========================================================================
-   10. PHONE & TOUCH LAYER
-   Every rule below sits inside one of the three shared Hub queries, so a
-   desktop table (mouse, >= 1024px wide) renders exactly as before:
-     Phone portrait   @media (max-width: 720px)
-     Phone landscape  @media (max-height: 500px) and (orientation: landscape)
-     Touch pointer    @media (hover: none) and (pointer: coarse)
-   ========================================================================== */
-
-/* --------------------------------------------------------------------------
-   10a. PHONE, EITHER ORIENTATION — fixed 100dvh shell: slim bar, one inner
-   scroll area (fighters · ring · decks) and the prompt + action buttons
-   docked at the bottom in thumb reach.
-   -------------------------------------------------------------------------- */
-@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
-  .app-shell.tt-arena-shell {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .app-shell.tt-arena-shell::before {
-    inset: 46px 0 0 0;
-  }
-
-  /* While peeking behind the fight pop-up, keep the dock clear of the Hub's bottom-anchored Peek bar. */
-  .app-shell.tt-arena-shell.is-peeking {
-    padding-bottom: 78px;
-  }
-
-  /* Shared setup toast: the Hub's slide-in animation drops its centring transform, so pin both edges
-     instead — the label wraps and Skip stays on screen. */
-  .tt-arena-shell > .hub-setup-toast {
-    top: 52px;
-    left: 8px;
-    right: 8px;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 8px 6px 12px;
-    border-radius: 14px;
-  }
-
-  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-body {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-label {
-    flex-wrap: wrap;
-    gap: 1px 8px;
-    white-space: normal;
-  }
-
-  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-step {
-    font-size: 11px;
-  }
-
-  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-bar {
-    width: 100%;
-  }
-
-  .tt-arena-shell > .hub-setup-toast .hub-setup-skip-btn {
-    flex-shrink: 0;
-    min-height: 40px;
-    padding: 6px 14px;
-    font-size: 12.5px;
-  }
-
-  /* --- Top bar: round · phase · log · menu in one 46px row --- */
-  .tt-flowbar {
-    flex: 0 0 46px;
-    height: 46px;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px;
-    padding: 0 8px;
-  }
-
-  .tt-flowbar-left,
-  .tt-flowbar-right {
-    gap: 6px;
-  }
-
-  .tt-flowbar-center {
-    grid-column: auto;
-    order: 0;
-    min-width: 0;
-    gap: 6px;
-  }
-
-  .tt-brand-title,
-  .tt-score-pips {
-    display: none;
-  }
-
-  .tt-phase-pill {
-    padding: 4px 8px;
-    letter-spacing: 0.03em;
-    white-space: nowrap;
-  }
-
-  /* At the knockout only the KO pill matters. */
-  .tt-phase-track:has(.is-over) .tt-phase-pill:not(.is-over) {
-    display: none;
-  }
-
-  .tt-icon-pill-btn {
-    justify-content: center;
-    min-width: 40px;
-    height: 40px;
-    padding: 0 9px;
-    gap: 5px;
-  }
-
-  .tt-icon-pill-btn > span:not(.tt-count-badge) {
-    display: none;
-  }
-
-  .tt-count-badge {
-    font-size: 11px;
-  }
-
-  /* Shared menu: its ON / OFF and count badges are 10.5px. */
-  .tt-flowbar .hm-action-badge {
-    font-size: 11px;
-  }
-
-  /* Shared Hotkeys guide (portaled to <body>): a long title squeezes its close button to 30px. */
-  body:has(.tt-arena-shell) .bgh-hk-modal .bgh-cs-close {
-    flex-shrink: 0;
-  }
-
-  /* --- Stage: the only scroller; the prompt ribbon becomes the bottom dock --- */
-  .tt-stage {
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: 6px;
-    padding: 6px 8px 0;
-    overscroll-behavior: contain;
-  }
-
-  .tt-teams-grid {
-    order: 1;
-  }
-
-  .tt-ring-stage {
-    order: 2;
-    flex: 0 0 auto;
-    padding: 8px;
-    border-width: 1.5px;
-    border-radius: 13px;
-  }
-
-  /* The Build step is the thing being acted on, so it leads and the fighters follow. */
-  .tt-ring-stage.is-build {
-    order: 0;
-  }
-
-  .tt-decks-dock {
-    order: 3;
-  }
-
-  .tt-prompt-ribbon {
-    order: 9;
-    position: sticky;
-    bottom: 0;
-    z-index: 70;
-    flex: 0 0 auto;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 6px;
-    margin: auto -8px 0;
-    padding: 7px 10px max(8px, env(safe-area-inset-bottom));
-    border-width: 1.5px 0 0;
-    border-radius: 14px 14px 0 0;
-    background: linear-gradient(90deg, #1c111e 0%, #2a1620 55%, #181120 100%);
-    box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(254, 215, 170, 0.12);
-    backdrop-filter: none;
-  }
-
-  .tt-prompt-ribbon.is-build {
-    background: linear-gradient(90deg, #0c1c2c 0%, #0e344a 55%, #0c1a2a 100%);
-  }
-
-  .tt-prompt-main {
-    flex: 0 0 auto;
-    gap: 8px;
-  }
-
-  /* Decorative; the dock keeps its height for the words and the buttons. */
-  .tt-prompt-icon {
-    display: none;
-  }
-
-  .tt-prompt-title {
-    font-size: 13px;
-    line-height: 1.25;
-  }
-
-  .tt-prompt-sub {
-    font-size: 11.5px;
-    line-height: 1.3;
-  }
-
-  .tt-prompt-actions {
-    gap: 6px;
-  }
-
-  .tt-prompt-actions:empty {
-    display: none;
-  }
-
-  .tt-prompt-actions > .btn,
-  .tt-prompt-actions > .tt-autofight-group {
-    flex: 1 1 auto;
-    min-height: 44px;
-    font-size: 13px;
-  }
-
-  .tt-prompt-actions > .btn-primary,
-  .tt-prompt-actions > .btn-success {
-    flex-grow: 2;
-  }
-
-  .tt-autofight-group {
-    justify-content: center;
-  }
-
-  .tt-autofight-tally {
-    font-size: 11px;
-  }
-
-  /* --- Fighter HUD: both teams side by side, each fighter a compact card --- */
-  .tt-teams-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-  }
-
-  .tt-teams-grid .tt-team-panel {
-    min-width: 0;
-    padding: 4px 6px 6px;
-    border-radius: 11px;
-    backdrop-filter: none;
-  }
-
-  .tt-team-head {
-    flex-wrap: wrap;
-    gap: 3px 6px;
-    margin-bottom: 3px;
-  }
-
-  .tt-team-ident {
-    flex-wrap: wrap;
-    gap: 3px 5px;
-  }
-
-  .tt-team-name {
-    font-size: 12.5px;
-  }
-
-  .tt-tag-you,
-  .tt-tag-reanim,
-  .tt-team-head .tt-build-status {
-    font-size: 11px;
-  }
-
-  .tt-team-head .tt-build-status {
-    padding: 1px 7px;
-  }
-
-  .tt-fighters-pair {
-    gap: 5px;
-  }
-
-  /*  [portrait]  NAME ............. power
-      [portrait]  hp bar ........... 18/18
-      token badges ................. ACTIVE     (wrapping: a long badge pushes ACTIVE to its own line) */
-  .tt-fighter-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    align-content: flex-start;
-    gap: 3px 6px;
-    min-width: 0;
-    padding: 4px 7px;
-    border-radius: 10px;
-  }
-
-  .tt-fighter-top,
-  .tt-token-strip {
-    display: contents;
-  }
-
-  .tt-fighter-inspect-btn {
-    order: 0;
-    flex: 1 1 0;
-    align-items: flex-start;
-    gap: 6px;
-    min-width: 0;
-    min-height: 32px;
-  }
-
-  /* Room under the name for the HP bar, which is pulled up beside the portrait (below). */
-  .tt-fighter-titles {
-    padding-bottom: 17px;
-  }
-
-  .tt-fighter-portrait {
-    width: 32px;
-    height: 32px;
-  }
-
-  .tt-fighter-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    font-size: 12px;
-    line-height: 1.14;
-    white-space: normal;
-    overflow-wrap: break-word;
-  }
-
-  /* The nickname is one tap away in the inspector. */
-  .tt-fighter-sub {
-    display: none;
-  }
-
-  /* Its own flex line, lifted so its bottom edge meets the bottom of the portrait; taps on it
-     fall through to the inspect button underneath. */
-  .tt-hp-row,
-  .tt-fey-sprites {
-    order: 2;
-    flex: 0 0 calc(100% - 38px);
-    align-self: flex-end;
-    margin: -20px 0 3px 38px;
-    pointer-events: none;
-  }
-
-  .tt-hp-row {
-    gap: 6px;
-  }
-
-  .tt-hp-num {
-    min-width: 0;
-    font-size: 12px;
-  }
-
-  .tt-fey-sprite {
-    font-size: 11px;
-  }
-
-  /* One cube and the number say the same as a row of cubes. */
-  .tt-power-row {
-    order: 1;
-    flex: 0 0 auto;
-    align-self: flex-start;
-    margin-bottom: 0;
-    font-size: 13px;
-  }
-
-  .tt-power-label,
-  .tt-power-cubes > :not(:first-child):not(.tt-power-val) {
-    display: none;
-  }
-
-  .tt-power-val {
-    margin-left: 1px;
-  }
-
-  /* A 26px pill with 3px of invisible border above and below: the tap box is 32px. */
-  .tt-token-strip .tt-token-badge {
-    order: 3;
-    box-sizing: border-box;
-    min-height: 32px;
-    margin: -3px;
-    padding: 0 6px;
-    border: 3px solid transparent;
-    border-radius: 9px;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent);
-    font-size: 11px;
-    white-space: nowrap;
-  }
-
-  .tt-role-pill {
-    order: 4;
-    margin-left: auto;
-    padding: 1px 6px;
-    font-size: 11px;
-    letter-spacing: 0.02em;
-  }
-
-  /* ACTIVE and KO! are marked; the other fighter is the partner by elimination. */
-  .tt-role-pill:not(.is-active):not(.is-ko) {
-    display: none;
-  }
-
-  /* --- Ring: waiting banner and the clash (two cards, then the step narration) --- */
-  .tt-clash-empty {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      'emblem title'
-      'emblem text';
-    align-items: center;
-    justify-content: start;
-    gap: 1px 10px;
-    padding: 4px 2px;
-    text-align: left;
-  }
-
-  .tt-clash-empty > .tt-clash-empty-emblem {
-    grid-area: emblem;
-    width: 38px;
-    height: 38px;
-  }
-
-  .tt-clash-empty > .font-display {
-    grid-area: title;
-    font-size: 15px !important;
-  }
-
-  .tt-clash-empty > div:last-child {
-    grid-area: text;
-    font-size: 12px !important;
-    line-height: 1.3;
-  }
-
-  .tt-ring-popped-out {
-    min-height: 0;
-    padding: 8px 4px;
-    gap: 4px;
-  }
-
-  .tt-ring-popped-out .tt-clash-empty-emblem {
-    width: 38px;
-    height: 38px;
-  }
-
-  .tt-clash-arena {
-    display: grid;
-    align-items: center;
-    justify-items: center;
-    gap: 6px;
-    padding: 0;
-  }
-
-  .tt-clash-corner {
-    width: 100%;
-    min-width: 0;
-    gap: 5px;
-  }
-
-  .tt-clash-corner:first-child {
-    grid-area: c1;
-  }
-
-  .tt-clash-corner:last-child {
-    grid-area: c2;
-  }
-
-  /* Left is always seat 1 and right seat 2, as in the HUD, so the fighter's name is enough. */
-  .tt-clash-corner-label {
-    max-width: 100%;
-  }
-
-  .tt-clash-corner-label > span {
-    display: none;
-  }
-
-  .tt-clash-corner-label > strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tt-clash-corner .hub-fx-card {
-    max-width: 100%;
-  }
-
-  .tt-clash-corner .tt-card-wrap {
-    width: 112px !important;
-    min-width: 0 !important;
-    max-width: 100%;
-  }
-
-  /* In the pop-up the two cards take whatever height is left above the step banner. */
-  .tt-popup-stage-host {
-    container-type: size;
-  }
-
-  /* The red "Auto-Fight: ON" button in the pop-up's footer says the same. */
-  .tt-popup-auto-pill {
-    display: none;
-  }
-
-  .tt-popup-stage-host .tt-clash-corner .tt-card-wrap {
-    width: 118px !important;
-    width: clamp(96px, calc((100cqh - 158px) * 0.7), 164px) !important;
-  }
-
-  .tt-clash-corner .hub-fx-card-badge {
-    font-size: 11px;
-  }
-
-  /* The lane, the step banner and the checklist become cells of the arena grid. */
-  .tt-clash-center {
-    display: contents;
-  }
-
-  .tt-clash-center > :first-child {
-    grid-area: lane;
-    z-index: 8;
-  }
-
-  .tt-clash-center > :not(:first-child) {
-    grid-area: banner;
-    justify-self: stretch;
-    min-width: 0;
-  }
-
-  .tt-clash-center > .tt-step-checklist {
-    grid-area: list;
-    max-height: none;
-    overflow: visible;
-  }
-
-  /* Hub banner + lane use inline 10–10.5px labels and 2px-padded playback buttons. */
-  .tt-clash-arena [style*='font-size: 10'] {
-    font-size: 11px !important;
-  }
-
-  .tt-clash-arena .btn {
-    min-width: 40px;
-    min-height: 36px;
-    padding: 2px 9px !important;
-    font-size: 12px !important;
-  }
-
-  /* --- Build: three cards across, the picked card's text, then the insert track --- */
-  .tt-build-locked-box,
-  .tt-privacy-cover {
-    padding: 12px 8px;
-    gap: 8px;
-  }
-
-  /* The dock below carries the waiting / keep-it-secret sentence. */
-  .tt-build-locked-box {
-    flex-direction: row;
-    padding: 10px 8px;
-    gap: 10px;
-    text-align: left;
-  }
-
-  .tt-build-locked-box > svg {
-    flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
-  }
-
-  .tt-build-locked-box > .font-display,
-  .tt-privacy-cover > .font-display {
-    font-size: 17px !important;
-    line-height: 1.2;
-  }
-
-  .tt-build-locked-box > p,
-  .tt-privacy-cover > p {
-    display: none;
-  }
-
-  .tt-privacy-cover > .btn {
-    min-height: 44px;
-  }
-
-  .tt-build-fan-wrap {
-    align-items: stretch;
-    margin-bottom: 8px;
-  }
-
-  .tt-section-kicker {
-    flex-wrap: wrap;
-    gap: 1px 8px;
-    margin-bottom: 5px;
-    letter-spacing: 0.03em;
-    line-height: 1.3;
-  }
-
-  .tt-ring-stage .tt-build-fan-wrap .tt-build-fan {
-    flex-wrap: nowrap;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 6px;
-    width: 100%;
-    padding: 8px 0 2px;
-    overflow: visible;
-  }
-
-  .tt-build-fan .hub-hand-slot,
-  .tt-deck-fan .hub-hand-slot {
-    margin-inline: 0;
-  }
-
-  .tt-build-fan .hub-hand-slot::after,
-  .tt-deck-fan .hub-hand-slot::after {
-    display: none;
-  }
-
-  .tt-build-fan .hub-hand-slot {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 150px;
-  }
-
-  .tt-build-fan .hub-hand-slot > .hub-hand-card,
-  .tt-deck-fan .hub-hand-slot > .hub-hand-card {
-    transform: none;
-  }
-
-  .tt-build-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
-    transform: translateY(-5px) scale(1.03);
-  }
-
-  .tt-build-fan .tt-card-wrap {
-    width: 100% !important;
-    min-width: 0 !important;
-  }
-
-  .tt-build-detail {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-height: 62px;
-    margin-top: 6px;
-    padding: 7px 10px;
-    border-radius: 10px;
-    background: rgba(8, 12, 22, 0.84);
-    border: 1px solid rgba(56, 189, 248, 0.38);
-    color: var(--tt-text);
-    font-size: 12.5px;
-    line-height: 1.35;
-  }
-
-  .tt-build-detail-bonus {
-    color: var(--tt-gold-soft);
-  }
-
-  .tt-build-detail-hint {
-    color: var(--tt-text-soft);
-    text-align: center;
-  }
-
-  .tt-swipe-hint {
-    color: #7dd3fc;
-  }
-
-  .tt-insert-track {
-    gap: 6px;
-    padding: 6px 2px 8px;
-    scroll-snap-type: x proximity;
-    overscroll-behavior-x: contain;
-  }
-
-  .tt-insert-slot {
-    box-sizing: border-box;
-    width: 56px;
-    min-width: 56px;
-    padding: 6px 3px;
-    gap: 3px;
-    font-size: 11px;
-    text-align: center;
-    scroll-snap-align: start;
-  }
-
-  .tt-insert-slot > span[style] {
-    font-size: 11px !important;
-    line-height: 1.15;
-  }
-
-  /* "Insert Here" is what the + and the Step 2 heading already say; the picked slot keeps its tick line. */
-  .tt-insert-slot:not(.is-picked) > span[style] {
-    display: none;
-  }
-
-  .tt-insert-ghost {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    max-width: 100%;
-    padding: 1px 3px;
-    font-size: 11px;
-    line-height: 1.15;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .tt-insert-track .tt-card-wrap {
-    width: 80px !important;
-    min-width: 80px !important;
-    scroll-snap-align: start;
-  }
-
-  /* --- Fight decks: your deck first, cards in a snapping sideways strip --- */
-  .tt-decks-dock {
-    gap: 6px;
-  }
-
-  .tt-deck-panel {
-    padding: 6px 8px;
-    border-radius: 11px;
-  }
-
-  .tt-deck-panel.is-mine {
-    order: -1;
-  }
-
-  .tt-deck-head {
-    flex-wrap: wrap;
-    gap: 3px 8px;
-    margin-bottom: 0;
-    font-size: 11.5px;
-  }
-
-  .tt-deck-meta .btn {
-    min-height: 40px;
-    padding: 4px 12px !important;
-    font-size: 12px !important;
-  }
-
-  .tt-deck-scroll {
-    padding-top: 6px;
-    padding-bottom: 2px;
-    scroll-snap-type: x proximity;
-    overscroll-behavior-x: contain;
-  }
-
-  .tt-deck-scroll .tt-deck-fan {
-    gap: 6px;
-    padding: 6px 3px 4px;
-    overflow: visible;
-  }
-
-  .tt-deck-fan .hub-hand-slot {
-    scroll-snap-align: start;
-  }
-
-  .tt-deck-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
-    transform: translateY(-4px);
-  }
-
-  .tt-deck-fan .tt-card-wrap {
-    width: 92px !important;
-    min-width: 92px !important;
-  }
-
-  .tt-card-back {
-    width: 92px;
-    min-width: 92px;
-    height: 129px;
-    padding: 4px;
-  }
-
-  .tt-card-back-pill,
-  .tt-card-back-footer {
-    padding: 1px 6px;
-    font-size: 11px;
-    backdrop-filter: none;
-  }
-
-  .tt-card-back-footer > svg {
-    display: none;
-  }
-
-  .tt-card-badge {
-    padding: 1px 5px;
-    font-size: 11px;
-  }
-
-  .tt-card-badges {
-    top: 4px;
-    left: 4px;
-  }
-
-  /* The zoom button keeps its 28px look inside a 40px tap box (transparent border). */
-  .tt-card-wrap .tt-card-zoom-btn,
-  .tt-card-wrap .tt-card-zoom-btn:hover {
-    top: 0;
-    right: 0;
-    width: 40px;
-    height: 40px;
-    border: 6px solid transparent;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.68);
-  }
-
-  /* --- Log drawer sits under the 46px bar --- */
-  .tt-drawer-backdrop {
-    inset: 46px 0 0 0;
-  }
-
-  .tt-log-drawer {
-    top: 46px;
-    width: min(360px, calc(100vw - 36px));
-  }
-
-  .tt-log-drawer-head {
-    padding: 6px 8px 6px 14px;
-  }
-
-  .tt-log-entry {
-    font-size: 12.5px;
-  }
-
-  /* --- Inspector (card · fighter board · rules): title bar pinned, close button always in view --- */
-  .tt-modal-backdrop {
-    padding: 8px;
-  }
-
-  .tt-inspector-modal {
-    width: 100%;
-    max-height: 94vh;
-    max-height: 94dvh;
-    padding: 12px;
-    border-radius: 14px;
-    overscroll-behavior: contain;
-  }
-
-  .tt-inspector-layout {
-    gap: 10px;
-  }
-
-  .tt-inspector-body {
-    display: contents;
-  }
-
-  /* Sticky offsets count from inside the modal's 12px padding, so -12px pins the bar to its very top. */
-  .tt-inspector-head {
-    position: sticky;
-    top: -12px;
-    z-index: 4;
-    align-items: center;
-    margin: -12px -12px 0;
-    padding: 8px 8px 8px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px 12px 0 0;
-    background: #17111f;
-  }
-
-  .tt-inspector-modal.is-guide > .tt-inspector-head {
-    margin-bottom: 10px !important;
-  }
-
-  .tt-inspector-head h2 {
-    font-size: 19px !important;
-    line-height: 1.15;
-  }
-
-  .tt-inspector-head > .btn {
-    flex: 0 0 auto;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-  }
-
-  .tt-inspector-tabs {
-    display: flex;
-    align-self: stretch;
-  }
-
-  .tt-inspector-tab {
-    flex: 1 1 0;
-    min-height: 40px;
-    padding: 4px 6px;
-    font-size: 12px;
-  }
-
-  .tt-legend-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 7px;
-  }
-
-  /* Only the leading <strong> is a heading; emphasised words stay in their sentence. */
-  .tt-legend-item strong:not(:first-child) {
-    display: inline;
-    margin: 0;
-    font-size: inherit;
-  }
-
-  .tt-deck-breakdown {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .tt-mini-card-btn {
-    min-width: 0;
-    min-height: 54px;
-  }
-
-  .tt-mini-card-btn div[style*='font-size: 10px'] {
-    font-size: 11px !important;
-  }
-
-  .tt-health-key {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-    font-size: 12px;
-    line-height: 1.35;
-    color: var(--tt-text-soft);
-  }
-
-  .tt-health-key strong {
-    color: #fde68a;
-  }
-
-  /* Card: big art first (that is what the tap was for), words underneath. */
-  .tt-inspector-modal.is-card .tt-inspector-layout {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-head {
-    order: -2;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-art-col {
-    order: -1;
-    align-self: center;
-    width: min(100%, 236px);
-  }
-
-  /* Fighter: board thumbnail beside the key facts, everything else full width below. */
-  .tt-inspector-modal.is-fighter .tt-inspector-layout {
-    display: grid;
-    grid-template-columns: 124px minmax(0, 1fr);
-    grid-template-rows: auto auto auto 1fr;
-    align-items: start;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-head {
-    grid-row: 1;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-layout > *,
-  .tt-inspector-modal.is-fighter .tt-inspector-body > * {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-art-col {
-    grid-column: 1;
-    grid-row: 2 / span 3;
-    width: auto;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-body > .tt-inspector-tabs,
-  .tt-inspector-modal.is-fighter .tt-inspector-body > .tt-stat-chips,
-  .tt-inspector-modal.is-fighter .tt-inspector-body > p {
-    grid-column: 2;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-art-col .btn {
-    min-height: 40px;
-    padding: 4px 6px;
-    font-size: 11.5px;
-  }
-
-  /* Tap the board (or "Enlarge Board") to read it at full width; tap again to tuck it back. */
-  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-layout {
-    grid-template-rows: none;
-  }
-
-  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-art-col {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > .tt-inspector-tabs,
-  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > .tt-stat-chips,
-  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > p {
-    grid-column: 1 / -1;
-  }
-
-  /* The legend tab is all text. */
-  .tt-inspector-modal.is-fighter .tt-inspector-layout:has(.tt-legend-grid) .tt-inspector-art-col {
-    display: none;
-  }
-
-  .tt-inspector-modal.is-fighter .tt-inspector-layout:has(.tt-legend-grid) .tt-inspector-tabs {
-    grid-column: 1 / -1;
-  }
-
-  /* --- Setup screen & LAN lobby --- */
-  .tt-setup-shell {
-    padding: 10px 10px calc(78px + env(safe-area-inset-bottom));
-    background-attachment: scroll;
-    background-repeat: no-repeat;
-    background-size: 100% 100%, 100% auto;
-    background-position: center top;
-  }
-
-  .tt-setup-inner {
-    gap: 10px;
-  }
-
-  .tt-setup-hero {
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 14px;
-  }
-
-  .tt-setup-hero h1 {
-    font-size: 24px;
-    line-height: 1.15;
-  }
-
-  .tt-setup-hero p {
-    font-size: 12.5px;
-  }
-
-  .tt-mode-tabs {
-    display: flex;
-    width: 100%;
-    gap: 4px;
-  }
-
-  .tt-mode-tab {
-    flex: 1 1 0;
-    justify-content: center;
-    gap: 5px;
-    min-height: 44px;
-    padding: 8px 4px;
-    white-space: nowrap;
-  }
-
-  /* Start is pinned in thumb reach: the defaults are playable without scrolling the roster. */
-  .tt-start-cta {
-    position: fixed;
-    left: 10px;
-    right: 10px;
-    bottom: max(10px, env(safe-area-inset-bottom));
-    z-index: 60;
-    min-height: 50px;
-    padding: 8px 14px !important;
-    line-height: 1.2;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.68), 0 0 0 3px rgba(11, 8, 17, 0.72);
-  }
-
-  .tt-start-cta:disabled {
-    opacity: 1;
-    filter: saturate(0.4) brightness(0.72);
-    font-size: 13px !important;
-  }
-
-  .tt-setup-footer {
-    padding: 10px 12px;
-  }
-
-  /* Shared seed row (inline-styled): finger-sized field and Roll Seed / Auto buttons. */
-  .tt-setup-shell input[placeholder*='seed'] {
-    min-width: 0;
-    min-height: 40px;
-  }
-
-  .tt-setup-shell input[placeholder*='seed'] ~ button {
-    min-height: 40px;
-    padding: 6px 12px !important;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   10b. PHONE PORTRAIT — stacked fighters, two clash cards abreast, the fight
-   pop-up as a full-height sheet, one-column roster.
-   -------------------------------------------------------------------------- */
+  position: absolute; left: 50%; bottom: -11px; translate: -50% 0; min-width: 26px; padding: 2px 8px; border: 2px solid #fff4eb; border-radius: 99px; background: #2a171c; color: #fff;
+  font-size: 14px; font-weight: 800; line-height: 1.2; text-align: center; white-space: nowrap; pointer-events: none;
+}
+.tt-card-info { position: absolute; top: -8px; right: -8px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 2px solid #fff4eb; border-radius: 50%; background: #2a171c; color: #fff; cursor: pointer; }
+
+/* ---- Health and Power ---- */
+.tt-health { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tt-bar { flex: 1; min-width: 20px; height: 12px; overflow: hidden; border-radius: 99px; background: #0009; box-shadow: inset 0 0 0 1px #ffffff40; }
+.tt-bar > i { display: block; height: 100%; border-radius: inherit; background: #22c55e; transition: width 0.6s ease, background 0.6s ease; }
+.tt-health[data-level='mid'] .tt-bar > i { background: #f59e0b; }
+.tt-health[data-level='low'] .tt-bar > i { background: #ef4444; }
+.tt-health-num { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 18px; font-weight: 800; line-height: 1; }
+.tt-health-num > small { color: var(--tt-soft); font-size: 14px; font-weight: 600; }
+.tt-gem { width: 11px; height: 11px; border-radius: 2px; background: #4ade80; rotate: 45deg; }
+.tt-health[data-level='low'] .tt-gem { background: #f87171; }
+.tt-power { position: relative; display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 15px; font-weight: 700; line-height: 1; }
+.tt-power > b { font-size: 18px; font-weight: 800; }
+.tt-cubes { display: flex; }
+.tt-cubes > img { width: 22px; height: 22px; object-fit: contain; }
+.tt-cubes > img + img { margin-left: -5px; }
+.tt-change {
+  position: absolute; z-index: 22; right: 0; bottom: calc(100% - 6px); padding: 3px 10px; border: 2px solid #fff; border-radius: 99px; background: #be123c; color: #fff; box-shadow: 0 5px 14px #000a;
+  font-size: 18px; font-style: normal; font-weight: 900; line-height: 1.1; white-space: nowrap; pointer-events: none;
+}
+.tt-change[data-good] { background: #15803d; }
+.tt-change.is-power { background: #7e22ce; }
+.tt-out {
+  position: absolute; z-index: 23; left: 50%; top: 50%; translate: -50% -50%; rotate: -4deg; padding: 4px 12px; border: 3px solid #fff; border-radius: 10px; background: #9f1239; color: #fff; box-shadow: 0 8px 20px #000c;
+  font-size: 17px; font-weight: 900; line-height: 1.1; white-space: nowrap; pointer-events: none;
+}
+
+/* ---- The bar on top, and the line that says what happens now ---- */
+.tt-top { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 16px; background: linear-gradient(90deg, #1a1016, #35191d 50%, #1a1016); }
+.tt-top > h1 { color: var(--tt-left); font-size: 21px; font-weight: 900; }
+.tt-top > p { font-weight: 800; }
+.tt-top > ol { display: flex; gap: 4px; margin-right: auto; padding: 3px; border-radius: 99px; background: #0006; }
+.tt-top > ol > li { padding: 4px 12px; border-radius: 99px; color: var(--tt-soft); font-size: 14px; font-weight: 700; }
+.tt-top > ol > li[aria-current] { background: var(--tt-left); color: var(--tt-ink); }
+.tt-top > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; min-height: 40px; padding: 5px 12px; border: 1px solid var(--tt-edge); border-radius: 11px; background: #2c181d; color: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+
+.tt-now { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; box-sizing: border-box; min-height: 64px; padding: 8px 16px; background: #fb923c; color: var(--tt-ink); font: 700 18px/1.3 'Inter', system-ui, sans-serif; }
+.tt-now[data-tone='build'] { background: #7dd3fc; }
+.tt-now[data-tone='wait'] { background: #33222a; color: #fff4eb; }
+.tt-now[data-tone='over'] { background: var(--tt-gold); }
+.tt-now > p { display: flex; align-items: center; gap: 9px; min-width: 0; margin: 0; }
+.tt-now b { margin-right: 2px; }
+.tt-now > p > svg { flex: none; }
+.tt-now > div { flex: none; display: flex; align-items: center; gap: 9px; }
+.tt-now > div:empty { display: none; }
+.tt-now button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 6px 15px; border: 2px solid currentColor; border-radius: 13px; background: transparent; color: inherit; font-size: 16px; font-weight: 800; line-height: 1.15; cursor: pointer; }
+.tt-now button.tt-go { border-color: transparent; background: #1f1013; color: #fff; font-size: 18px; }
+.tt-now button.tt-small { flex: none; width: 48px; padding: 0; }
+.tt-now button.tt-auto { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.tt-shell > .tt-now { position: sticky; z-index: 30; top: 0; box-shadow: 0 6px 18px #0008; }
+
+/* ---- The table ---- */
+.tt-table { display: grid; gap: 12px; width: min(1480px, 100%); min-height: calc(100dvh - 120px); margin: 0 auto; padding: 12px 14px 16px; grid-template-rows: auto minmax(210px, 1fr) auto; }
+.tt-teams, .tt-rows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 16px; }
+.tt-team > header, .tt-row > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; }
+:is(.tt-team, .tt-row) h2 { overflow: hidden; color: var(--side); font-size: 17px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.tt-team, .tt-row { min-width: 0; }
+.tt-row:only-child { grid-column: 1 / -1; }
+.tt-team > header > span { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 10px; border-radius: 99px; background: #ffffff21; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.tt-team > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tt-fighter { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 7px; min-width: 0; padding: 9px 11px; border: 2px solid color-mix(in srgb, var(--side) 38%, transparent); border-radius: 15px; background: var(--tt-panel); }
+.tt-fighter.is-active { border-color: #fff; box-shadow: 0 0 0 2px var(--side); }
+.tt-fighter.is-out, .tt-vital.is-out { background: #3b0f1d; }
+.tt-fighter-face { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.tt-fighter-face > img { flex: none; width: 66px; height: 66px; border: 3px solid var(--tt-fighter-color); border-radius: 50%; object-fit: cover; background: #1b1216; }
+.tt-fighter-face > span { min-width: 0; }
+.tt-fighter-face b { display: block; font-size: 18px; font-weight: 800; line-height: 1.15; }
+.tt-fighter-face small { display: block; margin-top: 2px; color: var(--tt-soft); font-size: 14px; line-height: 1.2; }
+.tt-fighter.is-active .tt-fighter-face small { color: #fff; font-weight: 800; }
+.tt-tokens, .tt-fey { display: flex; flex-wrap: wrap; gap: 5px 6px; }
+.tt-tokens > button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 2px 9px 2px 5px; border: 1px solid #ffffff38; border-radius: 99px; background: #ffffff14; color: inherit; font-size: 14px; font-weight: 700; line-height: 1.15; cursor: pointer; }
+.tt-tokens .tt-sign { width: 23px; height: 23px; }
+.tt-tokens > button[data-token='golem'] { border-color: #38bdf8; }
+.tt-tokens > button[data-token='aflame'] { border-color: #fb923c; background: #7c2d1266; }
+.tt-fey > span { padding: 3px 9px; border-radius: 99px; background: #ffffff14; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.tt-fey > span[data-now] { background: #fff; color: var(--tt-ink); }
+.tt-fey > span[data-gone] { opacity: 0.65; }
+
+.tt-ring { display: grid; align-items: center; min-height: 210px; padding: 12px 14px; border: 2px solid rgba(224, 152, 74, 0.6); border-radius: 20px; background: linear-gradient(#120c12b8, #0e0a12c9), url('/assets/tag-team/ring-mat-parchment.webp') center / 100% 100%; }
+.tt-quiet { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 6vw, 90px); text-align: center; }
+.tt-quiet > img { width: clamp(90px, 14dvh, 150px); border: 2px solid #6b4a3a; border-radius: 10px; box-shadow: 0 12px 26px #000a; }
+.tt-quiet > p { display: grid; justify-items: center; gap: 6px; }
+.tt-quiet svg, .tt-quiet strong { color: var(--tt-gold); font-size: 30px; font-weight: 900; line-height: 1.1; }
+
+.tt-row > header > button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-left: auto; padding: 4px 13px; border: 2px solid var(--side); border-radius: 12px; background: #2c181d; color: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.tt-row > header > small { flex: none; color: var(--tt-soft); font-size: 14px; }
+.tt-row > ol { display: flex; gap: 9px; padding: 8px 6px 18px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.tt-row > ol > li { position: relative; flex: none; width: clamp(92px, 13dvh, 124px); }
+.tt-row > ol > li[data-state='done'] .tt-card { filter: brightness(0.72); }
+.tt-row > ol > li[data-state='now'] .tt-card-badge { border-color: transparent; background: var(--side); color: var(--tt-ink); }
+.tt-row > ol > li[data-state='now'] .tt-card { box-shadow: 0 0 0 3px var(--side); border-radius: 10px; }
+.tt-row .tt-card-badge { max-width: calc(100% + 10px); }
+
+/* ---- One turn, step by step ---- */
+.tt-scene { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 14px 24px; width: 100%; --fight-card: clamp(120px, 23dvh, 210px); }
+.tt-arena { display: grid; grid-template-columns: auto minmax(56px, 128px) auto; align-items: end; justify-content: center; }
+.tt-corner { display: grid; justify-items: center; gap: 7px; width: var(--fight-card); }
+.tt-corner > h4 { color: var(--side); font-size: 15px; font-weight: 800; line-height: 1.15; text-align: center; text-wrap: balance; }
+.tt-corner .hub-fx-card { width: 100%; border-radius: 10px; }
+.tt-corner .tt-card-face { border-color: var(--side); }
+/* Over the picture of the card: the name above it and the text below stay in sight. */
+.tt-corner .hub-fx-card-badge { top: 14%; left: -20px; right: -20px; width: fit-content; margin: 0 auto; padding: 4px 12px; transform: none; font-size: 18px; font-weight: 900; letter-spacing: 0; line-height: 1.2; text-transform: none; }
+.tt-lane { display: grid; place-items: center; align-self: center; min-width: 0; }
+/* The word is on the card already. */
+.tt-lane svg + span { display: none; }
+.tt-lane svg { width: 24px; height: 24px; }
+.tt-lane > div > div { font-size: 18px !important; }
+.tt-story { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-width: 0; min-height: 0; }
+.tt-story > ol { display: grid; align-content: start; gap: 7px; height: 0; min-height: 100%; padding-top: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; mask-image: linear-gradient(transparent, #000 8px); }
+.tt-story li { display: flex; gap: 9px; padding: 7px 11px; border-left: 4px solid var(--tt-step); border-radius: 0 10px 10px 0; background: #ffffff12; font-size: 16px; line-height: 1.3; }
+.tt-story li > svg { flex: none; margin-top: 2px; color: var(--tt-step); }
+.tt-story li[data-now] { background: color-mix(in srgb, var(--tt-step) 26%, #1b1216); font-weight: 700; }
+.tt-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.tt-dots > i { width: 8px; height: 8px; border-radius: 50%; background: #ffffff3d; }
+.tt-dots > i[data-on] { background: var(--tt-gold); }
+
+.tt-vitals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; width: 100%; }
+.tt-vitals > section { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 9px; min-width: 0; }
+.tt-vitals h3 { grid-column: 1 / -1; overflow: hidden; color: var(--side); font-size: 15px; font-weight: 800; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.tt-vital { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 9px; min-width: 0; padding: 6px 9px; border: 2px solid #ffffff24; border-radius: 13px; background: #1c1118; }
+.tt-vital.is-active { border-color: var(--side); }
+.tt-vital > button { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; padding: 0; border: 0; background: none; color: inherit; font-size: 15px; line-height: 1.1; text-align: left; cursor: pointer; }
+.tt-vital > button > img { flex: none; width: 34px; height: 34px; border: 2px solid var(--tt-fighter-color); border-radius: 50%; object-fit: cover; }
+.tt-vital .tt-power { min-height: 0; gap: 2px; }
+/* Beside the name, so that the new number stays in sight. */
+.tt-vital :is(.tt-health, .tt-power) { position: static; }
+.tt-vital .tt-change { right: 5px; bottom: auto; top: 5px; }
+.tt-vital .tt-health:has(.tt-change) + .tt-power > .tt-change { right: 58px; }
+.tt-vital .tt-out { position: static; translate: none; rotate: none; padding: 2px 8px; border-width: 0; font-size: 13px; }
+.tt-vital.is-out :is(.tt-bar, .tt-health-num) { display: none; }
+
+.tt-inline { display: grid; gap: 12px; width: 100%; }
+
+/* In large, over the table */
+.tt-pop .bgh-cs-modal { width: min(1060px, 100%); max-height: calc(100dvh - 24px); --cs-accent: #fb923c; --cs-foot: #1a1015; background: linear-gradient(180deg, #2a171d, #1a1015); gap: 12px; }
+.tt-pop .bgh-cs-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tt-pop .bgh-cs-modal > header h2 { font-size: 23px; font-weight: 900; line-height: 1.15; text-wrap: balance; }
+.tt-pop .bgh-cs-modal > header > button { flex: none; min-height: 42px; white-space: nowrap; }
+.tt-pop .bgh-cs-modal > footer { position: sticky; z-index: 3; bottom: calc(-1 * var(--cs-pad)); margin: 0 -20px calc(-1 * var(--cs-pad)); }
+.tt-pop .bgh-cs-link { position: relative; min-height: 26px; padding: 2px 0; font-size: 14px; text-align: left; }
+.tt-pop .bgh-cs-link::after { content: ''; position: absolute; inset: -4px -10px -10px 0; }
+.tt-pop .tc-theme:empty { display: none; }
+.tt-now.is-inside { min-height: 68px; padding: 9px 20px; }
+.tt-peek .bgh-cs-peek-label { font-size: 15px; }
+
+/* ---- A new card ---- */
+.tt-build { display: grid; grid-template: 'crow crow' auto 'one two' auto 'cards row' auto 'text row' minmax(46px, auto) 'tip tip' auto / minmax(0, 5fr) minmax(0, 7fr); gap: 9px 26px; }
+.tt-build > h2 { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 800; line-height: 1.2; }
+.tt-build > h2 > i { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #7dd3fc; color: var(--tt-ink); font-size: 16px; font-style: normal; font-weight: 900; }
+.tt-build > h2 + .tt-options { grid-area: cards; }
+.tt-build > h2:nth-of-type(1) { grid-area: one; }
+.tt-build > h2:nth-of-type(2) { grid-area: two; }
+.tt-options { display: flex; gap: 16px; padding: 8px 8px 4px 4px; }
+.tt-options > .tt-card { width: clamp(90px, 21dvh, 160px); }
+.tt-option-text { grid-area: text; font-size: 16px; line-height: 1.35; }
+.tt-places { grid-area: row; display: flex; align-items: center; align-self: start; gap: 7px; padding: 8px 4px 18px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.tt-places > li { flex: none; width: clamp(74px, 14dvh, 104px); }
+.tt-places > .tt-gap { width: auto; }
+.tt-gap > button { position: relative; display: grid; place-items: center; align-content: center; gap: 3px; width: 46px; height: clamp(114px, 21.6dvh, 160px); padding: 0; border: 3px dashed #7dd3fc99; border-radius: 12px; background: #7dd3fc14; color: #e0f2fe; cursor: pointer; }
+.tt-gap > button[data-ready] { border-color: #7dd3fc; background: #7dd3fc3d; }
+.tt-gap > button > span { font-size: 15px; font-weight: 800; }
+.tt-gap > button[aria-pressed='true'] { border: 3px solid #fff; background: #0369a1; box-shadow: 0 0 0 3px #7dd3fc; }
+.tt-gap > button:has(> img) { width: clamp(74px, 14dvh, 104px); overflow: visible; }
+.tt-gap > button > img { width: 100%; height: 100%; border-radius: 8px; object-fit: cover; }
+.tt-gap > button > img + span { position: absolute; bottom: -13px; left: 50%; translate: -50% 0; padding: 2px 9px; border: 2px solid #fff; border-radius: 99px; background: #0369a1; color: #fff; font-size: 14px; line-height: 1.2; }
+.tt-crow { grid-area: crow; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 2px solid #a78bfa; border-radius: 13px; background: #2e1f4d; }
+.tt-crow > img { width: 36px; height: 36px; object-fit: contain; }
+.tt-crow button { padding: 0; border: 0; background: none; color: #ddd6fe; font-size: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
+.tt-build > .tc-theme { grid-area: tip; }
+.tt-build > .tc-theme:empty { display: none; }
+
+/* ---- A question, the end, and what one can look up ---- */
+.tt-choice > p { margin-bottom: 12px; color: var(--tt-soft); }
+.tt-choice-cols { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 18px; }
+.tt-choice-cols > .tt-choice-list:only-child { grid-column: 1 / -1; }
+.tt-choice-list { display: grid; gap: 10px; }
+.tt-choice-list > button { display: flex; align-items: center; gap: 13px; min-height: 66px; padding: 9px 13px; border: 2px solid var(--tt-left); border-radius: 15px; background: #38222a; color: inherit; font-size: 16px; line-height: 1.3; text-align: left; cursor: pointer; }
+.tt-choice-list > button:hover:not(:disabled) { background: #54303a; }
+.tt-choice-list > button:disabled { border-color: #ffffff38; background: #ffffff0d; color: var(--tt-soft); cursor: default; }
+.tt-choice-list > button > span:last-child > b { display: block; font-size: 18px; }
+.tt-choice-list > button > i, .tt-tree-dot { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--tt-left); color: var(--tt-ink); font-size: 17px; font-style: normal; font-weight: 900; }
+.tt-choice-list > button:disabled > i { background: #ffffff38; }
+.tt-fey-face { flex: none; width: 74px; height: 74px; border: 3px solid #fff; border-radius: 50%; background: url('/assets/tag-team/boards/the-fey-folk.webp') no-repeat; background-size: 400% auto; }
+.tt-fey-face[data-fey='0'] { background-position: 31.3% 60.6%; }
+.tt-fey-face[data-fey='1'] { background-position: 62% 56.7%; }
+.tt-fey-face[data-fey='2'] { background-position: 94% 51.2%; }
+.tt-tree-art { position: relative; display: block; }
+.tt-tree-art > img { display: block; width: 100%; border-radius: 12px; }
+.tt-choice .tt-tree-art { width: min(290px, 34vh); }
+.tt-tree-marker, .tt-tree-dot { position: absolute; translate: -50% -50%; pointer-events: none; }
+.tt-tree-marker { width: 6.5%; aspect-ratio: 1; border: 2px solid #422006; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 55%, #a16207); box-shadow: 0 3px 6px #0009; }
+.tt-tree-marker.is-active { outline: 3px solid #38bdf8; outline-offset: 2px; }
+.tt-tree-dot { width: 28px; height: 28px; border: 2px solid #fff; font-size: 15px; }
+
+.tt-end.tc-dialog { text-align: center; }
+.tt-end > h2 { margin: 2px 0 6px; font-size: clamp(30px, 6vw, 46px); font-weight: 900; line-height: 1.05; }
+.tt-end > h2[data-won] { color: var(--tt-gold); }
+.tt-end-why { margin-bottom: 14px; font-size: 18px; line-height: 1.4; text-wrap: balance; }
+.tt-end-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; text-align: left; }
+.tt-end-teams > section { display: grid; align-content: start; gap: 9px; min-width: 0; padding: 10px; border: 2px solid #ffffff2e; border-radius: 15px; background: #ffffff0d; }
+.tt-end-teams > section[data-won] { border-color: var(--tt-gold); }
+.tt-end-teams h3 { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.tt-end-teams section > div { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; }
+.tt-end-teams img { flex: none; width: 48px; height: 48px; border: 2px solid #fff; border-radius: 50%; object-fit: cover; }
+.tt-end-teams .is-out > img { filter: grayscale(1); }
+.tt-end-teams section > div > span { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.tt-end-teams b { font-size: 15px; line-height: 1.15; }
+.tt-end-teams .tt-out { position: static; translate: none; rotate: none; padding: 2px 7px; border-width: 0; font-size: 13px; }
+.tt-end-teams .is-out :is(.tt-bar, .tt-health-num) { display: none; }
+.tt-end .tt-end-hint { margin: 6px 0; font-size: 15px; line-height: 1.35; text-wrap: balance; }
+.tt-end-more { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+.tt-end-more > * { flex: 1 1 200px; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; font-size: 16px; font-weight: 800; }
+.tt-end-more > button { padding: 4px 12px; border: 2px solid #ffffff4d; border-radius: 13px; background: transparent; color: inherit; cursor: pointer; }
+.tt-end-more > button[data-wanted] { border-color: transparent; background: var(--tt-gold); color: var(--tt-ink); }
+
+.tt-help { font-size: 16px; line-height: 1.45; }
+.tt-help h3 { margin: 16px 0 7px; color: #fdba74; font-size: 17px; }
+.tt-help-cols { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: start; gap: 20px; }
+.tt-help-cols.is-large { grid-template-columns: minmax(0, 1fr); }
+.tt-help-card { width: 100%; border-radius: 16px; }
+.tt-help-card.is-flipped { rotate: 180deg; }
+.tt-help-text { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.tt-help-text > h3 { margin: 8px 0 0; }
+.tt-help-main { font-size: 18px; font-weight: 700; line-height: 1.4; }
+.tt-help-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.tt-help-facts > li { display: flex; align-items: center; gap: 7px; font-weight: 700; }
+.tt-help-board { display: flex; flex-wrap: wrap; gap: 9px; }
+.tt-help-board > .tt-tree-art { flex: 1 0 100%; }
+.tt-help :is(.tt-help-board, .tt-help-text) > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 4px 14px; border: 2px solid var(--tt-left); border-radius: 12px; background: transparent; color: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.tt-help-board > button { flex: 1; }
+.tt-help-text > button { justify-self: start; }
+.tt-help-track { display: grid; gap: 4px; }
+.tt-help-track b { display: inline-block; min-width: 26px; color: #fdba74; }
+.tt-help-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.tt-help-cards > button { display: grid; align-content: start; gap: 5px; padding: 0; border: 0; background: none; color: inherit; font-size: 13.5px; line-height: 1.2; text-align: left; cursor: pointer; }
+.tt-help-cards img { width: 100%; border-radius: 8px; }
+.tt-help-cards b { display: block; }
+.tt-help-cards small { color: var(--tt-soft); font-size: 13px; }
+.tt-sign-line { display: flex; gap: 11px; padding: 7px 0; }
+.tt-sign-line .tt-sign { width: 34px; height: 34px; font-size: 25px; }
+.tt-rules { display: grid; gap: 11px; }
+.tt-rules b, .tt-sign-line b { display: block; color: #fdba74; }
+
+/* ---- Two fighters for a team ---- */
+.tt-team-pick { display: grid; gap: 9px; color: #fff4eb; font: 500 15px/1.3 'Inter', system-ui, sans-serif; text-align: left; }
+.tt-team-pick > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tt-team-pick h3 { min-width: 0; overflow: hidden; font-size: 17px; font-weight: 800; text-overflow: ellipsis; }
+.tt-team-pick button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 4px 12px; border: 2px solid var(--tt-edge); border-radius: 12px; background: #2c181d; color: inherit; font-size: 15px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.tt-team-pick > div { display: grid; grid-template: 'face name go' auto 'face text go' auto / auto minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 8px 10px; border: 2px solid color-mix(in srgb, var(--tt-fighter-color) 55%, transparent); border-radius: 15px; background: #180e13; }
+.tt-team-pick h4 { grid-area: name; font-size: 17px; font-weight: 800; }
+.tt-team-pick > div > p { grid-area: text; }
+.tt-team-pick > div > button:last-child { grid-area: go; }
+.tt-team-pick .tt-pick-face { grid-area: face; position: relative; width: 58px; height: 58px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; }
+.tt-pick-face > img { width: 58px; height: 58px; border: 3px solid var(--tt-fighter-color); border-radius: 50%; object-fit: cover; }
+.tt-pick-face > svg { position: absolute; right: -4px; bottom: -3px; width: 22px; height: 22px; padding: 2px; border-radius: 50%; background: #fff4eb; color: var(--tt-ink); }
+:is(.tt-roster, .tt-help, .tt-choice).tc-dialog.bgh-dialog { width: calc(100vw - 20px); }
+.tt-roster > ul { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.tt-roster li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0; padding: 0; border: 2px solid color-mix(in srgb, var(--tt-fighter-color) 55%, transparent); border-radius: 15px; background: #180e13; }
+.tt-roster li > button { border: 0; background: none; color: inherit; cursor: pointer; }
+.tt-roster li > button:first-child { display: flex; align-items: center; gap: 11px; min-height: 76px; padding: 8px 4px 8px 10px; font-size: 15px; font-weight: 500; line-height: 1.3; text-align: left; }
+.tt-roster li > button:first-child:hover:not(:disabled) { background: #ffffff14; border-radius: 13px; }
+.tt-roster li > button:first-child:disabled { cursor: default; opacity: 0.6; }
+.tt-roster li > button:last-child { display: grid; place-items: center; width: 46px; padding: 0; }
+.tt-roster img { flex: none; width: 56px; height: 56px; border: 3px solid var(--tt-fighter-color); border-radius: 50%; object-fit: cover; }
+.tt-roster li b { display: inline-block; margin-right: 8px; font-size: 17px; }
+.tt-roster li small { display: inline-block; margin-right: 6px; color: #fdba74; font-size: 14px; font-weight: 700; }
+.tt-roster li > button > span { display: block; }
+.tt-legacy { display: flex; align-items: center; gap: 13px; font: 500 15px/1.35 'Inter', system-ui, sans-serif; cursor: pointer; }
+.tt-legacy > input { flex: none; width: 26px; height: 26px; accent-color: var(--tt-left); }
+.tt-legacy b { display: block; font-size: 16px; }
+
+/* ---- The first page ---- */
+.tt-setup { padding: 20px 14px 32px; }
+.tt-setup-card { display: grid; gap: 15px; width: min(820px, 100%); margin: 0 auto; }
+.tt-setup-card > header { display: flex; align-items: center; gap: 18px; }
+.tt-setup-card > header > img { width: 190px; aspect-ratio: 16 / 9; border: 2px solid var(--tt-edge); border-radius: 15px; object-fit: cover; }
+.tt-setup-card > header > div { flex: 1; min-width: 0; }
+.tt-setup-card h1 { margin-bottom: 4px; color: var(--tt-left); font-size: 34px; font-weight: 900; line-height: 1.05; }
+.tt-problem { padding: 11px 14px; border: 2px solid #fda4af; border-radius: 13px; background: #4c1420; font-weight: 700; }
+/* In sight from the start: the teams above it are long, and good as they are. */
+.tt-start { position: sticky; z-index: 5; bottom: 10px; box-shadow: 0 0 0 8px var(--hm-sheet-bg, #1e1116), 0 -10px 18px 8px #000a; }
+.tt-seed > summary { min-height: 40px; color: var(--tt-soft); font-size: 15px; line-height: 40px; cursor: pointer; }
+.tt-displaced-banner { margin: 0; padding: 12px 16px; border-bottom: 2px solid #fca5a5; background: #7f1d1d; color: #fff; font: 700 15px/1.35 'Inter', system-ui, sans-serif; text-align: center; }
+
+.tt-setup-back { justify-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 4px 16px; border: 1px solid var(--tt-edge); border-radius: 12px; background: #2c181d; color: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.wp-card .tt-team-pick button { min-height: 42px; }
+.wp-card .tt-team-pick .tt-pick-face { min-height: 0; }
+
+/* ---- What happened ---- */
+.tt-drawer-back { position: fixed; inset: 0; z-index: 900; background: #04060cbf; }
+.tt-drawer { position: absolute; inset: 0 0 0 auto; width: min(420px, 94vw); padding: 14px; overflow-y: auto; overscroll-behavior: contain; border-left: 2px solid var(--tt-edge); background: #1e1116; }
+.tt-drawer > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.tt-drawer h2 { font-size: 21px; font-weight: 800; }
+.tt-drawer > header > button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 1px solid #ffffff3d; border-radius: 13px; background: #ffffff17; color: inherit; cursor: pointer; }
+.tt-drawer li { padding: 8px 2px; border-top: 1px solid #ffffff1f; }
+.tt-drawer li[data-kind='system'] { color: #fdba74; font-weight: 700; }
+
+/* Notes of the hub go under the line that says what happens now. */
+.tt-shell .tc-note, .tt-shell .hub-setup-toast { top: 132px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tt-change { animation: tt-change 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
+  .tt-out { animation: tt-out 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+  .tt-story li[data-now] { animation: tt-line 0.35s ease-out; }
+}
+@keyframes tt-change { from { opacity: 0; transform: translateY(14px) scale(0.6); } }
+@keyframes tt-out { from { opacity: 0; transform: scale(2); } }
+@keyframes tt-line { from { opacity: 0; transform: translateX(14px); } }
+@media (prefers-reduced-motion: reduce) { .tt-bar > i { transition: none; } }
+
+/* ---- A narrow window, a tablet ---- */
+@media (max-width: 1100px) {
+  .tt-build { grid-template: 'crow' auto 'one' auto 'cards' auto 'text' minmax(46px, auto) 'two' auto 'row' auto 'tip' auto / minmax(0, 1fr); }
+  .tt-fighter-face > img { width: 54px; height: 54px; }
+  .tt-fighter-face b { font-size: 16px; }
+}
+@media (max-width: 1100px) and (min-width: 721px) {
+  .tt-build { grid-template: 'crow crow' auto 'one one' auto 'cards text' auto 'two two' auto 'row row' auto 'tip tip' auto / auto minmax(0, 1fr); }
+  .tt-option-text { align-self: center; }
+}
+
+/* ---- A phone ---- */
 @media (max-width: 720px) {
-  .tt-turn-subchip {
-    display: none;
-  }
+  .tt-shell { display: flex; flex-direction: column; padding-bottom: 0; }
+  .tt-top { gap: 7px; height: 52px; padding: 0 8px 0 11px; }
+  .tt-top > h1 { display: none; }
+  .tt-top > p { font-size: 15px; white-space: nowrap; }
+  .tt-top > ol { padding: 2px; }
+  .tt-top > ol > li { padding: 5px 8px; font-size: 13.5px; white-space: nowrap; }
+  .tt-top > button { padding: 5px; }
+  .tt-top > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tt-now { flex-direction: column; align-items: stretch; gap: 8px; min-height: 58px; padding: 9px 12px calc(10px + env(safe-area-inset-bottom)); font-size: 16px; }
+  .tt-shell > .tt-now { order: 3; top: auto; bottom: 0; margin-top: auto; box-shadow: 0 -6px 18px #0008; }
+  .tt-now > div { justify-content: stretch; }
+  .tt-now:has(> div > .tt-small:only-child) { flex-direction: row; align-items: center; }
+  .tt-now button { flex: 1 1 auto; padding-inline: 10px; }
+  .tt-now button.tt-go { flex-grow: 3; min-height: 52px; }
+  .tt-now button.tt-auto { flex: 0 1 auto; padding-inline: 6px; }
+  .tt-shell[data-peek] > .tt-now { display: none; }
+  .tt-shell[data-peek] { padding-bottom: 84px; }
+  .tt-table { align-content: start; gap: 10px; min-height: 0; padding: 8px 8px 14px; grid-template-rows: none; }
+  .tt-teams { gap: 8px; }
+  /* On the edge of the box below, so that the two teams stay side by side. */
+  .tt-team > header { position: relative; }
+  .tt-team > header > span { position: absolute; z-index: 1; right: 4px; top: calc(100% - 10px); padding: 1px 8px; border: 1.5px solid #1b1216; background: #5f3b47; font-size: 13px; }
+  .tt-team > div { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tt-fighter { gap: 6px; padding: 8px; }
+  .tt-fighter-face { gap: 8px; min-height: 46px; }
+  .tt-fighter-face > img { width: 46px; height: 46px; }
+  .tt-fighter-face b { font-size: 15px; }
+  .tt-fighter-face small { font-size: 13px; }
+  .tt-fighter:not(.is-active) .tt-fighter-face small { display: none; }
+  /* The number tells the rest. */
+  .tt-fighter .tt-cubes > img:nth-child(n+5) { display: none; }
+  .tt-tokens > button { font-size: 13.5px; min-height: 36px; }
+  /* First what happens now, then your own cards, then everybody's health. */
+  .tt-ring { order: -2; min-height: 130px; padding: 10px; border-radius: 16px; }
+  .tt-ring[data-quiet], .tt-ring[data-wait-build] { display: none; }
+  .tt-rows { display: contents; }
+  .tt-row:is([data-mine], [data-shared] *) { order: -1; }
+  .tt-row > ol > li { width: 88px; }
+  .tt-build { gap: 7px; }
+  .tt-build > h2 { font-size: 17px; }
+  .tt-options { justify-content: space-between; gap: 12px; padding: 8px 6px 2px 2px; }
+  .tt-options > .tt-card { width: min(31%, 124px); }
+  .tt-options > .tt-card .tt-card-info { width: 32px; height: 32px; top: -6px; right: -3px; }
+  .tt-options > .tt-card .tt-card-info::after { content: ''; position: absolute; inset: -6px; }
+  .tt-option-text { min-height: 62px; font-size: 15px; line-height: 1.3; }
+  .tt-places > li:not(.tt-gap) { width: 70px; }
+  .tt-gap > button { width: 44px; height: 108px; }
+  .tt-gap > button:has(> img) { width: 70px; }
 
-  .tt-fighters-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .tt-pop { padding: 6px !important; }
+  .tt-pop .bgh-cs-modal { height: 100%; max-height: none; --cs-pad: 10px; gap: 8px; }
+  .tt-pop .bgh-cs-modal > header h2 { font-size: 17px; }
+  .tt-pop .bgh-cs-modal > header > button { padding: 6px 10px; }
+  .tt-pop .bgh-cs-modal > footer { margin-inline: -12px; }
+  .tt-now.is-inside { padding: 9px 12px; }
+  /* The tip is about the last line of the story, and the cards have done their part. */
+  .tt-pop .bgh-cs-modal:has(.tt-tip > *) .tt-arena { display: none; }
+  .tt-pop .bgh-cs-modal:has(.tt-tip > *) .tt-scene { grid-template-rows: minmax(0, 1fr); }
+  .tt-vitals { gap: 6px 8px; }
+  .tt-vitals > section { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .tt-vitals h3 { font-size: 13.5px; }
+  .tt-vital { gap: 2px 6px; padding: 3px 7px 5px; border-radius: 11px; }
+  .tt-vital > button { min-height: 24px; font-size: 13.5px; }
+  .tt-vital > button > img { width: 24px; height: 24px; }
+  .tt-vital > button > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-vital .tt-health { gap: 6px; }
+  .tt-vital .tt-health-num { font-size: 16px; }
+  .tt-vital .tt-health-num > small { font-size: 13px; }
+  .tt-vital .tt-bar { height: 9px; }
+  .tt-vital .tt-cubes > img { width: 18px; height: 18px; }
+  .tt-vital .tt-change { top: 2px; right: 2px; padding: 1px 6px; font-size: 13px; border-width: 1.5px; }
+  .tt-vital:has(.tt-change) > button { padding-right: 40px; }
+  .tt-vital:has(.tt-health .tt-change):has(.tt-power .tt-change) > button { padding-right: 78px; }
+  .tt-vital .tt-health:has(.tt-change) + .tt-power > .tt-change { right: 42px; }
+  .tt-scene { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; gap: 9px; --fight-card: clamp(92px, 16.8dvh, 168px); }
+  .tt-arena { grid-template-columns: auto minmax(40px, 84px) auto; }
+  .tt-lane svg { width: 19px; height: 19px; }
+  .tt-corner { gap: 8px; }
+  .tt-corner > h4 { margin-inline: -22px; font-size: 13.5px; }
+  .tt-corner .hub-fx-card-badge { font-size: 16px; }
+  .tt-story { min-height: 70px; gap: 6px; }
+  .tt-story li { padding: 6px 9px; font-size: 15px; line-height: 1.25; }
+  .tt-ring .tt-story { min-height: 176px; }
 
-  .tt-decks-dock {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .tt-clash-arena {
-    grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
-    grid-template-areas:
-      'c1 lane c2'
-      'banner banner banner'
-      'list list list';
-  }
-
-  /* On a short screen the two inline clash cards shrink a little, so the step narration under
-     them stays above the dock. (The pop-up sizes its own cards from the room it has.) */
-  .tt-clash-corner .tt-card-wrap {
-    width: 104px !important;
-    width: clamp(88px, calc(100vh - 552px), 112px) !important;
-    width: clamp(88px, calc(100dvh - 552px), 112px) !important;
-  }
-
-  /* --- Fight pop-up: header, live HP strip and the Reveal buttons stay put; only the clash scrolls --- */
-  .bgh-cs-backdrop.tt-fight-popup-backdrop {
-    align-items: stretch;
-    padding: 6px;
-  }
-
-  .tt-fight-popup {
-    width: 100% !important;
-    height: 100%;
-    max-height: 100% !important;
-    padding: 10px 10px 8px;
-    gap: 8px;
-    overflow: hidden;
-  }
-
-  .tt-fight-popup > .bgh-cs-head,
-  .tt-fight-popup > .tt-popup-vitality-strip,
-  .tt-fight-popup > .tt-popup-foot {
-    flex: 0 0 auto;
-  }
-
-  /* Round · turn on its own line, then the matchup beside Peek Board and the close button. */
-  .tt-fight-popup > .bgh-cs-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'kicker kicker'
-      'title actions';
-    align-items: center;
-    gap: 3px 8px;
-    padding-bottom: 8px;
-  }
-
-  .tt-fight-popup > .bgh-cs-head > div:first-child {
-    display: contents;
-  }
-
-  .tt-fight-popup .bgh-cs-kicker {
-    grid-area: kicker;
-    flex-wrap: wrap;
-    gap: 2px 6px;
-    margin-bottom: 0;
-    letter-spacing: 0.04em;
-  }
-
-  .tt-fight-popup .bgh-cs-title {
-    grid-area: title;
-    font-size: 15px;
-  }
-
-  .tt-fight-popup .bgh-cs-head-actions {
-    grid-area: actions;
-    gap: 6px;
-  }
-
-  .tt-popup-vitality-strip {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-  }
-
-  .tt-popup-team-vitals {
-    min-width: 0;
-    padding: 5px 6px 6px;
-    gap: 4px;
-  }
-
-  .tt-popup-team-label {
-    overflow: hidden;
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tt-popup-fighters-mini {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-
-  .tt-popup-fighter-pill {
-    min-width: 0;
-    padding: 4px 6px;
-    gap: 6px;
-  }
-
-  .tt-popup-fighter-thumb {
-    width: 26px;
-    height: 26px;
-  }
-
-  .tt-popup-fighter-info {
-    gap: 3px;
-  }
-
-  /* Name over HP · power: no fighter name is cut short. */
-  .tt-popup-fighter-top {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-    font-size: 11.5px;
-    line-height: 1.2;
-  }
-
-  .tt-popup-fighter-top strong {
-    max-width: 100%;
-  }
-
-  .tt-popup-fighter-top span {
-    font-size: 11px;
-  }
-
-  .tt-popup-stage-host {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 2px 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .tt-fight-popup > .tt-popup-foot {
-    align-items: stretch;
-    gap: 0;
-    padding-top: 8px;
-  }
-
-  .tt-popup-foot > .bgh-cs-link {
-    min-height: 32px;
-    padding: 4px 0;
-  }
-
-  .tt-popup-controls {
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .tt-popup-controls > .btn,
-  .tt-popup-controls > .tt-autofight-group {
-    flex: 1 1 auto;
-    min-height: 44px;
-    font-size: 13px;
-  }
-
-  .tt-popup-controls > .btn-primary,
-  .tt-popup-controls > .btn-success {
-    flex-grow: 2;
-  }
-
-  /* --- Setup & lobby --- */
-  .tt-setup-topbar > .btn {
-    min-height: 40px;
-  }
-
-  .tt-setup-hero > div:last-child:not(.tt-mode-tabs) {
-    width: 100%;
-  }
-
-  .tt-setup-hero > div:last-child:not(.tt-mode-tabs) > .btn {
-    flex: 1 1 auto;
-    min-height: 40px;
-  }
-
-  .tt-matchup-bar {
-    gap: 4px;
-    padding: 8px;
-  }
-
-  .tt-matchup-side {
-    padding: 8px 10px;
-    gap: 6px;
-  }
-
-  .tt-matchup-side-head .setup-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 40px;
-  }
-
-  .tt-matchup-side-head > .btn {
-    min-height: 40px;
-  }
-
-  .tt-matchup-slots {
-    gap: 6px;
-  }
-
-  .tt-slot-order-badge {
-    font-size: 11px;
-  }
-
-  .tt-swap-order-btn {
-    min-height: 36px;
-    padding: 4px 12px;
-    font-size: 12px;
-  }
-
-  .tt-presets-group {
-    width: 100%;
-  }
-
-  .tt-presets-group > .btn {
-    flex: 1 1 0;
-    min-height: 40px;
-    padding-inline: 8px;
-  }
-
-  /* Roster: one fighter per row, portrait beside name · stats · tags, the full ability text and both draft buttons. */
-  .tt-roster-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .tt-roster-card {
-    display: grid;
-    grid-template-columns: 56px minmax(0, 1fr);
-    grid-template-areas:
-      'pic info'
-      'pic tags'
-      'sum sum'
-      'act act';
-    gap: 5px 10px;
-    padding: 9px 10px 10px;
-  }
-
-  .tt-roster-head {
-    display: contents;
-  }
-
-  .tt-roster-portrait-btn {
-    grid-area: pic;
-    align-self: start;
-  }
-
-  .tt-roster-portrait {
-    width: 56px;
-    height: 56px;
-  }
-
-  .tt-roster-info {
-    grid-area: info;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 1px 8px;
-    padding-right: 34px;
-  }
-
-  .tt-roster-nick {
-    flex: 1 0 100%;
-    order: 3;
-    margin-top: 0;
-  }
-
-  .tt-roster-stats {
-    margin-top: 0;
-    font-size: 11.5px;
-  }
-
-  .tt-roster-tags {
-    grid-area: tags;
-    align-self: start;
-  }
-
-  .tt-archetype-pill,
-  .tt-complexity-pill {
-    font-size: 11px;
-  }
-
-  .tt-roster-summary {
-    grid-area: sum;
-    font-size: 12px;
-  }
-
-  .tt-roster-actions {
-    grid-area: act;
-    margin-top: 0;
-  }
-
-  .tt-roster-actions > .btn {
-    min-height: 40px;
-    font-size: 12.5px;
-  }
-
-  /* 26px "i" inside a 40px tap box. */
-  .tt-roster-inspect-icon {
-    top: 2px;
-    right: 2px;
-    width: 40px;
-    height: 40px;
-    border: 7px solid transparent;
-    border-radius: 15px;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  }
+  .tt-setup { padding: 12px 10px 24px; }
+  .tt-setup-card > header { gap: 12px; }
+  .tt-setup-card > header > img { width: 92px; aspect-ratio: 1; object-position: 30% center; }
+  .tt-setup-card h1 { font-size: 27px; }
+  .tt-setup-card > header p { font-size: 15px; line-height: 1.3; }
+  .tt-team-pick > div { grid-template: 'face name go' auto 'face text text' auto / auto minmax(0, 1fr) auto; }
+  .tt-roster > ul { grid-template-columns: minmax(0, 1fr); }
+  .tt-end-teams { gap: 8px; }
+  .tt-end-teams > section { padding: 8px; }
+  .tt-end-teams section > div { gap: 7px; }
+  .tt-end-teams img { width: 36px; height: 36px; }
+  .tt-end-teams .tt-bar { display: none; }
+  .tt-end-teams .tt-out { padding-inline: 6px; font-size: 12.5px; }
+  .tt-choice-cols { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .tt-choice .tt-tree-art { width: 150px; }
+  .tt-choice-list { width: 100%; }
+  .tt-choice-list > button { min-height: 60px; font-size: 15px; }
+  .tt-help-cols { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tt-help-card { width: min(230px, 60%); margin: 0 auto; }
+  .tt-help-board > .tt-tree-art { flex: none; width: min(230px, 62%); margin: 0 auto; }
+  .tt-help-cols.is-large .tt-tree-art { width: 100%; }
+  .tt-shell .tc-note { top: 60px; }
+  .tt-shell .hub-setup-toast { top: auto; bottom: calc(70px + env(safe-area-inset-bottom)); }
 }
 
-/* --------------------------------------------------------------------------
-   10c. PHONE LANDSCAPE — the same shell and bottom dock on a short, wide
-   screen: four fighters in a row, the clash in one row, Build side by side.
-   (A small phone on its side matches 10b as well, so this restates every
-   layout 10b changes.)
-   -------------------------------------------------------------------------- */
+@media (max-width: 380px) {
+  .tt-top { gap: 5px; padding-left: 10px; }
+  .tt-top > ol > li { padding: 5px 6px; font-size: 13px; }
+}
+
+/* ---- A phone on its side ---- */
 @media (max-height: 500px) and (orientation: landscape) {
-  .app-shell.tt-arena-shell::before {
-    inset: 44px 0 0 0;
-  }
-
-  .app-shell.tt-arena-shell.is-peeking {
-    padding-bottom: 66px;
-  }
-
-  .tt-flowbar {
-    flex-basis: 44px;
-    height: 44px;
-  }
-
-  .tt-drawer-backdrop {
-    inset: 44px 0 0 0;
-  }
-
-  .tt-log-drawer {
-    top: 44px;
-  }
-
-  /* Dock: prompt on the left, buttons on the right, one line. */
-  .tt-prompt-ribbon {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    padding: 5px max(10px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  }
-
-  .tt-prompt-main {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .tt-prompt-sub {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-    overflow: hidden;
-  }
-
-  .tt-prompt-actions {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-  }
-
-  .tt-prompt-actions > .btn,
-  .tt-prompt-actions > .tt-autofight-group {
-    flex: 0 0 auto;
-    min-height: 40px;
-  }
-
-  .tt-fighters-pair {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .tt-decks-dock {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .tt-deck-panel.is-mine {
-    order: 0;
-  }
-
-  /* Clash: card · narration · card. */
-  .tt-clash-arena {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'c1 lane c2'
-      'c1 banner c2'
-      'c1 list c2';
-    align-items: start;
-    column-gap: 10px;
-  }
-
-  .tt-clash-corner {
-    width: auto;
-  }
-
-  .tt-clash-corner .tt-card-wrap {
-    width: 112px !important;
-  }
-
-  /* Beside the banner (not above it), a pop-up card can use the full height of the stage. */
-  .tt-popup-stage-host .tt-clash-corner .tt-card-wrap {
-    width: 100px !important;
-    width: clamp(84px, calc((100cqh - 36px) * 0.7), 150px) !important;
-  }
-
-  .tt-clash-center > :first-child {
-    justify-self: stretch;
-  }
-
-  /* Fight, on a screen wide enough for two columns: both teams on the left exactly as in portrait
-     (fighters stacked), the ring and then the Fight Decks on the right, so a whole clash (both
-     cards, the narration and everyone's HP) sits on one screen above the dock. Build, the end of
-     the match and a narrow landscape screen keep the single scrolling column. */
-  @media (min-width: 721px) {
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) {
-      display: grid;
-      grid-template-columns: minmax(0, clamp(276px, 36.5vw, 310px)) minmax(0, 1fr);
-      grid-template-rows: auto auto 1fr;
-      gap: 6px 8px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-teams-grid {
-      grid-area: 1 / 1 / span 2 / auto;
-      align-self: start;
-      gap: 5px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-ring-stage {
-      grid-area: 1 / 2;
-      align-self: start;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-decks-dock {
-      grid-area: 2 / 2;
-      align-self: start;
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-deck-panel.is-mine {
-      order: -1;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-prompt-ribbon {
-      grid-area: 3 / 1 / auto / -1;
-      align-self: end;
-    }
-
-    /* A narrower, tighter fighter card:  portrait + name
-                                          hp bar ... 18/18  power
-                                          token badges, ACTIVE */
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-team-panel {
-      padding: 3px 5px 5px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-team-head {
-      margin-bottom: 2px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighters-pair {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 4px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-card {
-      gap: 2px 5px;
-      padding: 2px 6px 3px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-inspect-btn {
-      flex: 0 0 100%;
-      align-items: center;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-titles {
-      padding-bottom: 0;
-    }
-
-    /* Too narrow for a bar beside the portrait: the HP bar gets the full line under the name. Its
-       basis leaves room for the power cube on the same line, and for nothing else. */
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-hp-row,
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprites {
-      order: 1;
-      flex: 1 1 calc(100% - 48px);
-      align-self: center;
-      min-width: 0;
-      margin: 0;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprites {
-      gap: 3px;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprite {
-      padding: 2px 0;
-    }
-
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-power-row {
-      order: 2;
-      align-self: center;
-    }
-
-    /* The clash cards give the narration between them a little more room on a narrower screen. */
-    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-clash-corner .tt-card-wrap {
-      width: 104px !important;
-      width: clamp(96px, 13vw, 112px) !important;
-    }
-  }
-
-  /* Build: the three cards on the left, the insert track on the right. */
-  .tt-build-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
-    grid-template-areas:
-      'fan kicker'
-      'fan track';
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 0 12px;
-    align-items: start;
-  }
-
-  .tt-build-layout > .tt-build-fan-wrap {
-    grid-area: fan;
-    margin-bottom: 0;
-  }
-
-  .tt-build-layout > .tt-section-kicker {
-    grid-area: kicker;
-  }
-
-  .tt-build-layout > .tt-insert-track {
-    grid-area: track;
-  }
-
-  .tt-build-detail {
-    min-height: 0;
-  }
-
-  /* Fight pop-up: one row of four live HP pills, then the clash. */
-  .bgh-cs-backdrop.tt-fight-popup-backdrop {
-    align-items: stretch;
-    padding: 4px;
-  }
-
-  .tt-fight-popup {
-    width: 100% !important;
-    height: 100%;
-    max-height: 100% !important;
-    padding: 6px 10px;
-    gap: 5px;
-    overflow: hidden;
-  }
-
-  .tt-fight-popup > .bgh-cs-head,
-  .tt-fight-popup > .tt-popup-vitality-strip,
-  .tt-fight-popup > .tt-popup-foot {
-    flex: 0 0 auto;
-  }
-
-  .tt-fight-popup > .bgh-cs-head {
-    align-items: center;
-    padding-bottom: 4px;
-  }
-
-  .tt-fight-popup .bgh-cs-kicker {
-    margin-bottom: 0;
-  }
-
-  .tt-fight-popup .bgh-cs-title {
-    font-size: 14px;
-  }
-
-  .tt-popup-vitality-strip {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-  }
-
-  .tt-popup-team-vitals {
-    min-width: 0;
-    padding: 3px 5px;
-  }
-
-  .tt-popup-team-label {
-    display: none;
-  }
-
-  .tt-popup-fighters-mini {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 5px;
-  }
-
-  .tt-popup-fighter-pill {
-    min-width: 0;
-    padding: 2px 5px;
-  }
-
-  .tt-popup-fighter-thumb {
-    width: 22px;
-    height: 22px;
-  }
-
-  .tt-popup-fighter-info {
-    gap: 2px;
-  }
-
-  .tt-popup-fighter-top span {
-    font-size: 11px;
-  }
-
-  .tt-popup-stage-host {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 2px 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .tt-fight-popup > .tt-popup-foot {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 10px;
-    padding-top: 5px;
-  }
-
-  .tt-popup-foot > .bgh-cs-link {
-    min-width: 0;
-    text-align: left;
-  }
-
-  .tt-popup-controls {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .tt-popup-controls > .btn,
-  .tt-popup-controls > .tt-autofight-group {
-    flex: 0 0 auto;
-    min-height: 40px;
-    font-size: 13px;
-  }
-
-  /* Inspector: art in a narrow left column, the words scrolling beside it. */
-  .tt-inspector-modal {
-    max-height: 96vh;
-    max-height: 96dvh;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-layout {
-    display: grid;
-    grid-template-columns: 150px minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-layout > *,
-  .tt-inspector-modal.is-card .tt-inspector-body > * {
-    grid-column: 2;
-    min-width: 0;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-head {
-    grid-column: 1 / -1;
-    order: 0;
-  }
-
-  .tt-inspector-modal.is-card .tt-inspector-art-col {
-    grid-column: 1;
-    grid-row: 2 / span 6;
-    order: 0;
-    align-self: start;
-    width: auto;
-  }
-
-  /* Setup & lobby: both teams abreast again, roster in columns. */
-  .tt-setup-shell {
-    padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
-  }
-
-  .tt-matchup-bar {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  }
-
-  .tt-roster-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .tt-start-cta {
-    left: auto;
-    right: max(10px, env(safe-area-inset-right));
-    min-height: 44px;
-  }
+  .tt-top { height: 46px; }
+  .tt-now { flex-direction: row; align-items: center; gap: 8px 12px; min-height: 48px; padding: 4px 12px calc(4px + env(safe-area-inset-bottom)); font-size: 14.5px; }
+  .tt-now > p { flex: 1; }
+  .tt-now > div { flex: none; }
+  .tt-now button { flex: none; min-height: 40px; padding-inline: 11px; font-size: 14px; }
+  .tt-now button.tt-go { flex-grow: 0; min-height: 40px; font-size: 15px; }
+  .tt-shell > .tt-now { top: 0; }
+  .tt-team > header { min-height: 22px; }
+  .tt-team > header > span { position: static; padding: 1px 8px; font-size: 13px; }
+  .tt-team > div { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tt-fighter { padding: 5px 7px; gap: 3px; }
+  .tt-fighter-face { min-height: 36px; gap: 7px; }
+  .tt-fighter-face > img { width: 36px; height: 36px; }
+  .tt-fighter-face b { font-size: 14px; }
+  .tt-fighter-face small { font-size: 13px; }
+  .tt-health-num { font-size: 14.5px; }
+  .tt-power { min-height: 18px; font-size: 13px; }
+  .tt-tokens > button { font-size: 13px; min-height: 28px; padding: 1px 7px 1px 4px; }
+  .tt-table { min-height: 0; grid-template-rows: none; gap: 6px; padding: 6px 10px 8px; }
+  .tt-ring { order: -2; min-height: 120px; padding: 8px 12px; }
+  .tt-inline { gap: 8px; }
+  .tt-ring[data-quiet], .tt-ring[data-wait-build] { display: none; }
+  .tt-rows { order: -1; gap: 6px 10px; }
+  .tt-row > header { min-height: 22px; }
+  .tt-row > ol { padding: 4px 4px 12px; gap: 7px; }
+  .tt-row > ol > li { width: clamp(58px, 19dvh, 84px); }
+  .tt-row .tt-card-badge { font-size: 13px; padding: 1px 6px; bottom: -9px; }
+  .tt-build { grid-template: 'crow crow' auto 'one two' auto 'cards row' auto 'text row' auto 'tip tip' auto / minmax(0, 5fr) minmax(0, 6fr); gap: 6px 18px; }
+  .tt-options { gap: 12px; }
+  .tt-options > .tt-card { width: 78px; }
+  .tt-option-text { font-size: 15px; line-height: 1.3; }
+  .tt-pop { padding: 4px !important; }
+  .tt-pop .bgh-cs-modal { width: 100%; height: 100%; max-height: none; --cs-pad: 7px; gap: 6px; padding-inline: 12px; }
+  .tt-pop .bgh-cs-modal > header h2 { font-size: 16px; }
+  .tt-pop .bgh-cs-modal > header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+  .tt-pop .bgh-cs-modal > footer { margin-inline: -12px; }
+  .tt-now.is-inside { min-height: 54px; padding: 5px 12px; }
+  .tt-vitals h3 { display: none; }
+  .tt-vital { padding: 3px 8px 5px; gap: 2px 8px; border-color: color-mix(in srgb, var(--side) 45%, transparent); }
+  .tt-vital > button { min-height: 24px; font-size: 14px; }
+  .tt-vital > button > img { width: 24px; height: 24px; }
+  .tt-vital > button > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-vital .tt-health-num { font-size: 16px; }
+  .tt-scene { flex: 1; min-height: 0; gap: 6px 16px; --fight-card: clamp(88px, 27dvh, 130px); }
+  .tt-corner { gap: 12px; }
+  .tt-corner > h4 { overflow: hidden; max-width: calc(100% + 40px); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-story li { padding: 5px 9px; font-size: 15px; line-height: 1.25; }
+  .tt-shell .tc-note { top: 104px; }
+  .tt-shell .hub-setup-toast { top: auto; bottom: 12px; }
 }
-
-/* --------------------------------------------------------------------------
-   10d. TOUCH POINTERS (phones and tablets) — no keyboard hints, no hover
-   lifts that stick after a tap, finger-sized targets.
-   -------------------------------------------------------------------------- */
-@media (hover: none) and (pointer: coarse) {
-  .tt-kbd-hint {
-    display: none;
-  }
-
-  .tt-fighter-inspect-btn:hover .tt-fighter-portrait,
-  .tt-token-badge:hover,
-  .tt-card-zoom-btn:hover,
-  .tt-swap-order-btn:hover,
-  .tt-roster-card:hover,
-  .tt-mini-card-btn:hover {
-    transform: none;
-  }
-
-  .tt-insert-slot:hover:not(.is-picked) {
-    transform: none;
-    border-color: #38bdf8;
-    background: rgba(56, 189, 248, 0.14);
-    box-shadow: none;
-  }
-
-  .tt-fighter-inspect-btn:hover .tt-fighter-name {
-    text-decoration: none;
-  }
-
-  .tt-roster-card:hover:not(.is-picked-p1):not(.is-picked-p2) {
-    border-color: color-mix(in srgb, var(--tt-fighter-color, #fb923c) 32%, rgba(255, 255, 255, 0.08));
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
-  }
-
-  .tt-icon-pill-btn {
-    min-height: 40px;
-  }
-
-  .tt-mode-tab {
-    min-height: 44px;
-  }
-
-  .tt-inspector-tab {
-    min-height: 40px;
-  }
-
-  .tt-swap-order-btn {
-    min-height: 36px;
-    padding-inline: 12px;
-  }
-
-  .tt-autofight-seat-btn {
-    min-height: 38px;
-    padding: 4px 12px;
-    font-size: 12.5px;
-  }
-
-  .tt-mini-card-btn {
-    min-height: 48px;
-  }
-
-  .tt-log-drawer-head > .btn,
-  .tt-inspector-head > .btn {
-    min-width: 40px;
-    min-height: 40px;
-  }
-
-  /* Tablets get the same finger-sized token badges and card zoom / roster "i" buttons as phones. */
-  .tt-token-strip .tt-token-badge {
-    box-sizing: border-box;
-    min-height: 32px;
-    margin: -3px;
-    border: 3px solid transparent;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent);
-  }
-
-  .tt-card-wrap .tt-card-zoom-btn,
-  .tt-card-wrap .tt-card-zoom-btn:hover {
-    top: 0;
-    right: 0;
-    width: 40px;
-    height: 40px;
-    border: 6px solid transparent;
-    background: rgba(9, 13, 24, 0.9);
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.68);
-  }
-
-  .tt-roster-inspect-icon {
-    top: 2px;
-    right: 2px;
-    width: 40px;
-    height: 40px;
-    border: 7px solid transparent;
-    border-radius: 15px;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  }
-
-  .tt-roster-inspect-icon:hover {
-    border-color: transparent;
-    color: var(--tt-text-soft);
-  }
-}
-
-/* ===== Arthur's Legacy expansion (opt-in) ===== */
-.tt-expansion-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-.tt-expansion-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--tt-border-soft);
-  background: rgba(15, 23, 42, 0.7);
-  color: var(--tt-text-soft);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  min-height: 36px;
-}
-.tt-expansion-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.75;
-}
-.tt-expansion-toggle.is-on {
-  border-color: rgba(52, 211, 153, 0.6);
-  color: #d1fae5;
-  background: rgba(6, 78, 59, 0.45);
-}
-.tt-expansion-switch {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.4);
-  flex: none;
-}
-.tt-expansion-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #f8fafc;
-  transition: left 0.15s ease;
-}
-.tt-expansion-toggle.is-on .tt-expansion-switch {
-  background: var(--tt-emerald);
-}
-.tt-expansion-toggle.is-on .tt-expansion-switch::after {
-  left: 14px;
-}
-.tt-expansion-hint {
-  font-size: 12px;
-  color: var(--tt-text-muted);
-}
-.tt-box-pill {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(52, 211, 153, 0.5);
-  color: #a7f3d0;
-}
-.tt-tree-art {
-  position: relative;
-  display: block;
-}
-.tt-tree-marker {
-  position: absolute;
-  width: 6.5%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 55%, #a16207);
-  border: 2px solid #422006;
-  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-}
-.tt-tree-marker.is-active {
-  outline: 3px solid rgba(56, 189, 248, 0.9);
-  outline-offset: 2px;
-}
-.tt-crow-reveal {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: rgba(30, 27, 75, 0.7);
-  border: 1px solid rgba(165, 180, 252, 0.45);
-  color: #e0e7ff;
-  font-size: 12.5px;
-}
-.tt-crow-reveal-icon {
-  width: 26px;
-  height: 26px;
-}
-.tt-crow-reveal-card {
-  background: rgba(99, 102, 241, 0.3);
-  border: 1px solid rgba(165, 180, 252, 0.6);
-  border-radius: 999px;
-  color: #fff;
-  font-weight: 800;
-  font-size: 12.5px;
-  padding: 3px 10px;
-  cursor: pointer;
-  min-height: 30px;
-}
-.tt-knowledge-modal {
-  width: min(860px, 96vw);
-}
-.tt-knowledge-body {
-  display: grid;
-  grid-template-columns: minmax(180px, 300px) 1fr;
-  gap: 16px;
-  align-items: start;
-}
-.tt-knowledge-tree {
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 2px solid rgba(167, 139, 250, 0.6);
-}
-.tt-knowledge-tree {
-  justify-self: center;
-  width: fit-content;
-}
-.tt-knowledge-tree img {
-  display: block;
-  width: auto;
-  max-width: 100%;
-  max-height: min(56vh, 560px);
-}
-.tt-tree-option-dot {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  width: 9%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: rgba(14, 165, 233, 0.9);
-  border: 2px solid #e0f2fe;
-  color: #fff;
-  font-weight: 900;
-  font-size: 13px;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
-  pointer-events: none;
-}
-.tt-knowledge-options {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tt-knowledge-hint {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--tt-text-soft);
-  line-height: 1.45;
-}
-.tt-knowledge-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  text-align: left;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(167, 139, 250, 0.55);
-  background: rgba(46, 16, 101, 0.45);
-  color: #f5f3ff;
-  cursor: pointer;
-  min-height: 44px;
-}
-.tt-knowledge-option:hover:not(:disabled) {
-  background: rgba(76, 29, 149, 0.6);
-}
-.tt-knowledge-option:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.tt-knowledge-num {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #0ea5e9;
-  font-weight: 900;
-  font-size: 13px;
-}
-.tt-knowledge-option:disabled .tt-knowledge-num {
-  background: #475569;
-}
-.tt-knowledge-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12.5px;
-}
-.tt-knowledge-text strong {
-  font-size: 14px;
-}
-.tt-knowledge-text em {
-  color: #fca5a5;
-  font-style: normal;
-  font-size: 12px;
-}
-.tt-knowledge-wait {
-  position: fixed;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  z-index: 900;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(30, 27, 75, 0.92);
-  border: 1px solid rgba(167, 139, 250, 0.6);
-  color: #ede9fe;
-  font-size: 12.5px;
-  pointer-events: none;
-}
-@media (max-width: 640px) {
-  .tt-knowledge-body {
-    grid-template-columns: 1fr;
-  }
-  .tt-knowledge-tree img {
-    max-height: 42vh;
-  }
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 720px) {
+  .tt-shell .hub-setup-toast { bottom: calc(58px + env(safe-area-inset-bottom)); }
 }

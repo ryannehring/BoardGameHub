@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { executeCorpBotTurn, takeAiDrillerStep } from './ai';
+import { playComputerStep, takeAiDrillerStep } from './ai';
 import { CGE_RULES, getDrillerCardDef, MINERAL_INFO } from './data';
 import {
+  activateFreeMoveUp,
   activateMechTorso,
   breakBarrier,
   buyShopCard,
@@ -16,6 +17,7 @@ import {
   getActivePlayer,
   getAvailableBatteryTiles,
   getCargoCap,
+  getFreeHoldLimit,
   getFuelCap,
   getHoldFuelCost,
   getMineralSellPrice,
@@ -27,11 +29,22 @@ import {
   repairCard,
   sellAllMineralsOnSurface,
   sellMineral,
+  setStandIn,
   takeEmergencyDamage,
+  takeOver,
   toggleHoldCard,
   upgradeMechGauge,
   useShopRefreshTile,
 } from './engine';
+
+const twoPlayers = (seed = 11, computer = false) =>
+  createDrillersGame({
+    players: [
+      { id: 'p1', name: 'Harry', mechId: 'titan' },
+      { id: 'p2', name: 'Rose', mechId: 'strider', isAI: computer },
+    ],
+    seed,
+  });
 
 describe('Drillers (Official CGE Rules) Engine', () => {
   it('starts with 10/10 Fuel, 9-card deck (Mech Torso drawn in opening hand), top-of-deck Card Stand, 6 floors, and MAYDAY Bot in solo mode', () => {
@@ -349,9 +362,7 @@ describe('Drillers (Official CGE Rules) Engine', () => {
 
     let steps = 0;
     while (!state.finished && steps < 2000) {
-      const next = getActivePlayer(state).isCorpBot
-        ? executeCorpBotTurn(state)
-        : takeAiDrillerStep(state);
+      const next = playComputerStep(state);
       expect(next).not.toBe(state);
       state = next;
       steps++;
@@ -427,7 +438,7 @@ describe('Drillers (Official CGE Rules) Engine', () => {
       });
       let steps = 0;
       while (!s.finished && steps < 2500) {
-        s = takeAiDrillerStep(s);
+        s = playComputerStep(s);
         steps++;
       }
       return { steps, finished: s.finished, winnerId: s.winnerId, scores: s.scores };
@@ -436,5 +447,185 @@ describe('Drillers (Official CGE Rules) Engine', () => {
     const r2 = run(31415);
     expect(r1.finished).toBe(true);
     expect(r2).toEqual(r1);
+  });
+});
+
+describe('Two copies of the same machine', () => {
+  const withCopies = (defId: string, copies: number) => {
+    const state = twoPlayers();
+    for (const p of state.players) p.permanents = Array.from({ length: copies }, (_, i) => ({ uid: `${p.id}-${i}`, defId }));
+    return state;
+  };
+
+  it.each([0, 1, 2])('%i copies count that often', (copies) => {
+    const refinery = getActivePlayer(withCopies('basic-perm-refinery', copies));
+    expect(getMineralSellPrice(refinery, 'silver')).toBe(2 + copies);
+
+    expect(getFreeHoldLimit(getActivePlayer(withCopies('basic-perm-cryo', copies)))).toBe(1 + copies);
+
+    const bay = finishOperations(withCopies('adv-perm-welder', copies));
+    expect(bay.phase).toBe('surfacing');
+    expect(bay.pool.repairs).toBe(copies);
+
+    const lance = withCopies('adv-perm-deep-cutter', copies);
+    lance.players[1].floor = 3;
+    lance.phase = 'upkeep';
+    expect(completeUpkeep(lance).pool.drills).toBe(copies);
+
+    const siphon = withCopies('adv-perm-relay', copies);
+    Object.assign(getActivePlayer(siphon), { fuel: 4, cargo: ['silver'] });
+    expect(getActivePlayer(sellMineral(siphon, 0, false, true)).fuel).toBe(4 + copies);
+
+    let winch = withCopies('adv-perm-winch', copies);
+    getActivePlayer(winch).floor = 3;
+    for (let i = 0; i < 3; i++) winch = activateFreeMoveUp(winch);
+    expect(getActivePlayer(winch).floor).toBe(3 - copies);
+  });
+});
+
+describe('Seats', () => {
+  it('lets the computer go on in the middle of a turn, and gives the seat back', () => {
+    const before = convertFuelToMove(twoPlayers());
+    const away = setStandIn(before, 'p1', true);
+    expect(away.players[0]).toMatchObject({ isAI: true, standIn: true, name: 'Harry' });
+    expect(away.pool).toEqual(before.pool);
+    expect(setStandIn(away, 'p1', true)).toBe(away);
+
+    const played = playComputerStep(away);
+    expect(played).not.toBe(away);
+    expect(played.log[0]).toMatchObject({ playerId: 'p1', by: 'computer' });
+
+    const back = setStandIn(played, 'p1', false);
+    expect(back.players[0].isAI).toBe(false);
+    expect(back.players[0].standIn).toBeUndefined();
+    expect(back.log[0]).toMatchObject({ playerId: 'p1', by: 'seat' });
+    expect(setStandIn(back, 'p1', false)).toBe(back);
+    expect(playComputerStep(back)).toBe(back);
+  });
+
+  it('lets somebody who is late take over from a computer player, under a name of their own', () => {
+    const state = twoPlayers(12, true);
+    const taken = takeOver(state, 'p2', 'Harry');
+    expect(taken.players[1]).toMatchObject({ isAI: false, name: 'Harry 2' });
+    expect(taken.log[0].text).toContain('Rose');
+    expect(takeOver(taken, 'p2', 'Ida')).toBe(taken);
+    expect(takeOver(state, 'p1', 'Ida')).toBe(state);
+  });
+
+  it('never gives MAYDAY to a person', () => {
+    const solo = createDrillersGame({ players: [{ id: 'p1', name: 'Harry', mechId: 'titan' }], seed: 5 });
+    expect(takeOver(solo, 'corp-bot', 'Ida')).toBe(solo);
+    expect(setStandIn(solo, 'corp-bot', false)).toBe(solo);
+  });
+});
+
+describe('What the table tells', () => {
+  it('names the player and the big moment', () => {
+    let state = twoPlayers();
+    getActivePlayer(state).floor = 2;
+    state.pool.drills = 20;
+    state = drillCorridor(state, 2, 'c2-b');
+    expect(state.log[0]).toMatchObject({
+      playerId: 'p1', playerName: 'Harry', floor: 2, moment: { kind: 'tunnel', tileId: 'c2-b' },
+      text: 'dug the Blue Vein Pocket: +3 points. 1 gold and 1 sapphire can be taken there now.',
+    });
+    state = breakBarrier(state, 3);
+    expect(state.log[0]).toMatchObject({
+      floor: 3, moment: { kind: 'barrier', tileId: 'b-3' },
+      text: 'broke the Reinforced Bulkhead: +3 points and 2 credits. Floor 3 is open.',
+    });
+    state = drillCorridor(state, 3, 'c3-a');
+    expect(state.log[0]).toMatchObject({ moment: { kind: 'milestone', milestoneId: 'ms-deep-pioneer' } });
+    expect(state.log[0].text).toBe('filled 3 places on the track first: +3 points. Everybody else got 2 credits.');
+  });
+
+  it('announces the last round, with the player who started it', () => {
+    let state = twoPlayers();
+    const harry = getActivePlayer(state);
+    harry.overflow = Array.from({ length: state.settings.progressTrackLength - 1 }, () => 'silver' as const);
+    harry.floor = 1;
+    state.pool.drills = 1;
+    state = drillCorridor(state, 1, 'c1-a');
+    expect(state.endgameTriggeredBy).toBe('p1');
+    expect(state.log[0]).toMatchObject({ playerId: 'p1', moment: { kind: 'last-round', allDug: false } });
+  });
+
+  it('counts the kept cards right', () => {
+    let state = twoPlayers();
+    state.phase = 'upkeep';
+    state = completeUpkeep(state, [getActivePlayer(state).hand[0].uid]);
+    expect(state.log[0].text).toBe('ended the turn: kept 1 card and drew 3.');
+  });
+
+  it('gives every piece of ore a number that goes with it into the storage', () => {
+    let state = twoPlayers();
+    getActivePlayer(state).floor = 1;
+    state.pool.drills = 3;
+    state = drillCorridor(state, 1, 'c1-a');
+    const { minerals, oreIds } = state.floors[0];
+    expect(oreIds).toHaveLength(minerals.length);
+    state = mineMineral(state, 1, 1);
+    expect(getActivePlayer(state).cargoIds).toEqual([oreIds![1]]);
+    const all = [...state.floors.flatMap((f) => f.oreIds!), ...getActivePlayer(state).cargoIds!];
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('plays a match on that was saved before all this', () => {
+    let state = JSON.parse(JSON.stringify(twoPlayers(21))) as ReturnType<typeof twoPlayers>;
+    for (const f of state.floors) delete f.oreIds;
+    for (const p of state.players) {
+      delete p.cargoIds;
+      p.isAI = true;
+    }
+    for (const l of state.log) delete l.playerId;
+    for (let i = 0; i < 3000 && !state.finished; i++) state = playComputerStep(state);
+    expect(state.finished).toBe(true);
+  });
+});
+
+describe('Computer players', () => {
+  it('moves MAYDAY one step at a time', () => {
+    let state = createDrillersGame({ players: [{ id: 'p1', name: 'Harry', mechId: 'titan' }], settings: { soloDifficulty: 3 }, seed: 8 });
+    state = { ...state, phase: 'upkeep' };
+    state = completeUpkeep(state);
+    expect(getActivePlayer(state).isCorpBot).toBe(true);
+    const told: string[] = [];
+    for (let i = 0; i < 10 && getActivePlayer(state).isCorpBot; i++) {
+      const next = playComputerStep(state);
+      expect(next.log.length - state.log.length).toBeLessThanOrEqual(1);
+      if (next.log.length > state.log.length) told.push(next.log[0].text);
+      state = next;
+    }
+    expect(told.map((t) => t.split(' ')[0])).toEqual(['took', 'drove', 'dug', 'took', 'took']);
+    expect(state.corpNext).toBeUndefined();
+    expect(getActivePlayer(state).id).toBe('p1');
+  });
+
+  it('never runs up and down for nothing, and sells what it brings up', () => {
+    for (const seed of [31, 32, 33]) {
+      let state = createDrillersGame({
+        players: [
+          { id: 'p1', name: 'Nora', mechId: 'strider', isAI: true },
+          { id: 'p2', name: 'Theo', mechId: 'hauler', isAI: true },
+        ],
+        seed,
+      });
+      let went = '';
+      for (let i = 0; i < 3000 && !state.finished; i++) {
+        const { turn, activePlayerIndex: who } = state;
+        const before = state.players[who];
+        const next = playComputerStep(state);
+        expect(next).not.toBe(state);
+        const { floor } = next.players[who];
+        if (floor !== before.floor) went += floor > before.floor ? 'd' : 'u';
+        if (before.floor === 0 && floor > 0) expect(before.cargo).toHaveLength(0);
+        if (next.turn !== turn) {
+          expect(went).toMatch(/^d*u*$/);
+          went = '';
+        }
+        state = next;
+      }
+      expect(state.finished).toBe(true);
+    }
   });
 });

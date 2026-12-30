@@ -53,10 +53,12 @@ export interface CobExpansions {
   shields?: boolean;
 }
 
+/** Matches die value 1..6 */
+export type GoodsColor = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface GoodsTile {
   id: string;
-  /** Matches die value 1..6 */
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6;
+  colorIndex: GoodsColor;
 }
 
 export interface EstateHexDef {
@@ -80,7 +82,7 @@ export interface EstateMapDef {
 }
 
 export interface GoodsSlot {
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6;
+  colorIndex: GoodsColor;
   count: number;
 }
 
@@ -90,13 +92,20 @@ export interface PlayerDie {
   used: boolean;
 }
 
+/** Where points made during the match come from. */
+export type PointKind = 'animals' | 'goods' | 'watchtowers' | 'areas' | 'colors';
+
 export interface CobPlayerState {
   id: string;
   name: string;
   color: string;
   isAi: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   estateId: string;
   vp: number;
+  /** Matches saved before this was kept do not have it. */
+  pointsFrom?: Partial<Record<PointKind, number>>;
   silverlings: number;
   workers: number;
   dice: PlayerDie[];
@@ -185,6 +194,19 @@ export interface CobLogEntry {
   round: number;
   category: 'system' | 'action' | 'score' | 'bonus';
   message: string;
+  /** Who did it, or whom it happened to. */
+  by?: string;
+  /** It happened by itself, so it is news for its own player, too. */
+  auto?: boolean;
+  /** What was done, to begin a new group of points or to show a picture. */
+  did?: 'take' | 'place' | 'sell';
+  tile?: HexTile;
+  goods?: GoodsColor;
+  /** Where the goods come from, so that they can be seen on their way. */
+  depot?: number;
+  points?: number;
+  /** The reason for these points, for the list of them. */
+  why?: string;
 }
 
 export interface FinalScoreBreakdown {

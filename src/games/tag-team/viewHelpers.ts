@@ -1,41 +1,56 @@
 import type { HotkeySpec } from '../../hub/CombatCutsceneShell';
+import { shuffleArray } from '../../hub/random';
 import type { SetupWave } from '../../hub/useSetupChoreography';
-import type { FighterId, FighterRuntimeState } from './types';
+import { getRosterList } from './fighters';
+import type { FighterId } from './types';
 
-export interface TagTeamAppProps {
-  initialRoomCode: string | null;
-  onBackHome: () => void;
+export type Side = 0 | 1;
+export const SIDES = [0, 1] as const;
+
+export type Team = [FighterId, FighterId];
+
+/** The rulebook's teams for a first match. */
+export const FIRST_TEAMS: readonly Team[] = [['joan', 'ching-shih'], ['bodvar', 'wong-fei-hung']];
+
+export const AI_NAMES = ['Nora'];
+
+const free = (taken: readonly string[], legacy: boolean): FighterId[] =>
+  getRosterList(legacy).map((f) => f.id).filter((id) => !taken.includes(id));
+
+/** What somebody has picked, without fighters of the other team or from a box that stays closed. Gaps are filled. */
+export function freeTeam(wish: readonly string[], taken: readonly string[], legacy: boolean): Team {
+  const open = free(taken, legacy);
+  const picked = open.filter((id) => wish.includes(id)).sort((a, b) => wish.indexOf(a) - wish.indexOf(b));
+  const ready = FIRST_TEAMS.find((team) => team.every((id) => open.includes(id))) ?? [];
+  return [...new Set([...picked, ...ready, ...open])].slice(0, 2) as Team;
 }
 
-export const OFFICIAL_FIRST_P1: [FighterId, FighterId] = ['joan', 'ching-shih'];
-export const OFFICIAL_FIRST_P2: [FighterId, FighterId] = ['bodvar', 'wong-fei-hung'];
+export const surpriseTeam = (taken: readonly string[], legacy: boolean): Team => shuffleArray(free(taken, legacy)).slice(0, 2) as Team;
+
+/** Brings a card of a long row into sight. Only the row moves, never the page. */
+export function showInRow(row: Element | null, card: Element | null | undefined): void {
+  if (!row || !card) return;
+  const [at, box] = [card.getBoundingClientRect(), row.getBoundingClientRect()];
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  row.scrollTo({ left: row.scrollLeft + at.left - box.left - (box.width - at.width) / 2, behavior: still ? 'instant' : 'smooth' });
+}
 
 export const TAG_TEAM_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Preparing Fighting Ring Arena…', delayMs: 0 },
-  { id: 'fighters', label: 'Entering Tag Team Fighters…', delayMs: 320 },
-  { id: 'decks', label: 'Dealing Starting Fight Decks…', delayMs: 920 },
-  { id: 'stage', label: 'Ready for Round 1 Clash!', delayMs: 1480 },
+  { id: 'board', label: 'The ring is set up…', delayMs: 0 },
+  { id: 'fighters', label: 'The fighters come in…', delayMs: 320 },
+  { id: 'decks', label: 'Everybody gets two cards…', delayMs: 920 },
+  { id: 'stage', label: 'Ready for the first fight!', delayMs: 1480 },
 ];
 
-export function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
-  if (f.aflameTokens >= 5) return true;
-  // Excalibur is never KO'd: it Breaks instead (Arthur's Legacy).
-  if (f.fighterId === 'excalibur') return false;
-  if (f.fighterId === 'the-fey-folk' && f.feySprites) {
-    return f.feySprites[0] <= 0 && f.feySprites[1] <= 0 && f.feySprites[2] <= 0;
-  }
-  return shownHp <= 0;
-}
-
 export const TAG_TEAM_HOTKEYS: HotkeySpec[] = [
-  { keys: ['Space', 'Enter'], label: 'Resolve next Fighter Clash / Enter Build Step' },
-  { keys: ['1', '–', '3'], label: 'Select Build card option (during Build Step)' },
-  { keys: ['1', '–', '3'], label: 'Choose where Merlin’s Tree marker moves (Arthur’s Legacy)' },
-  { keys: ['A'], label: 'Toggle Auto-Fight playback' },
-  { keys: ['P'], label: 'Peek Board during Fighter Clash cutscene' },
-  { keys: ['L'], label: 'Toggle Combat Log drawer' },
-  { keys: ['G'], label: 'Open Rules & Icon Legend' },
-  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals, drawers, or clear Build selection' },
+  { keys: ['Space', 'Enter'], label: 'Go on: turn over the next card, or lock in the new one' },
+  { keys: ['1', '–', '3'], label: 'Pick one of the three new cards, or answer a question' },
+  { keys: ['←', '→'], label: 'Move the new card in your row' },
+  { keys: ['A'], label: 'Cards turn over by themselves, on or off' },
+  { keys: ['P'], label: 'Look at the table during a scene' },
+  { keys: ['L'], label: 'What happened so far' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['C'], label: 'Fight scenes on or off' },
+  { keys: ['?'], label: 'These keys' },
+  { keys: ['Esc'], label: 'Close what is open' },
 ];

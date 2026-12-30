@@ -2,8 +2,8 @@ import * as legacy from './legacy/engine';
 import { NEIGHBORS as LEGACY_NEIGHBORS } from './legacy/data';
 import { NEIGHBORS, REGION_NAME, REGIONS, borderId } from './data';
 import * as rules from './rules';
-import { takeAiTurnV2 } from './ai';
-import type { Action, ActKind, Card, CourtCard, CreateOptions, LegacyAction, LegacyMoveStep, PamirState, PlayerState, RegionId } from './types';
+import { aiStep as printedAiStep, takeAiTurnV2 } from './ai';
+import type { Action, ActKind, Card, CourtCard, CreateOptions, HandOver, LegacyAction, LegacyMoveStep, PamirState, PlayerState, RegionId } from './types';
 
 /**
  * Entry point for the table. Games created now use the printed deck and rules (`rules.ts`,
@@ -56,7 +56,30 @@ function toLegacy(state: PamirState, action: Action): LegacyAction {
   return action;
 }
 
-export function apply(state: PamirState, action: Action): PamirState {
+/** Who plays a seat may change at any time, also while a question is open. */
+function handOver(state: PamirState, action: HandOver): PamirState {
+  if (state.over) throw new Error('The match is over.');
+  const next = structuredClone(state);
+  const person = next.players[action.seat];
+  if (!person || person.wakhan) throw new Error('Nobody else can play this seat.');
+  if (action.type === 'stand-in') {
+    if (action.on ? person.ai : !person.standIn) throw new Error('This seat is played already.');
+    person.ai = action.on;
+    person.standIn = action.on;
+    rules.pushLog(next, action.on ? `The computer plays for {${action.seat}} for now.` : `{${action.seat} is} back and {${action.seat}:plays} again.`);
+    return next;
+  }
+  const name = action.name.trim();
+  if (!person.ai) throw new Error('Somebody plays this seat already.');
+  if (!name || next.players.some((other) => other !== person && other.name === name)) throw new Error('Take a name that nobody else has.');
+  // A log line names seats, and from now on this seat has the new name.
+  rules.pushLog(next, `{${action.seat} plays} for ${person.name === name ? 'the computer' : person.name} now.`);
+  Object.assign(person, { ai: false, standIn: false, name });
+  return next;
+}
+
+export function apply(state: PamirState, action: Action | HandOver): PamirState {
+  if (action.type === 'stand-in' || action.type === 'take-over') return handOver(state, action);
   return isPrinted(state) ? rules.apply(state, action) : legacy.apply(state, toLegacy(state, action));
 }
 
@@ -68,16 +91,20 @@ export function takeAiTurn(state: PamirState): PamirState {
   return isPrinted(state) ? takeAiTurnV2(state) : legacy.takeAiTurn(state);
 }
 
+/** One step of a computer seat (not Wakhan). Under the old rules it is a whole turn. */
+export function aiStep(state: PamirState): PamirState {
+  if (isPrinted(state)) return printedAiStep(state);
+  const offer = state.wakhan?.ask;
+  if (offer && state.players[offer.seat]!.ai) return apply(state, { type: 'answer-bribe', pay: Math.min(offer.amount, offer.purse) });
+  return legacy.takeAiTurn(state);
+}
+
 export function actorSeat(state: PamirState): number | null {
   return isPrinted(state) ? rules.actorSeat(state) : legacy.actorSeat(state);
 }
 
-export function promptLine(state: PamirState): string {
-  return isPrinted(state) ? rules.promptLine(state) : legacy.promptLine(state);
-}
-
-export function purchaseCost(state: PamirState, row: number, col: number): number {
-  return isPrinted(state) ? rules.purchaseCost(state, row, col) : legacy.purchaseCost(state, row, col);
+export function purchaseCost(state: PamirState, row: number, col: number, seat = state.active): number {
+  return isPrinted(state) ? rules.purchaseCost(state, row, col, seat) : legacy.purchaseCost(state, row, col);
 }
 
 export function hostageDue(state: PamirState, card: CourtCard): { seat: number; spies: number; cost: number } | null {
@@ -97,6 +124,9 @@ export const stars = rules.stars;
 export const courtLimit = rules.courtLimit;
 export const handLimit = rules.handLimit;
 
+/** The old rules' own line for the player whose turn it is. */
+export const legacyPromptLine = legacy.promptLine;
+
 export {
   actionBlocker,
   armyDestinations,
@@ -104,18 +134,24 @@ export {
   battleSites,
   battleTargets,
   betrayTargets,
+  blocksInPlay,
   buildCost,
   buildLimit,
   buildSpots,
   busy,
   cardName,
+  cylindersInPlay,
+  dominanceLeft,
   giftOptions,
   hasAbility,
+  influence,
   isFavoredCard,
+  lostBySwitching,
   pickKey,
   playBribe,
   previewSteps,
   purchaseBlocker,
+  scoring,
   spyDestinations,
   taxSources,
 } from './rules';

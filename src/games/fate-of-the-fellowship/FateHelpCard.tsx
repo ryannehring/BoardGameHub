@@ -1,399 +1,168 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen, Compass, Shield, Sparkles, Swords, X } from 'lucide-react';
+import React from 'react';
+import { X } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import { FOTF_ASSETS, getFactionMiniAsset } from './assets';
-import {
-  BATTLE_FACE_META,
-  CHARACTER_IDS,
-  CHARACTERS,
-  LOCATIONS,
-  OBJECTIVES,
-  REGIONS,
-  SEARCH_FACE_META,
-  SYMBOL_META,
-} from './data';
-import { getNazgulCountInRegion } from './engine';
-import type {
-  BattleDieFace,
-  CharacterId,
-  FateGameState,
-  LocationId,
-  PlayerCard,
-  SearchDieFace,
-  SymbolType,
-} from './types';
+import { CHARACTER_IDS, CHARACTERS, LOCATIONS, OBJECTIVES, REGIONS, SYMBOL_META } from './data';
+import { getFrodoSearchDiceCount, getNazgulCountInRegion } from './engine';
+import { BATTLE_FACES, SEARCH_FACES } from './dice';
+import { CardSymbols, SYMBOLS } from './FateHand';
+import { andList, capital, cardText, dice, enemies, heroInText, placeInText, questText, questWon, regionInText, troops } from './tell';
+import type { BattleDieFace, CharacterId, FateGameState, LocationId, ObjectiveId, PlayerCard, SearchDieFace } from './types';
 
-export type InspectTarget =
-  | { kind: 'location'; locationId: LocationId }
-  | { kind: 'character'; characterId: CharacterId }
-  | { kind: 'card'; card: PlayerCard }
-  | { kind: 'rules'; tab?: 'rules' | 'characters' | 'objectives' | 'dice' };
+/** Something on the table that somebody wants to know more about. */
+export type Look =
+  | { kind: 'place'; id: LocationId }
+  | { kind: 'hero'; id: CharacterId }
+  | { kind: 'quest'; id: ObjectiveId }
+  | { kind: 'card'; card: PlayerCard };
 
-export interface FateHelpCardProps {
-  target: InspectTarget | null;
-  state: FateGameState;
-  onClose: () => void;
-  /** Phones: what the player can do with the open card or place. A lock reason is printed, not a tooltip. */
-  action?: { label: string; lock: string | null; onClick: () => void } | null;
-}
+/** What the open page can do right now. A reason says why it cannot. */
+export interface LookDeed { label: string; lock?: string | null; onGo: () => void }
 
-export const FateHelpCard: React.FC<FateHelpCardProps> = ({ target, state, onClose, action = null }) => {
-  const [tab, setTab] = useState<'rules' | 'characters' | 'objectives' | 'dice'>('rules');
+const Page: React.FC<{ title: string; wide?: boolean; onClose: () => void; children: React.ReactNode }> = ({ title, wide, onClose, children }) => (
+  <div className="tc-theme" data-theme="burgundy">
+    <TableDialog label={title} onDismiss={onClose} maxWidth={wide ? 760 : 460} className="bgh-dialog tc-dialog fotf-sheet">
+      <header>
+        <h2>{title}</h2>
+        <button type="button" className="tc-close" onClick={onClose} aria-label={`Close: ${title}`}><X size={22} /></button>
+      </header>
+      <div className="fotf-page">{children}</div>
+    </TableDialog>
+  </div>
+);
 
-  useEffect(() => {
-    if (target?.kind === 'rules' && target.tab) {
-      setTab(target.tab);
-    }
-  }, [target]);
+const Row: React.FC<{ image?: string; children: React.ReactNode }> = ({ image, children }) => (
+  <li>{image && <img src={image} alt="" />}<span>{children}</span></li>
+);
 
-  useEffect(() => {
-    if (!target) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [target, onClose]);
-
-  if (!target) return null;
-
+const Place: React.FC<{ id: LocationId; state: FateGameState; onLook: (look: Look) => void }> = ({ id, state, onLook }) => {
+  const { region, connections, battleLineNext, flavor } = LOCATIONS[id];
+  const { hasHaven, hasShadowStronghold, friendlyTroops, friendlyFaction, shadowTroops } = state.locations[id];
+  const nazgul = getNazgulCountInRegion(state, region);
+  const searched = getFrodoSearchDiceCount(state, id);
+  const why = [...(shadowTroops ? [enemies(shadowTroops)] : []), ...(nazgul ? [`${nazgul} Nazgûl in the region`] : []), ...(state.eyeRegion === region ? ['the Eye'] : [])];
+  const quests = state.objectives.filter((o) => !o.completed && OBJECTIVES[o.id].location === id);
+  const heroes = state.activeCharacterOrder.filter((h) => state.characters[h].location === id);
   return (
-    <div className="fotf-modal-backdrop" onClick={onClose}>
-      <div
-        className="fotf-help-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Fate of the Fellowship Inspector and Rules"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="fotf-help-header">
-          <div className="fotf-help-title-row">
-            {target.kind === 'location' && (
-              <>
-                <Compass size={18} color="#fbbf24" />
-                <h3>{LOCATIONS[target.locationId].name}</h3>
-                <span className="fotf-pill">{REGIONS[LOCATIONS[target.locationId].region].name}</span>
-              </>
-            )}
-            {target.kind === 'character' && (
-              <>
-                <Shield size={18} color="#fbbf24" />
-                <h3>{CHARACTERS[target.characterId].name}</h3>
-                <span className="fotf-pill">{CHARACTERS[target.characterId].title}</span>
-              </>
-            )}
-            {target.kind === 'card' && (
-              <>
-                <Sparkles size={18} color="#fbbf24" />
-                <h3>{target.card.title}</h3>
-                <span className="fotf-pill">{target.card.kind.toUpperCase()}</span>
-              </>
-            )}
-            {target.kind === 'rules' && (
-              <>
-                <BookOpen size={18} color="#fbbf24" />
-                <h3>Fate of the Fellowship — Guide & Reference</h3>
-              </>
-            )}
-          </div>
-          <button
-            type="button"
-            className="fotf-modal-close"
-            onClick={onClose}
-            aria-label="Close inspector modal"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {target.kind === 'location' && (() => {
-          const def = LOCATIONS[target.locationId];
-          const loc = state.locations[target.locationId];
-          const nazgulCount = getNazgulCountInRegion(state, def.region);
-          const hasEye = state.eyeRegion === def.region;
-          const charsHere = state.activeCharacterOrder.filter(
-            (cid) => state.characters[cid].location === target.locationId
-          );
-          return (
-            <div className="fotf-help-body">
-              <p className="fotf-flavor">{def.flavor}</p>
-              <div className="fotf-inspect-grid">
-                <div className="fotf-inspect-box">
-                  <span className="fotf-inspect-label">Site Status</span>
-                  <div className="fotf-inspect-row">
-                    {loc.hasHaven && (
-                      <>
-                        <img className="fotf-mini-32" src={FOTF_ASSETS.minis.haven} alt="Friendly Haven" />
-                        <strong>Friendly Haven (Prepare & Muster +2)</strong>
-                      </>
-                    )}
-                    {loc.hasShadowStronghold && (
-                      <>
-                        <img className="fotf-mini-32" src={FOTF_ASSETS.minis.stronghold} alt="Shadow Stronghold" />
-                        <strong>Shadow Stronghold (Capture when cleared)</strong>
-                      </>
-                    )}
-                    {!loc.hasHaven && !loc.hasShadowStronghold && (
-                      <strong>{def.id === 'mount-doom' ? 'Mount Doom — Final Ring Objective Site' : 'Open Road / Territory'}</strong>
-                    )}
-                  </div>
-                </div>
-
-                <div className="fotf-inspect-box">
-                  <span className="fotf-inspect-label">Forces Present</span>
-                  <div className="fotf-inspect-row">
-                    <img className="fotf-mini-32" src={getFactionMiniAsset(loc.friendlyFaction)} alt="Friendly troops" />
-                    <span>{loc.friendlyTroops} Friendly {loc.friendlyTroops === 1 ? 'troop' : 'troops'}</span>
-                  </div>
-                  <div className="fotf-inspect-row">
-                    <img className="fotf-mini-32" src={FOTF_ASSETS.minis.shadow} alt="Shadow troops" />
-                    <span>{loc.shadowTroops} Shadow {loc.shadowTroops === 1 ? 'troop' : 'troops'}</span>
-                  </div>
-                </div>
-
-                <div className="fotf-inspect-box">
-                  <span className="fotf-inspect-label">Regional Sauron Presence</span>
-                  <div className="fotf-inspect-row">
-                    <img className="fotf-mini-32" src={FOTF_ASSETS.minis.nazgul} alt="Nazgûl" />
-                    <span>{nazgulCount} {nazgulCount === 1 ? 'Nazgûl' : 'Nazgûl'} patrolling {REGIONS[def.region].name}</span>
-                  </div>
-                  {hasEye && (
-                    <div className="fotf-inspect-row">
-                      <img className="fotf-mini-32" src={FOTF_ASSETS.minis.eye} alt="Eye of Sauron" />
-                      <span className="fotf-text-danger">Eye of Sauron watches this Region (+1 Search die!)</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="fotf-inspect-box">
-                  <span className="fotf-inspect-label">Connected Roads</span>
-                  <div className="fotf-tag-row">
-                    {def.connections.map((cid) => (
-                      <span key={cid} className="fotf-pill">{LOCATIONS[cid].name}</span>
-                    ))}
-                  </div>
-                  {def.battleLineNext && (
-                    <p className="fotf-small-note">
-                      Shadow Battle Line marches toward <strong>{LOCATIONS[def.battleLineNext].name}</strong>.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {charsHere.length > 0 && (
-                <div className="fotf-inspect-heroes">
-                  <span className="fotf-inspect-label">Heroes Here</span>
-                  <div className="fotf-hero-chip-row">
-                    {charsHere.map((cid) => (
-                      <div key={cid} className="fotf-hero-mini-chip">
-                        <img className="fotf-avatar-28" src={FOTF_ASSETS.portraits[cid]} alt={CHARACTERS[cid].name} />
-                        <span>{CHARACTERS[cid].name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {target.kind === 'character' && (() => {
-          const def = CHARACTERS[target.characterId];
-          const cState = state.characters[target.characterId];
-          return (
-            <div className="fotf-help-body">
-              <div className="fotf-char-inspect-layout">
-                <div className="fotf-char-portrait-frame">
-                  <img src={FOTF_ASSETS.portraits[def.id]} alt={def.name} />
-                </div>
-                <div className="fotf-char-inspect-details">
-                  <h4>{def.abilityName} (Once per turn)</h4>
-                  <p>{def.abilitySummary}</p>
-                  <h4>Passive Trait</h4>
-                  <p>{def.passiveSummary}</p>
-                  {cState && (
-                    <p className="fotf-small-note">
-                      Currently at <strong>{LOCATIONS[cState.location].name}</strong> ({REGIONS[LOCATIONS[cState.location].region].name}) · Controlled by{' '}
-                      <strong>{state.players[cState.ownerPlayerIndex]?.name}</strong>.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-
-        {target.kind === 'card' && (
-          <div className="fotf-help-body">
-            <p>{target.card.description}</p>
-            {target.card.region && (
-              <p className="fotf-small-note">
-                Region Affinity: <strong>{REGIONS[target.card.region].name}</strong> (Preparing this card at a Haven in {REGIONS[target.card.region].name} grants an extra bonus token!)
-              </p>
-            )}
-            <div className="fotf-tag-row">
-              {target.card.symbols.map((sym, i) => (
-                <span key={`${sym}-${i}`} className="fotf-symbol-badge">
-                  <img className="fotf-tok-20" src={FOTF_ASSETS.tokens[sym]} alt={SYMBOL_META[sym].label} />
-                  {SYMBOL_META[sym].label}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {target.kind === 'rules' && (
-          <div className="fotf-help-body">
-            <div className="fotf-help-tabs">
-              <button
-                type="button"
-                className={`fotf-tab-btn${tab === 'rules' ? ' is-active' : ''}`}
-                onClick={() => setTab('rules')}
-              >
-                Turn & Rules
-              </button>
-              <button
-                type="button"
-                className={`fotf-tab-btn${tab === 'characters' ? ' is-active' : ''}`}
-                onClick={() => setTab('characters')}
-              >
-                13 Heroes
-              </button>
-              <button
-                type="button"
-                className={`fotf-tab-btn${tab === 'objectives' ? ' is-active' : ''}`}
-                onClick={() => setTab('objectives')}
-              >
-                Objectives
-              </button>
-              <button
-                type="button"
-                className={`fotf-tab-btn${tab === 'dice' ? ' is-active' : ''}`}
-                onClick={() => setTab('dice')}
-              >
-                <Swords size={13} /> Dice & Symbols
-              </button>
-            </div>
-
-            {tab === 'rules' && (
-              <div className="fotf-rules-columns">
-                <section>
-                  <h4>Victory & Defeat</h4>
-                  <ul>
-                    <li><strong>Win:</strong> Complete all assigned Story Objectives, then bring <strong>Frodo & Sam</strong> to <strong>Mount Doom</strong> and complete <em>Destroy the One Ring</em>.</li>
-                    <li><strong>Lose:</strong> The <strong>Hope Track</strong> reaches 0, or the Player Deck runs out when drawing cards.</li>
-                  </ul>
-                  <h4>The 4 + 1 Action Economy</h4>
-                  <ul>
-                    <li>On your turn, take up to <strong>4 actions</strong> with one of your characters (Primary) and <strong>1 action</strong> with your second character (Secondary).</li>
-                    <li>Once you take an action with your Secondary character, your Primary character’s remaining actions end.</li>
-                    <li>Each character also has a <strong>free Once-Per-Turn Ability</strong>, and <strong>Event Cards</strong> cost 0 actions!</li>
-                  </ul>
-                </section>
-                <section>
-                  <h4>6 Core Actions</h4>
-                  <ul>
-                    <li><strong>Travel:</strong> Move 1 step along a road (carrying up to 2 Friendly troops, or 3 for Aragorn/Éomer). Frodo triggers a <strong>Search Roll</strong> if Shadow troops, Nazgûl, or the Eye are present.</li>
-                    <li><strong>Prepare:</strong> At a Friendly Haven, bank a Symbol Token (discard a matching Region card for bonus tokens!).</li>
-                    <li><strong>Muster:</strong> Add 2 Friendly troops at a Haven (or 1 anywhere by spending 1 Valor token).</li>
-                    <li><strong>Attack:</strong> Roll 1–3 Battle Dice (up to Friendly troop count) in a contested space.</li>
-                    <li><strong>Capture:</strong> Liberate a cleared Shadow Stronghold (+1 Hope, converts to a Haven!).</li>
-                    <li><strong>Share (Fellowship):</strong> Trade a card with a teammate at the same location (or same Region for Gandalf).</li>
-                  </ul>
-                  <h4>Dual-Banner Shadow Phase</h4>
-                  <p>
-                    After drawing 2 Player Cards (hand limit 7), draw Shadow Cards equal to the current <strong>Threat Rate</strong>. The banner shown on the back of the next Shadow Deck card dictates whether the drawn card resolves <strong>Crimson March</strong> (troops advance along red arrows toward Havens) or <strong>Obsidian Hunt</strong> (spawn Shadow troops & hunt Frodo with Nazgûl).
-                  </p>
-                </section>
-              </div>
-            )}
-
-            {tab === 'characters' && (
-              <div className="fotf-char-catalog">
-                {CHARACTER_IDS.map((cid) => {
-                  const c = CHARACTERS[cid];
-                  return (
-                    <div key={cid} className="fotf-char-catalog-card">
-                      <img className="fotf-avatar-40" src={FOTF_ASSETS.portraits[cid]} alt={c.name} />
-                      <div>
-                        <strong>{c.name}</strong> <span className="fotf-muted">· {c.title}</span>
-                        <p><strong>{c.abilityName}:</strong> {c.abilitySummary}</p>
-                        <p className="fotf-small-note">{c.passiveSummary}</p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {tab === 'objectives' && (
-              <div className="fotf-obj-catalog">
-                {state.objectives.map((o) => {
-                  const def = OBJECTIVES[o.id];
-                  return (
-                    <div key={o.id} className={`fotf-obj-ref-card${o.completed ? ' is-done' : ''}`}>
-                      <div className="fotf-obj-ref-head">
-                        <strong>{o.completed ? '✓ ' : '★ '}{def.title}</strong>
-                        <span className="fotf-pill">{LOCATIONS[def.location].name}</span>
-                      </div>
-                      <p>{def.summary}</p>
-                      <p className="fotf-flavor">{def.flavor}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {tab === 'dice' && (
-              <div className="fotf-rules-columns">
-                <section>
-                  <h4>4 Fellowship Symbols</h4>
-                  {(['friendship', 'valor', 'cloak', 'ring'] as SymbolType[]).map((sym) => (
-                    <div key={sym} className="fotf-dice-row">
-                      <img className="fotf-tok-24" src={FOTF_ASSETS.tokens[sym]} alt={SYMBOL_META[sym].label} />
-                      <div>
-                        <strong>{SYMBOL_META[sym].label}</strong>
-                        <p>{SYMBOL_META[sym].desc}</p>
-                      </div>
-                    </div>
-                  ))}
-                </section>
-                <section>
-                  <h4>White Battle Dice (Max 3)</h4>
-                  {(['rout', 'exchange', 'overrun', 'nazgul'] as BattleDieFace[]).map((f) => (
-                    <p key={f} className="fotf-small-note">
-                      <strong>{BATTLE_FACE_META[f].label} ({BATTLE_FACE_META[f].badge}):</strong> {BATTLE_FACE_META[f].desc}
-                    </p>
-                  ))}
-                  <h4>Black Search Dice (Max 7)</h4>
-                  {(['slip', 'weary', 'exposed', 'recall'] as SearchDieFace[]).map((f) => (
-                    <p key={f} className="fotf-small-note">
-                      <strong>{SEARCH_FACE_META[f].label} ({SEARCH_FACE_META[f].badge}):</strong> {SEARCH_FACE_META[f].desc}
-                    </p>
-                  ))}
-                </section>
-              </div>
-            )}
-          </div>
-        )}
-
-        {action && (
-          <div className="fotf-help-action">
-            {action.lock && <p className="fotf-ph-reason">{action.lock}</p>}
-            <button
-              type="button"
-              className="fotf-ph-btn is-main"
-              disabled={Boolean(action.lock)}
-              onClick={action.onClick}
-            >
-              {action.label}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    <>
+      <p className="fotf-flavor">{capital(regionInText(region))}. {flavor}</p>
+      <ul className="fotf-legend">
+        {hasHaven && <Row image={FOTF_ASSETS.minis.haven}><b>A Haven.</b> Here heroes collect symbols and call troops. With enemies and none of our troops in it, it falls.</Row>}
+        {hasShadowStronghold && <Row image={FOTF_ASSETS.minis.stronghold}><b>An enemy stronghold.</b> Beat every enemy here, and a hero can free it: then it is a Haven, and you win 1 Hope.</Row>}
+        {friendlyTroops > 0 && <Row image={getFactionMiniAsset(friendlyFaction)}><b>{troops(friendlyTroops)}</b> of ours.</Row>}
+        {shadowTroops > 0 && <Row image={FOTF_ASSETS.minis.shadow}><b>{enemies(shadowTroops)}.</b>{battleLineNext && ` From here they march to ${placeInText(battleLineNext)}.`}</Row>}
+        {shadowTroops === 0 && battleLineNext && <Row image={FOTF_ASSETS.minis.shadow}>Enemies here would march to {placeInText(battleLineNext)}.</Row>}
+        <Row image={FOTF_ASSETS.minis.eye}>{searched ? <><b>{dice(searched)}</b> would search for Frodo and Sam here: {andList(why)}.</> : <><b>Safe</b> for Frodo and Sam: no enemy, no Nazgûl and no Eye here.</>}</Row>
+        {quests.map((o) => <Row key={o.id} image={FOTF_ASSETS.minis.hopeStar}><b>{OBJECTIVES[o.id].title}.</b> {questText(OBJECTIVES[o.id])}</Row>)}
+      </ul>
+      {heroes.length > 0 && (
+        <div className="fotf-links">{heroes.map((h) => <button key={h} type="button" onClick={() => onLook({ kind: 'hero', id: h })}><img src={FOTF_ASSETS.portraits[h]} alt="" />{CHARACTERS[h].name}</button>)}</div>
+      )}
+      <p>Roads to {andList(connections.map(placeInText))}.</p>
+    </>
   );
 };
+
+const Hero: React.FC<{ id: CharacterId; state: FateGameState; me: number | null; onLook: (look: Look) => void }> = ({ id, state, me, onLook }) => {
+  const { title, abilityName, abilitySummary, passiveSummary } = CHARACTERS[id];
+  const { ownerPlayerIndex, location, abilityUsedThisTurn } = state.characters[id];
+  const owner = state.players[ownerPlayerIndex];
+  return (
+    <>
+      <div className="fotf-portrait">
+        <img src={FOTF_ASSETS.portraits[id]} alt="" />
+        <div>
+          <p className="fotf-flavor">{title}</p>
+          <p><b>{abilityName}{abilityUsedThisTurn && ' (used this turn)'}</b><br />{abilitySummary}</p>
+          <p>{passiveSummary}</p>
+        </div>
+      </div>
+      <p>{owner.index === me ? `You lead ${heroInText(id)}.` : `${owner.name} leads ${heroInText(id)}.`}</p>
+      <div className="fotf-links"><button type="button" onClick={() => onLook({ kind: 'place', id: location })}>At {placeInText(location)}</button></div>
+    </>
+  );
+};
+
+export const FateHelpCard: React.FC<{
+  look: Look; state: FateGameState; me: number | null; deeds: readonly LookDeed[]; onLook: (look: Look) => void; onClose: () => void;
+}> = ({ look, state, me, deeds, onLook, onClose }) => {
+  const title = look.kind === 'place' ? LOCATIONS[look.id].name : look.kind === 'hero' ? CHARACTERS[look.id].name : look.kind === 'quest' ? OBJECTIVES[look.id].title : look.card.title;
+  const quest = look.kind === 'quest' ? OBJECTIVES[look.id] : null;
+  return (
+    <Page title={title} onClose={onClose}>
+      {look.kind === 'place' && <Place id={look.id} state={state} onLook={onLook} />}
+      {look.kind === 'hero' && <Hero id={look.id} state={state} me={me} onLook={onLook} />}
+      {quest && (
+        <>
+          <p className="fotf-flavor">{quest.flavor}</p>
+          <p>{questText(quest)} It takes 1 action.</p>
+          <p>{quest.isFinal ? 'That wins the game.' : `You win ${questWon(quest)}.`}</p>
+          <div className="fotf-links"><button type="button" onClick={() => onLook({ kind: 'place', id: quest.location })}>{capital(placeInText(quest.location))}</button></div>
+        </>
+      )}
+      {look.kind === 'card' && (
+        <>
+          {look.card.kind === 'region' && <CardSymbols card={look.card} />}
+          <p>{cardText(look.card)}</p>
+        </>
+      )}
+      {deeds.length > 0 && (
+        <div className="fotf-deeds">
+          {deeds.map(({ label, lock, onGo }) => (
+            <React.Fragment key={label}>
+              {lock && <p>{lock}</p>}
+              <button type="button" className="fotf-btn is-go" disabled={Boolean(lock)} onClick={onGo}>{label}</button>
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+    </Page>
+  );
+};
+
+/** All the rules, for whoever wants to know them before or during a match. */
+export const FateRules: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+  <Page title="All the rules" wide onClose={onClose}>
+    <h3>How you win, and how you lose</h3>
+    <p>You all play together against the Shadow. Finish every quest with a star, then bring Frodo and Sam to Mount Doom and pay 2 Rings and 1 Cloak: the Ring is destroyed, and you have won.</p>
+    <p>You lose when Hope is at 0, or when somebody has to draw a card and the deck is empty.</p>
+
+    <h3>Your turn</h3>
+    <ul>
+      <li>One of your heroes takes up to 4 actions, then another one of yours takes 1. As soon as the second one starts, the first one is done.</li>
+      <li>Every hero also has an ability that is free, once in each turn. Cards that say “Free to play” cost no action either.</li>
+      <li>Then you draw 2 cards. More than 7 in your hand are too many: you put the others away.</li>
+      <li>Then the Shadow moves: you turn over 2 to 4 Shadow cards.</li>
+    </ul>
+
+    <h3>What a hero can do for 1 action</h3>
+    <ul>
+      <li><b>Travel</b> along a road to the next place, with up to 2 troops from here. Aragorn and Éomer lead up to 3.</li>
+      <li><b>Collect</b> in a Haven: take 1 symbol of your choice, or trade a card for its symbols. You get 1 more if the Haven is in the region of the card.</li>
+      <li><b>Call troops:</b> 2 come to a Haven. Anywhere else 1 comes, and that costs 1 Valor.</li>
+      <li><b>Fight</b> with one die for each of our troops at the place, up to 3.</li>
+      <li><b>Free a stronghold</b> with no enemy left in it. It takes one of our troops there, or 1 Valor. The place is a Haven from then on, and you win 1 Hope.</li>
+      <li><b>Give a card</b> to somebody whose hero is at the same place. For Gandalf the same region is close enough.</li>
+      <li><b>Finish a quest</b> at its place. Your symbols pay for it, and cards from your hand pay what is missing. The winnings go to you, and the Hope to everybody.</li>
+    </ul>
+
+    <h3>When Frodo and Sam travel</h3>
+    <p>Dice search for them where they arrive: 1 for each enemy at the place, 1 for each Nazgûl in the region, and 1 if the Eye looks there. Each Cloak you pay takes one away. A Ring, or Sam once in a turn, rolls a die again. Frodo can also put on the Ring: that costs 1 Hope, and then no die can hurt him.</p>
+    <ul className="fotf-legend">{(Object.keys(SEARCH_FACES) as SearchDieFace[]).map((f) => <Row key={f} image={SEARCH_FACES[f].image}><b>{SEARCH_FACES[f].sides} of 6 sides:</b> {SEARCH_FACES[f].rule}</Row>)}</ul>
+
+    <h3>In a battle</h3>
+    <p>1 Valor is one more hit, and 1 Ring rolls a die again.</p>
+    <ul className="fotf-legend">{(Object.keys(BATTLE_FACES) as BattleDieFace[]).map((f) => <Row key={f} image={BATTLE_FACES[f].image}><b>{BATTLE_FACES[f].sides} of 6 sides:</b> {BATTLE_FACES[f].rule}</Row>)}</ul>
+
+    <h3>The Shadow cards</h3>
+    <p>The back of the next card shows what comes. <b>Enemies march:</b> they go one place along the red arrow and fight our troops there, one for one. If nobody is there to march, new ones come. <b>New enemies:</b> they come to the place on the card, and often a Nazgûl flies one region toward Frodo. Some cards also turn the Eye to their region.</p>
+    <p>A Haven with enemies and none of our troops falls: 2 Hope lost, and it is an enemy stronghold until somebody frees it.</p>
+    <p><b>The Skies Darken</b> lies among your own cards, 4 to 6 times. The Eye and a Nazgûl go to one region, 2 enemies come, and if Frodo and Sam are in that region you lose 1 Hope. The Shadow gets faster, and the Shadow cards that were used come back on top.</p>
+
+    <h3>The symbols</h3>
+    <ul className="fotf-legend">{SYMBOLS.map((s) => <Row key={s} image={FOTF_ASSETS.tokens[s]}><b>{SYMBOL_META[s].label}.</b> {SYMBOL_META[s].desc}</Row>)}</ul>
+
+    <h3>The heroes</h3>
+    <ul className="fotf-legend is-heroes">{CHARACTER_IDS.map((h) => <Row key={h} image={FOTF_ASSETS.portraits[h]}><b>{CHARACTERS[h].name}.</b> {CHARACTERS[h].abilitySummary} {CHARACTERS[h].passiveSummary} Starts at {placeInText(CHARACTERS[h].startLocation)}.</Row>)}</ul>
+  </Page>
+);

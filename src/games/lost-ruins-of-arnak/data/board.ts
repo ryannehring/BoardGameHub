@@ -60,10 +60,10 @@ export interface SiteTileDef {
 export const SITE_TILES: SiteTileDef[] = [
   { id: 's1800', level: 1, effect: [{ k: 'draw', n: 1 }, g({ coin: 1, tablet: 1 })], text: 'Draw a card, gain a coin and a tablet.' },
   { id: 's1801', level: 1, effect: [g({ tablet: 1, arrowhead: 1 })], text: 'Gain a tablet and an arrowhead.' },
-  { id: 's1802', level: 1, effect: [{ k: 'fear' }, g({ tablet: 1, jewel: 1 })], text: 'Gain Fear, a tablet and a jewel.' },
-  { id: 's1803', level: 1, effect: [{ k: 'choose', labels: ['2 compasses', 'Gain an item (free)'], options: [[g({ compass: 2 })], [{ k: 'gainCard', kind: 'item' }]] }], text: 'Gain 2 compasses OR gain an item for free.' },
+  { id: 's1802', level: 1, effect: [{ k: 'fear' }, g({ tablet: 1, jewel: 1 })], text: 'Gain a Fear card, a tablet and a jewel.' },
+  { id: 's1803', level: 1, effect: [{ k: 'choose', labels: ['2 compasses', 'An item for free'], options: [[g({ compass: 2 })], [{ k: 'gainCard', kind: 'item' }]] }], text: 'Gain 2 compasses, or take an item for free.' },
   { id: 's1804', level: 1, effect: [g({ coin: 1, arrowhead: 1 })], text: 'Gain a coin and an arrowhead.' },
-  { id: 's1805', level: 1, effect: [{ k: 'fear' }, g({ compass: 1, jewel: 1 })], text: 'Gain Fear, a compass and a jewel.' },
+  { id: 's1805', level: 1, effect: [{ k: 'fear' }, g({ compass: 1, jewel: 1 })], text: 'Gain a Fear card, a compass and a jewel.' },
   { id: 's1806', level: 1, effect: [g({ jewel: 1 })], text: 'Gain a jewel.' },
   { id: 's1807', level: 1, effect: [{ k: 'draw', n: 1 }, g({ arrowhead: 1 })], text: 'Draw a card and gain an arrowhead.' },
   { id: 's1808', level: 1, effect: [g({ compass: 1, arrowhead: 1 })], text: 'Gain a compass and an arrowhead.' },
@@ -72,7 +72,7 @@ export const SITE_TILES: SiteTileDef[] = [
   { id: 's1602', level: 2, effect: [g({ tablet: 2, jewel: 1 })], text: 'Gain 2 tablets and a jewel.' },
   { id: 's1603', level: 2, effect: [g({ coin: 1, compass: 1, tablet: 1, arrowhead: 1 })], text: 'Gain a coin, a compass, a tablet and an arrowhead.' },
   { id: 's1604', level: 2, effect: [{ k: 'draw', n: 1 }, g({ tablet: 1, jewel: 1 })], text: 'Draw a card, gain a tablet and a jewel.' },
-  { id: 's1605', level: 2, effect: [{ k: 'fear' }, g({ tablet: 2, arrowhead: 2 })], text: 'Gain Fear, 2 tablets and 2 arrowheads.' },
+  { id: 's1605', level: 2, effect: [{ k: 'fear' }, g({ tablet: 2, arrowhead: 2 })], text: 'Gain a Fear card, 2 tablets and 2 arrowheads.' },
   { id: 's1606', level: 2, effect: [g({ compass: 2, jewel: 1 })], text: 'Gain 2 compasses and a jewel.' },
 ];
 
@@ -93,29 +93,29 @@ export interface GuardianDef {
 
 export const GUARDIANS: GuardianDef[] = [
   { id: 'g1301', name: 'Scorpion', cost: { compass: 1, arrowhead: 1 }, travel: [], useUp: true, boon: [{ k: 'draw', n: 1 }], boonText: 'Draw a card' },
-  { id: 'g1302', name: 'Stone Owl', cost: { tablet: 3 }, travel: [], boonTravel: 'plane', boonText: 'Plane travel' },
-  { id: 'g1303', name: 'Ruby Phoenix', cost: { jewel: 1 }, travel: ['boot'], boonTravel: 'plane', boonText: 'Plane travel' },
-  { id: 'g1304', name: 'Crimson Panther', cost: { compass: 2, arrowhead: 1 }, travel: [], boonTravel: 'ship', boonText: 'Ship travel' },
+  { id: 'g1302', name: 'Stone Owl', cost: { tablet: 3 }, travel: [], boonTravel: 'plane', boonText: 'A plane ✈️ for a way' },
+  { id: 'g1303', name: 'Ruby Phoenix', cost: { jewel: 1 }, travel: ['boot'], boonTravel: 'plane', boonText: 'A plane ✈️ for a way' },
+  { id: 'g1304', name: 'Crimson Panther', cost: { compass: 2, arrowhead: 1 }, travel: [], boonTravel: 'ship', boonText: 'A ship ⛴️ for a way' },
   { id: 'g1305', name: 'Ant Swarm', cost: { compass: 1 }, travel: ['boot', 'boot'], boon: [{ k: 'exile' }], boonText: 'Exile a card' },
   { id: 'g1306', name: 'Feathered Drake', cost: { arrowhead: 1 }, travel: ['plane'], boon: [{ k: 'exile' }], boonText: 'Exile a card' },
   { id: 'g1307', name: 'Web Weaver', cost: { coin: 1, arrowhead: 1 }, travel: [], useUp: true, boon: [{ k: 'exile' }], boonText: 'Exile a card' },
-  { id: 'g1308', name: 'Armored Beetle', cost: { coin: 2, arrowhead: 1 }, travel: [], boonTravel: 'car', boonText: 'Car travel' },
+  { id: 'g1308', name: 'Armored Beetle', cost: { coin: 2, arrowhead: 1 }, travel: [], boonTravel: 'car', boonText: 'A car 🚙 for a way' },
   { id: 'g1309', name: 'Horned Lizard', cost: { tablet: 1, arrowhead: 1 }, travel: ['boot'], boon: [{ k: 'exile' }], boonText: 'Exile a card' },
-  { id: 'g1310', name: 'Swamp Toad', cost: { arrowhead: 1 }, travel: ['car'], boonTravel: 'ship', boonText: 'Ship travel' },
-  { id: 'g1400', name: 'River Boar', cost: { arrowhead: 1 }, travel: ['ship'], boonTravel: 'car', boonText: 'Car travel' },
-  { id: 'g1401', name: 'Maned Tusker', cost: { coin: 1, arrowhead: 1 }, travel: ['boot'], boonTravel: 'car', boonText: 'Car travel' },
+  { id: 'g1310', name: 'Swamp Toad', cost: { arrowhead: 1 }, travel: ['car'], boonTravel: 'ship', boonText: 'A ship ⛴️ for a way' },
+  { id: 'g1400', name: 'River Boar', cost: { arrowhead: 1 }, travel: ['ship'], boonTravel: 'car', boonText: 'A car 🚙 for a way' },
+  { id: 'g1401', name: 'Maned Tusker', cost: { coin: 1, arrowhead: 1 }, travel: ['boot'], boonTravel: 'car', boonText: 'A car 🚙 for a way' },
   { id: 'g1402', name: 'Crimson Wyvern', cost: { arrowhead: 1 }, travel: ['plane'], boon: [{ k: 'exile' }], boonText: 'Exile a card' },
-  { id: 'g1403', name: 'Gilded Fiend', cost: { coin: 4 }, travel: [], boon: [{ k: 'trade' }], boonText: 'Make a trade' },
-  { id: 'g1404', name: 'Jungle Serpent', cost: { compass: 1, coin: 1, arrowhead: 1 }, travel: [], boonTravel: 'ship', boonText: 'Ship travel' },
+  { id: 'g1403', name: 'Gilded Fiend', cost: { coin: 4 }, travel: [], boon: [{ k: 'trade' }], boonText: 'Swap a tablet for an arrowhead, or an arrowhead for a jewel' },
+  { id: 'g1404', name: 'Jungle Serpent', cost: { compass: 1, coin: 1, arrowhead: 1 }, travel: [], boonTravel: 'ship', boonText: 'A ship ⛴️ for a way' },
 ];
 
-export const IDOL_REWARD: Record<IdolType, { effect: Effect[]; text: string; image: string }> = {
-  coin: { effect: [g({ coin: 1 })], text: 'Gain a coin', image: 'i58000' },
-  compass: { effect: [g({ compass: 1 })], text: 'Gain a compass', image: 'i58001' },
-  tablet: { effect: [g({ tablet: 1 })], text: 'Gain a tablet', image: 'i58002' },
-  exile: { effect: [{ k: 'exile' }], text: 'Exile a card', image: 'i58003' },
-  trade: { effect: [{ k: 'trade' }], text: 'Make a trade', image: 'i58004' },
-  refresh: { effect: [{ k: 'refresh', n: 1 }], text: 'Refresh an assistant', image: 'i58005' },
+export const IDOL_REWARD: Record<IdolType, { effect: Effect[] }> = {
+  coin: { effect: [g({ coin: 1 })] },
+  compass: { effect: [g({ compass: 1 })] },
+  tablet: { effect: [g({ tablet: 1 })] },
+  exile: { effect: [{ k: 'exile' }] },
+  trade: { effect: [{ k: 'trade' }] },
+  refresh: { effect: [{ k: 'refresh', n: 1 }] },
 };
 
 export const IDOL_POOL: IdolType[] = [
@@ -151,17 +151,17 @@ const side = (labels: string[], options: Effect[][], free = true): AssistantSide
 
 export const ASSISTANTS: AssistantDef[] = [
   { id: 'a601', name: 'Linguist', silver: side(['Gain a tablet'], [[g({ tablet: 1 })]]), gold: side(['Gain a coin and a tablet'], [[g({ coin: 1, tablet: 1 })]]) },
-  { id: 'a602', name: 'Excavator', silver: side(['Pay a boot travel → gain an arrowhead'], [[{ k: 'payTravel', icons: ['boot'], then: [g({ arrowhead: 1 })] }]]), gold: side(['Gain an arrowhead'], [[g({ arrowhead: 1 })]]) },
+  { id: 'a602', name: 'Excavator', silver: side(['Pay a boot 🥾 → gain an arrowhead'], [[{ k: 'payTravel', icons: ['boot'], then: [g({ arrowhead: 1 })] }]]), gold: side(['Gain an arrowhead'], [[g({ arrowhead: 1 })]]) },
   { id: 'a603', name: 'Collector', silver: side(['Pay a coin → gain an arrowhead'], [[{ k: 'pay', r: { coin: 1 }, then: [g({ arrowhead: 1 })] }]]), gold: side(['Pay a coin → gain an arrowhead or a jewel'], [[{ k: 'pay', r: { coin: 1 }, then: [{ k: 'choose', labels: ['Arrowhead', 'Jewel'], options: [[g({ arrowhead: 1 })], [g({ jewel: 1 })]] }] }]]) },
   { id: 'a604', name: 'Field Medic', silver: side(['Exile a card'], [[{ k: 'exile' }]]), gold: side(['Gain a compass and exile a card'], [[g({ compass: 1 }), { k: 'exile' }]]) },
   { id: 'a605', name: 'Porter', silver: side(['Draw a card, then use up a card'], [[{ k: 'draw', n: 1 }, { k: 'useUp', then: [], required: true }]]), gold: side(['Draw a card'], [[{ k: 'draw', n: 1 }]]) },
-  { id: 'a606', name: 'Pilot', silver: side(['Gain a coin', 'Plane travel'], [[g({ coin: 1 })], [{ k: 'travel', icons: ['plane'] }]]), gold: side(['Gain 2 coins', '2 plane travel'], [[g({ coin: 2 })], [{ k: 'travel', icons: ['plane', 'plane'] }]]) },
-  { id: 'a607', name: 'Driver', silver: side(['Gain a compass', 'Car travel'], [[g({ compass: 1 })], [{ k: 'travel', icons: ['car'] }]]), gold: side(['Gain a coin and a compass', '2 car travel'], [[g({ coin: 1, compass: 1 })], [{ k: 'travel', icons: ['car', 'car'] }]]) },
-  { id: 'a608', name: 'Sea Captain', silver: side(['Gain a compass', 'Ship travel'], [[g({ compass: 1 })], [{ k: 'travel', icons: ['ship'] }]]), gold: side(['Gain a coin and a compass', '2 ship travel'], [[g({ coin: 1, compass: 1 })], [{ k: 'travel', icons: ['ship', 'ship'] }]]) },
-  { id: 'a609', name: 'Quartermaster', silver: side(['Buy an item or artifact with a discount of 1'], [[{ k: 'buy', kind: 'either', discount: 1 }]], false), gold: side(['Buy an item or artifact with a discount of 2'], [[{ k: 'buy', kind: 'either', discount: 2 }]], false) },
-  { id: 'a610', name: 'Trader', silver: side(['Make a trade'], [[{ k: 'trade' }]]), gold: side(['Make a trade and gain a compass'], [[{ k: 'trade' }, g({ compass: 1 })]]) },
+  { id: 'a606', name: 'Pilot', silver: side(['Gain a coin', 'A plane ✈️ for a way'], [[g({ coin: 1 })], [{ k: 'travel', icons: ['plane'] }]]), gold: side(['Gain 2 coins', '2 planes ✈️ for a way'], [[g({ coin: 2 })], [{ k: 'travel', icons: ['plane', 'plane'] }]]) },
+  { id: 'a607', name: 'Driver', silver: side(['Gain a compass', 'A car 🚙 for a way'], [[g({ compass: 1 })], [{ k: 'travel', icons: ['car'] }]]), gold: side(['Gain a coin and a compass', '2 cars 🚙 for a way'], [[g({ coin: 1, compass: 1 })], [{ k: 'travel', icons: ['car', 'car'] }]]) },
+  { id: 'a608', name: 'Sea Captain', silver: side(['Gain a compass', 'A ship ⛴️ for a way'], [[g({ compass: 1 })], [{ k: 'travel', icons: ['ship'] }]]), gold: side(['Gain a coin and a compass', '2 ships ⛴️ for a way'], [[g({ coin: 1, compass: 1 })], [{ k: 'travel', icons: ['ship', 'ship'] }]]) },
+  { id: 'a609', name: 'Quartermaster', silver: side(['Buy a card for 1 less'], [[{ k: 'buy', kind: 'either', discount: 1 }]], false), gold: side(['Buy a card for 2 less'], [[{ k: 'buy', kind: 'either', discount: 2 }]], false) },
+  { id: 'a610', name: 'Trader', silver: side(['Swap a tablet for an arrowhead, or an arrowhead for a jewel'], [[{ k: 'trade' }]]), gold: side(['Swap a tablet for an arrowhead or an arrowhead for a jewel, and gain a compass'], [[{ k: 'trade' }, g({ compass: 1 })]]) },
   { id: 'a611', name: 'Scout', silver: side(['Gain a compass'], [[g({ compass: 1 })]]), gold: side(['Gain 2 compasses'], [[g({ compass: 2 })]]) },
-  { id: 'a703', name: 'Prospector', silver: side(['Gain a coin and boot travel'], [[g({ coin: 1 }), { k: 'travel', icons: ['boot'] }]]), gold: side(['Gain 3 coins'], [[g({ coin: 3 })]]) },
+  { id: 'a703', name: 'Prospector', silver: side(['Gain a coin, and a boot 🥾 for a way'], [[g({ coin: 1 }), { k: 'travel', icons: ['boot'] }]]), gold: side(['Gain 3 coins'], [[g({ coin: 3 })]]) },
 ];
 
 export interface ResearchSpaceDef {
@@ -229,20 +229,20 @@ export const RESEARCH_ROWS: ResearchRowDef[] = [
   { row: 0, glassPoints: 0, bookPoints: 0, glass: [], book: [], glassText: '', bookText: '' },
   { row: 1, glassPoints: 1, bookPoints: 0, glass: [g({ coin: 1 })], book: [{ k: 'gainAssistant' }], glassText: 'Gain a coin', bookText: 'Gain an assistant' },
   { row: 2, glassPoints: 2, bookPoints: 1, glass: [g({ compass: 1 })], book: [{ k: 'gainAssistant' }], glassText: 'Gain a compass', bookText: 'Gain an assistant' },
-  { row: 3, glassPoints: 4, bookPoints: 2, glass: [g({ compass: 1 })], book: [{ k: 'upgradeAssistant' }], glassText: 'Gain a compass', bookText: 'Upgrade an assistant' },
-  { row: 4, glassPoints: 6, bookPoints: 4, glass: [g({ compass: 1 })], book: [{ k: 'upgradeAssistant' }], glassText: 'Gain a compass', bookText: 'Upgrade an assistant' },
+  { row: 3, glassPoints: 4, bookPoints: 2, glass: [g({ compass: 1 })], book: [{ k: 'upgradeAssistant' }], glassText: 'Gain a compass', bookText: 'Turn an assistant to gold: stronger, and ready again' },
+  { row: 4, glassPoints: 6, bookPoints: 4, glass: [g({ compass: 1 })], book: [{ k: 'upgradeAssistant' }], glassText: 'Gain a compass', bookText: 'Turn an assistant to gold: stronger, and ready again' },
   { row: 5, glassPoints: 9, bookPoints: 6, glass: [g({ compass: 1 })], book: [g({ compass: 3 })], glassText: 'Gain a compass', bookText: 'Gain 3 compasses' },
-  { row: 6, glassPoints: 12, bookPoints: 8, glass: [{ k: 'draw', n: 1 }], book: [{ k: 'gainCard', kind: 'artifact' }], glassText: 'Draw a card', bookText: 'Gain an artifact (free)' },
-  { row: 7, glassPoints: 16, bookPoints: 10, glass: [g({ compass: 1 })], book: [{ k: 'overcomeFree' }], glassText: 'Gain a compass', bookText: 'Overcome a guardian (free)' },
+  { row: 6, glassPoints: 12, bookPoints: 8, glass: [{ k: 'draw', n: 1 }], book: [{ k: 'gainCard', kind: 'artifact' }], glassText: 'Draw a card', bookText: 'Take an artifact for free' },
+  { row: 7, glassPoints: 16, bookPoints: 10, glass: [g({ compass: 1 })], book: [{ k: 'overcomeFree' }], glassText: 'Gain a compass', bookText: 'Overcome a guardian beside you for free' },
 ];
 
 export const SNAKE_RESEARCH_ROWS: ResearchRowDef[] = [
   { row: 0, glassPoints: 0, bookPoints: 0, glass: [], book: [], glassText: '', bookText: '' },
   { row: 1, glassPoints: 1, bookPoints: 0, glass: [g({ coin: 1 })], book: [{ k: 'gainAssistant' }], glassText: 'Gain a coin', bookText: 'Gain an assistant' },
   { row: 2, glassPoints: 2, bookPoints: 3, glass: [g({ coin: 2 })], book: [{ k: 'exile' }], glassText: 'Gain 2 coins', bookText: 'Exile a card' },
-  { row: 3, glassPoints: 3, bookPoints: 4, glass: [{ k: 'draw', n: 1 }], book: [{ k: 'upgradeAssistant' }], glassText: 'Draw a card', bookText: 'Upgrade an assistant' },
-  { row: 4, glassPoints: 4, bookPoints: 5, glass: [{ k: 'rescueAssistant' }], book: [{ k: 'gainCard', kind: 'artifact' }], glassText: 'Rescue an assistant (exhausted)', bookText: 'Gain an artifact (free)' },
-  { row: 5, glassPoints: 5, bookPoints: 8, glass: [{ k: 'upgradeAssistant' }], book: [{ k: 'refresh', n: 1 }], glassText: 'Upgrade an assistant', bookText: 'Refresh an assistant' },
+  { row: 3, glassPoints: 3, bookPoints: 4, glass: [{ k: 'draw', n: 1 }], book: [{ k: 'upgradeAssistant' }], glassText: 'Draw a card', bookText: 'Turn an assistant to gold: stronger, and ready again' },
+  { row: 4, glassPoints: 4, bookPoints: 5, glass: [{ k: 'rescueAssistant' }], book: [{ k: 'gainCard', kind: 'artifact' }], glassText: 'Rescue an assistant, who can help from the next round on', bookText: 'Take an artifact for free' },
+  { row: 5, glassPoints: 5, bookPoints: 8, glass: [{ k: 'upgradeAssistant' }], book: [{ k: 'refresh', n: 1 }], glassText: 'Turn an assistant to gold: stronger, and ready again', bookText: 'Make a used assistant ready again' },
   { row: 6, glassPoints: 10, bookPoints: 12, glass: [{ k: 'fear' }], book: [{ k: 'draw', n: 1 }], glassText: 'Gain a Fear card', bookText: 'Draw a card' },
   { row: 7, glassPoints: 15, bookPoints: 15, glass: [{ k: 'fear' }], book: [g({ jewel: 1 })], glassText: 'Gain a Fear card', bookText: 'Gain a jewel' },
 ];
@@ -256,7 +256,7 @@ export const BONUS_POOL: BonusType[] = ([] as BonusType[]).concat(
 export const BONUS_EFFECT: Record<BonusType, { effect: Effect[]; text: string }> = {
   draw: { effect: [{ k: 'draw', n: 1 }], text: 'Draw a card' },
   compass: { effect: [g({ compass: 1 })], text: 'Gain a compass' },
-  trade: { effect: [{ k: 'trade' }], text: 'Make a trade' },
+  trade: { effect: [{ k: 'trade' }], text: 'Swap a tablet for an arrowhead, or an arrowhead for a jewel' },
   tablet: { effect: [g({ tablet: 1 })], text: 'Gain a tablet' },
   exile: { effect: [{ k: 'exile' }], text: 'Exile a card' },
   coin: { effect: [g({ coin: 1 })], text: 'Gain a coin' },
@@ -321,27 +321,27 @@ export interface RivalTileDef {
 }
 
 export const RIVAL_TILES: RivalTileDef[] = [
-  { id: 'r59200', color: 'arch', action: 'dig', resource: 'coin', text: 'Rival digs at a site that offers coins.' },
-  { id: 'r59201', color: 'arch', action: 'dig', resource: 'tablet', text: 'Rival digs at a site that offers tablets.' },
-  { id: 'r59202', color: 'arch', action: 'dig', resource: 'jewel', text: 'Rival digs at a site that offers jewels.' },
-  { id: 'r59300', color: 'arch', action: 'dig', resource: 'compass', text: 'Rival digs at a site that offers compasses.' },
-  { id: 'r59301', color: 'arch', action: 'dig', resource: 'arrowhead', text: 'Rival digs at a site that offers arrowheads.' },
+  { id: 'r59200', color: 'arch', action: 'dig', resource: 'coin', text: 'It goes to a site that brings coins.' },
+  { id: 'r59201', color: 'arch', action: 'dig', resource: 'tablet', text: 'It goes to a site that brings tablets.' },
+  { id: 'r59202', color: 'arch', action: 'dig', resource: 'jewel', text: 'It goes to a site that brings jewels.' },
+  { id: 'r59300', color: 'arch', action: 'dig', resource: 'compass', text: 'It goes to a site that brings compasses.' },
+  { id: 'r59301', color: 'arch', action: 'dig', resource: 'arrowhead', text: 'It goes to a site that brings arrowheads.' },
   {
-    id: 'r5503', color: 'green', action: 'discover', text: 'Rival discovers a site (I: L1 + guardian, II: L1, III: L1 + guardian, IV: L2, V: nothing).',
+    id: 'r5503', color: 'green', action: 'discover', text: 'It discovers a site: on level 1 in rounds 1 to 3, on level 2 in round 4. In rounds 1 and 3 a guardian wakes up. In round 5 it does nothing.',
     discover: [{ level: 1, guardian: true }, { level: 1, guardian: false }, { level: 1, guardian: true }, { level: 2, guardian: false }, { level: 0, guardian: false }],
   },
   {
-    id: 'r5504', color: 'red', action: 'discover', text: 'Rival discovers a site (I: L1, II: L1 + guardian, III: L1, IV: L2 + guardian, V: L2).',
+    id: 'r5504', color: 'red', action: 'discover', text: 'It discovers a site: on level 1 in rounds 1 to 3, on level 2 later. In rounds 2 and 4 a guardian wakes up.',
     discover: [{ level: 1, guardian: false }, { level: 1, guardian: true }, { level: 1, guardian: false }, { level: 2, guardian: true }, { level: 2, guardian: false }],
   },
-  { id: 'r5507', color: 'green', action: 'item', text: 'Rival takes the item with the lowest point value.' },
-  { id: 'r5505', color: 'red', action: 'item', text: 'Rival takes the item with the highest point value.' },
-  { id: 'r5510', color: 'green', action: 'artifact', text: 'Rival takes the artifact with the lowest point value.' },
-  { id: 'r5506', color: 'red', action: 'artifact', text: 'Rival takes the artifact with the highest point value.' },
-  { id: 'r5509', color: 'green', action: 'research', text: 'Rival researches and removes an assistant from the supply board (nothing in round V).' },
-  { id: 'r5602', color: 'red', action: 'research', text: 'Rival researches and removes an assistant from the supply board.' },
-  { id: 'r5604', color: 'green', action: 'guardian', text: 'Rival overcomes a guardian at a site it occupies, otherwise researches (nothing in round V).' },
-  { id: 'r5603', color: 'red', action: 'guardian', text: 'Rival overcomes a guardian at a site it occupies, otherwise researches.' },
+  { id: 'r5507', color: 'green', action: 'item', text: 'It takes the item with the fewest points.' },
+  { id: 'r5505', color: 'red', action: 'item', text: 'It takes the item with the most points.' },
+  { id: 'r5510', color: 'green', action: 'artifact', text: 'It takes the artifact with the fewest points.' },
+  { id: 'r5506', color: 'red', action: 'artifact', text: 'It takes the artifact with the most points.' },
+  { id: 'r5509', color: 'green', action: 'research', text: 'It researches, and takes an assistant out of the offer. In round 5 it does nothing.' },
+  { id: 'r5602', color: 'red', action: 'research', text: 'It researches, and takes an assistant out of the offer.' },
+  { id: 'r5604', color: 'green', action: 'guardian', text: 'It overcomes a guardian beside it. With none there, it researches. In round 5 it does nothing.' },
+  { id: 'r5603', color: 'red', action: 'guardian', text: 'It overcomes a guardian beside it. With none there, it researches.' },
 ];
 
 export function rivalTile(id: string): RivalTileDef {

@@ -1,6 +1,7 @@
 import { createSeededRng, shuffleArray } from '../../hub/random';
-import { ALL_ANIMALS, ALL_HABITATS } from './assets';
-import { HABITAT_TILES, HEX_DIRS, STARTER_TILES, getScoringCard } from './data';
+import { distinctNames } from '../../hub/words';
+import { ALL_ANIMALS, ALL_HABITATS, ANIMAL_META, HABITAT_META } from './assets';
+import { HABITAT_TILES, HEX_DIRS, STARTER_TILES } from './data';
 import type {
   Animal,
   AxialCoord,
@@ -11,10 +12,13 @@ import type {
   CascadiaState,
   CorridorBreakdown,
   Habitat,
+  HabitatTileDef,
   HexEdges,
   MarketPair,
   PlacedTile,
   PlayerScoreBreakdown,
+  PointKind,
+  Points,
   ScoringVariant,
 } from './types';
 
@@ -73,6 +77,37 @@ export function getLegalTokenCoords(board: Record<string, PlacedTile>, token: An
   return out.sort((a, b) => a.r - b.r || a.q - b.q);
 }
 
+/** The board with one more tile on it. */
+export function withTile(board: Record<string, PlacedTile>, def: HabitatTileDef, q: number, r: number, rotation: number): Record<string, PlacedTile> {
+  const key = coordKey(q, r);
+  const turned = ((rotation % 6) + 6) % 6;
+  return {
+    ...board,
+    [key]: {
+      key,
+      q,
+      r,
+      tileDefId: def.id,
+      isStarter: false,
+      rotation: turned,
+      edges: rotateEdges(def.edges, turned),
+      animals: [...def.animals],
+      keystone: def.keystone,
+      image: def.image,
+      token: null,
+    },
+  };
+}
+
+export const countAnimals = (board: Record<string, PlacedTile>): number => Object.values(board).filter((t) => t.token).length;
+
+/** The board with an animal on one of its tiles. */
+export const withAnimal = (board: Record<string, PlacedTile>, key: string, animal: Animal): Record<string, PlacedTile> =>
+  ({ ...board, [key]: { ...board[key], token: animal, tokenNo: countAnimals(board) } });
+
+/** "forest-river", "mountain". */
+export const tileWords = (def: Pick<HabitatTileDef, 'edges'>): string => [...new Set(def.edges)].map((h) => HABITAT_META[h].one).join('-');
+
 function buildFullTileBag(): number[] {
   const bag: number[] = [];
   for (const def of HABITAT_TILES) {
@@ -110,13 +145,15 @@ export function getMarketOverpopulation(market: MarketPair[]): { animal: Animal;
   return null;
 }
 
-function pushLog(state: CascadiaState, playerId: string, playerName: string, text: string): void {
+function pushLog(state: CascadiaState, playerId: string, playerName: string, text: string, seat = false): void {
+  const by = seat ? 'seat' : state.players.find((p) => p.id === playerId)?.standIn ? 'computer' : null;
   state.log.push({
     id: state.nextLogId++,
     turn: state.round,
     playerId,
     playerName,
     text,
+    ...(by && { by }),
   });
 }
 
@@ -144,50 +181,28 @@ function makeStarterBoard(starterId: number): Record<string, PlacedTile> {
   return board;
 }
 
-/** Draw tokens into empty market slots and automatically clear 4-of-a-kind overpopulations safely. */
-function refillMarket(state: CascadiaState, rng: () => number, allowAutoWipe = true): void {
+/** Puts the next animal from the bag next to a tile on offer. */
+function drawToken(state: CascadiaState, slot: number): void {
+  const token = state.tokenBag.pop() ?? null;
+  state.market[slot].token = token;
+  if (token) state.market[slot].tokenNo = state.tokensDrawn = (state.tokensDrawn ?? 0) + 1;
+}
+
+/** Fills the empty places on offer. Four animals of a kind are swapped at once. */
+function refillMarket(state: CascadiaState, rng: () => number): void {
   for (let i = 0; i < 4; i++) {
-    if (state.market[i].tileDefId === null && state.tileBag.length > 0) {
-      state.market[i].tileDefId = state.tileBag.pop()!;
-    }
-    if (state.market[i].token === null && state.tokenBag.length > 0) {
-      state.market[i].token = state.tokenBag.pop()!;
-    }
+    if (state.market[i].tileDefId === null && state.tileBag.length > 0) state.market[i].tileDefId = state.tileBag.pop()!;
+    if (state.market[i].token === null) drawToken(state, i);
   }
-  if (!allowAutoWipe) return;
-  let guard = 0;
-  while (guard++ < 12) {
+  for (let guard = 0; guard < 12; guard++) {
     const over = getMarketOverpopulation(state.market);
-    if (!over || over.count < 4) break;
-    // Check that bag has enough tokens to avoid infinite loop when bag is mostly one species
-    const remaining = new Set(state.tokenBag);
-    if (remaining.size <= 1) break;
-    const removed = over.animal;
-    for (let i = 0; i < 4; i++) {
-      state.market[i].token = null;
-    }
-    // Draw 4 replacements first, then return the 4 wiped tokens to the bag and reshuffle
-    const nextTokens: Animal[] = [];
-    for (let i = 0; i < 4; i++) {
-      if (state.tokenBag.length > 0) {
-        nextTokens.push(state.tokenBag.pop()!);
-      }
-    }
-    for (let i = 0; i < 4; i++) {
-      state.market[i].token = nextTokens[i] ?? null;
-    }
-    for (let i = 0; i < 4; i++) {
-      state.tokenBag.push(removed);
-    }
+    // With only one kind left in the bag, swapping would go on forever.
+    if (!over || over.count < 4 || new Set(state.tokenBag).size <= 1) break;
+    for (let i = 0; i < 4; i++) drawToken(state, i);
+    for (let i = 0; i < 4; i++) state.tokenBag.push(over.animal);
     state.tokenBag = shuffleArray(state.tokenBag, rng);
-    state.lastEvent = {
-      id: state.nextEventId++,
-      kind: 'overpopulation',
-      title: 'Overpopulation of 4!',
-      summary: `Four ${removed[0].toUpperCase() + removed.slice(1)} tokens appeared in the market and were replaced automatically.`,
-      animal: removed,
-    };
-    pushLog(state, 'system', 'Market', `Overpopulation of 4 ${removed} tokens — all 4 replaced and returned to the bag.`);
+    state.lastEvent = { id: state.nextEventId++, kind: 'overpopulation', animal: over.animal };
+    pushLog(state, 'system', '', `Four ${ANIMAL_META[over.animal].many} at once: all four were swapped.`);
   }
 }
 
@@ -282,25 +297,24 @@ export function createCascadiaGame(
     lastEvent: null,
   };
 
-  refillMarket(state, rng, true);
-  pushLog(
-    state,
-    'system',
-    'Setup',
-    `Dealt ${seats.length} starter habitat${seats.length === 1 ? '' : 's'} and ${tilesNeeded} tiles (${scoringMode === 'family' ? 'Family Variant' : scoringMode === 'intermediate' ? 'Intermediate Cards' : Object.values(scoringConfig.cards).join('/')}).`
-  );
+  refillMarket(state, rng);
+  pushLog(state, players[0].id, players[0].name, players.length > 1 ? 'got the first turn.' : 'started with three tiles.');
   return state;
+}
+
+function emptyHand(state: CascadiaState): void {
+  state.draftedTileDefId = null;
+  state.draftedToken = null;
+  state.draftedTileSlot = null;
+  state.draftedTokenSlot = null;
+  state.turnStep = 'draft';
 }
 
 function advanceTurn(state: CascadiaState): void {
   const rng = createSeededRng((state.seed + state.round * 7919 + state.activePlayerIndex * 104729 + state.nextLogId * 31) | 0).next;
   state.usedOptionalWipeThisTurn = false;
   state.natureDecoupleActive = false;
-  state.draftedTileDefId = null;
-  state.draftedToken = null;
-  state.draftedTileSlot = null;
-  state.draftedTokenSlot = null;
-  state.turnStep = 'draft';
+  emptyHand(state);
 
   const nextIdx = (state.activePlayerIndex + 1) % state.players.length;
   if (nextIdx === 0) {
@@ -312,99 +326,122 @@ function advanceTurn(state: CascadiaState): void {
       const tied = scores.filter((s) => s.total === topScore);
       const topNature = Math.max(...tied.map((s) => s.natureTokens));
       state.winners = tied.filter((s) => s.natureTokens === topNature).map((s) => s.playerId);
-      const winNames = state.winners
-        .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
-        .join(' & ');
-      state.lastEvent = {
-        id: state.nextEventId++,
-        kind: 'game-over',
-        title: 'Final Harmony Scored!',
-        summary: `${winNames} won with ${topScore} points!`,
-      };
-      pushLog(state, 'system', 'End', `Final scoring complete — ${winNames} win${state.winners.length === 1 ? 's' : ''} with ${topScore} pts!`);
       return;
     }
     state.round += 1;
   }
   state.activePlayerIndex = nextIdx;
-  refillMarket(state, rng, true);
+  delete state.players[nextIdx].turnPineconeSpent;
+  refillMarket(state, rng);
+}
+
+/** ": +3 points", or nothing when nothing has changed. */
+function pointsText(before: Points, after: Points): string {
+  const n = sumPoints(after) - sumPoints(before);
+  return n === 0 ? '' : `: ${n > 0 ? '+' : '−'}${Math.abs(n)} ${Math.abs(n) === 1 ? 'point' : 'points'}`;
+}
+
+/** New animals for some of the places on offer. The old ones go into the bag after that. */
+function swapAnimals(state: CascadiaState, slots: number[], rng: () => number): void {
+  const old = slots.map((slot) => state.market[slot].token!);
+  for (const slot of slots) drawToken(state, slot);
+  state.tokenBag = shuffleArray([...state.tokenBag, ...old], rng);
+}
+
+/** Who plays a seat: a person, or the computer. Nothing changes when it is so already. */
+function changeSeat(prev: CascadiaState, action: Extract<CascadiaAction, { type: 'stand-in' | 'take-over' }>): CascadiaState {
+  const state: CascadiaState = JSON.parse(JSON.stringify(prev));
+  const seat = state.players.find((p) => p.id === action.playerId);
+  if (action.type === 'take-over') {
+    if (!seat?.isAi) return prev;
+    const before = seat.name;
+    const others = state.players.filter((p) => p !== seat).map((p) => p.name);
+    seat.name = distinctNames([...others, action.name.trim() || before]).pop()!;
+    seat.isAi = false;
+    seat.standIn = undefined;
+    pushLog(state, seat.id, seat.name, `took over from ${before}.`, true);
+    return state;
+  }
+  if (!seat || (action.on ? seat.isAi : !seat.standIn)) return prev;
+  seat.isAi = action.on;
+  seat.standIn = action.on || undefined;
+  pushLog(state, seat.id, seat.name, action.on ? 'went away. The computer took over.' : 'came back to the table.', true);
+  return state;
 }
 
 export function applyCascadiaAction(prev: CascadiaState, action: CascadiaAction): CascadiaState {
   if (prev.phase !== 'playing') {
     throw new Error('The game has already ended.');
   }
+  if (action.type === 'stand-in' || action.type === 'take-over') return changeSeat(prev, action);
   const state: CascadiaState = JSON.parse(JSON.stringify(prev));
   const player = state.players[state.activePlayerIndex];
+  const { cards } = state.scoringConfig;
   const rng = createSeededRng((state.seed + state.nextLogId * 9973 + state.round * 131 + state.activePlayerIndex * 17) | 0).next;
 
   if (action.type === 'wipe-overpopulation') {
-    if (state.turnStep !== 'draft') throw new Error('You can only clear overpopulation before drafting.');
-    if (state.usedOptionalWipeThisTurn) throw new Error('You already cleared a 3-of-a-kind overpopulation this turn.');
+    if (state.turnStep !== 'draft') throw new Error('Animals can only be swapped before you take a pair.');
+    if (state.usedOptionalWipeThisTurn) throw new Error('You have swapped three of a kind already this turn.');
     const over = getMarketOverpopulation(state.market);
-    if (!over || over.count !== 3) throw new Error('There is no 3-of-a-kind overpopulation to clear.');
-    const oldTokens = over.slots.map((i) => state.market[i].token!);
-    const drawn: Animal[] = [];
-    for (let i = 0; i < over.slots.length; i++) {
-      if (state.tokenBag.length > 0) drawn.push(state.tokenBag.pop()!);
-    }
-    over.slots.forEach((slotIdx, i) => {
-      state.market[slotIdx].token = drawn[i] ?? null;
-    });
-    for (const t of oldTokens) state.tokenBag.push(t);
-    state.tokenBag = shuffleArray(state.tokenBag, rng);
+    if (!over || over.count !== 3) throw new Error('There are no three animals of a kind on offer.');
+    swapAnimals(state, over.slots, rng);
     state.usedOptionalWipeThisTurn = true;
-    pushLog(state, player.id, player.name, `cleared the 3 ${over.animal} overpopulation and drew replacements.`);
-    // Check if wiping created a 4-of-a-kind
-    refillMarket(state, rng, true);
+    pushLog(state, player.id, player.name, `swapped the three ${ANIMAL_META[over.animal].many} on offer.`);
+    refillMarket(state, rng);
     return state;
   }
 
   if (action.type === 'use-nature-wipe') {
-    if (state.turnStep !== 'draft') throw new Error('You can only spend a Nature Token to replace wildlife before drafting.');
-    if (player.natureTokens < 1) throw new Error('No Nature Tokens available.');
-    const uniqueSlots = Array.from(new Set(action.slots)).filter((s) => s >= 0 && s < 4 && state.market[s].token !== null);
-    if (uniqueSlots.length === 0) throw new Error('Select at least one wildlife token to replace.');
+    if (state.turnStep !== 'draft') throw new Error('Animals can only be swapped before you take a pair.');
+    if (player.natureTokens < 1) throw new Error('You have no pinecone.');
+    const slots = Array.from(new Set(action.slots)).filter((s) => s >= 0 && s < 4 && state.market[s].token !== null);
+    if (slots.length === 0) throw new Error('Choose at least one animal to swap.');
     player.natureTokens -= 1;
-    const returned: Animal[] = [];
-    for (const slot of uniqueSlots) {
-      returned.push(state.market[slot].token!);
-      state.market[slot].token = state.tokenBag.length > 0 ? state.tokenBag.pop()! : null;
-    }
-    for (const t of returned) state.tokenBag.push(t);
-    state.tokenBag = shuffleArray(state.tokenBag, rng);
-    pushLog(state, player.id, player.name, `spent 1 Nature Token to replace ${uniqueSlots.length} wildlife token${uniqueSlots.length === 1 ? '' : 's'}.`);
-    refillMarket(state, rng, true);
+    player.turnPineconeSpent = (player.turnPineconeSpent ?? 0) + 1;
+    swapAnimals(state, slots, rng);
+    pushLog(state, player.id, player.name, `paid a pinecone and swapped ${['one animal', 'two animals', 'three animals', 'four animals'][slots.length - 1]}.`);
+    refillMarket(state, rng);
     return state;
   }
 
   if (action.type === 'use-nature-decouple') {
-    if (state.turnStep !== 'draft') throw new Error('You can only decouple a pair before drafting.');
-    if (player.natureTokens < 1) throw new Error('No Nature Tokens available.');
+    if (state.turnStep !== 'draft') throw new Error('A pinecone can only be spent before you take a pair.');
+    if (player.natureTokens < 1) throw new Error('You have no pinecone.');
     if (state.natureDecoupleActive) return state;
     player.natureTokens -= 1;
+    player.turnPineconeSpent = (player.turnPineconeSpent ?? 0) + 1;
     state.natureDecoupleActive = true;
-    pushLog(state, player.id, player.name, 'spent 1 Nature Token to pick any tile and any wildlife token.');
     return state;
   }
 
   if (action.type === 'cancel-nature-decouple') {
     if (state.turnStep !== 'draft' || !state.natureDecoupleActive) return state;
     player.natureTokens += 1;
+    const spent = Math.max(0, (player.turnPineconeSpent ?? 0) - 1);
+    if (spent) player.turnPineconeSpent = spent;
+    else delete player.turnPineconeSpent;
     state.natureDecoupleActive = false;
     return state;
   }
 
   if (action.type === 'draft-pair') {
-    if (state.turnStep !== 'draft') throw new Error('A pair has already been drafted this turn.');
+    if (state.turnStep !== 'draft') throw new Error('You have taken a pair already this turn.');
     const { tileSlot, tokenSlot } = action;
-    if (tileSlot < 0 || tileSlot > 3 || tokenSlot < 0 || tokenSlot > 3) throw new Error('Invalid market slot.');
+    if (tileSlot < 0 || tileSlot > 3 || tokenSlot < 0 || tokenSlot > 3) throw new Error('There is no such pair.');
     if (!state.natureDecoupleActive && tileSlot !== tokenSlot) {
-      throw new Error('Spend a Nature Token to take a tile and wildlife token from different columns.');
+      throw new Error('Mixing a tile with another animal costs a pinecone.');
     }
     const tileId = state.market[tileSlot].tileDefId;
     const tok = state.market[tokenSlot].token;
-    if (tileId === null || tok === null) throw new Error('That market slot is empty.');
+    if (tileId === null || tok === null) throw new Error('Nothing is on offer there.');
+    if (state.natureDecoupleActive && tileSlot === tokenSlot) {
+      // They lie together anyway: that costs nothing.
+      player.natureTokens += 1;
+      const spent = Math.max(0, (player.turnPineconeSpent ?? 0) - 1);
+      if (spent) player.turnPineconeSpent = spent;
+      else delete player.turnPineconeSpent;
+      state.natureDecoupleActive = false;
+    }
     state.draftedTileDefId = tileId;
     state.draftedToken = tok;
     state.draftedTileSlot = tileSlot;
@@ -412,78 +449,70 @@ export function applyCascadiaAction(prev: CascadiaState, action: CascadiaAction)
     state.market[tileSlot].tileDefId = null;
     state.market[tokenSlot].token = null;
     state.turnStep = 'place-tile';
-    pushLog(state, player.id, player.name, `drafted tile #${tileId} and a ${tok} token${tileSlot !== tokenSlot ? ' (decoupled)' : ''}.`);
+    return state;
+  }
+
+  if (action.type === 'undo-draft') {
+    if (state.turnStep !== 'place-tile') throw new Error('The pair can only go back before you lay the tile.');
+    // New pairs come at the end of a turn, so nobody has seen anything new yet.
+    state.market[state.draftedTileSlot!].tileDefId = state.draftedTileDefId;
+    state.market[state.draftedTokenSlot!].token = state.draftedToken;
+    emptyHand(state);
     return state;
   }
 
   if (action.type === 'place-tile') {
     if (state.turnStep !== 'place-tile' || state.draftedTileDefId === null) {
-      throw new Error('Draft a tile before placing it.');
+      throw new Error('Take a pair before you lay a tile.');
     }
     const key = coordKey(action.q, action.r);
-    if (player.board[key]) throw new Error('That hex is already occupied.');
-    const adjacent = getNeighbors(action.q, action.r).some((n) => Boolean(player.board[coordKey(n.q, n.r)]));
-    if (!adjacent) throw new Error('New tiles must be placed adjacent to an existing tile.');
+    if (player.board[key]) throw new Error('There is a tile already.');
+    if (!getNeighborKeys(key).some((n) => player.board[n])) throw new Error('A tile must lie next to your land.');
     const def = HABITAT_TILES[state.draftedTileDefId];
-    const rot = ((action.rotation % 6) + 6) % 6;
-    player.board[key] = {
-      key,
-      q: action.q,
-      r: action.r,
-      tileDefId: def.id,
-      isStarter: false,
-      rotation: rot,
-      edges: rotateEdges(def.edges, rot),
-      animals: [...def.animals],
-      keystone: def.keystone,
-      image: def.image,
-      token: null,
-    };
+    const before = landPoints(player, cards);
+    player.board = withTile(player.board, def, action.q, action.r, action.rotation);
     player.lastTileKey = key;
+    player.lastTokenKey = null;
+    const spent = player.turnPineconeSpent ?? 0;
+    if (spent) player.lastPineconeSpent = spent;
+    else delete player.lastPineconeSpent;
+    delete player.turnPineconeSpent;
     state.turnStep = 'place-token';
-    pushLog(state, player.id, player.name, `placed tile #${def.id} at (${action.q}, ${action.r}).`);
+    pushLog(state, player.id, player.name, `${state.natureDecoupleActive ? 'paid a pinecone and ' : ''}laid a ${tileWords(def)} tile${pointsText(before, landPoints(player, cards))}.`);
     return state;
   }
 
   if (action.type === 'place-token') {
     if (state.turnStep !== 'place-token' || !state.draftedToken) {
-      throw new Error('Place your drafted tile before placing the wildlife token.');
+      throw new Error('Lay your tile before the animal moves in.');
     }
     const key = coordKey(action.q, action.r);
     const tile = player.board[key];
-    if (!tile) throw new Error('Select a tile on your map.');
-    if (tile.token !== null) throw new Error('That tile already holds a wildlife token.');
-    if (!tile.animals.includes(state.draftedToken)) {
-      throw new Error(`That tile cannot host a ${state.draftedToken}.`);
-    }
-    tile.token = state.draftedToken;
+    const { a } = ANIMAL_META[state.draftedToken];
+    if (!tile) throw new Error('Choose a tile of your land.');
+    if (tile.token !== null) throw new Error('Another animal lives there already.');
+    if (!tile.animals.includes(state.draftedToken)) throw new Error(`This tile is no home for ${a}.`);
+    const before = landPoints(player, cards);
+    player.board = withAnimal(player.board, key, state.draftedToken);
     player.lastTokenKey = key;
+    const brought = pointsText(before, landPoints(player, cards));
+    const cone = !tile.keystone ? '' : brought ? ' and a pinecone' : ' and got a pinecone';
     if (tile.keystone) {
       player.natureTokens += 1;
-      state.lastEvent = {
-        id: state.nextEventId++,
-        kind: 'keystone',
-        title: 'Keystone Nature Token!',
-        summary: `${player.name} placed a ${state.draftedToken} on a Keystone tile and gained +1 Nature Token.`,
-        animal: state.draftedToken,
-        playerId: player.id,
-      };
-      pushLog(state, player.id, player.name, `placed ${state.draftedToken} on a Keystone tile at (${action.q}, ${action.r}) — gained +1 Nature Token!`);
-    } else {
-      pushLog(state, player.id, player.name, `placed ${state.draftedToken} at (${action.q}, ${action.r}).`);
+      state.lastEvent = { id: state.nextEventId++, kind: 'keystone', animal: state.draftedToken, playerId: player.id };
     }
+    pushLog(state, player.id, player.name, `found a home for ${a}${brought}${cone}.`);
     advanceTurn(state);
     return state;
   }
 
   if (action.type === 'discard-token') {
     if (state.turnStep !== 'place-token' || !state.draftedToken) {
-      throw new Error('No wildlife token to return.');
+      throw new Error('You have no animal to give back.');
     }
-    const tok = state.draftedToken;
-    state.tokenBag.push(tok);
+    state.tokenBag.push(state.draftedToken);
     state.tokenBag = shuffleArray(state.tokenBag, rng);
-    pushLog(state, player.id, player.name, `returned the ${tok} token to the bag.`);
+    pushLog(state, player.id, player.name, `gave ${ANIMAL_META[state.draftedToken].a} back.`);
     advanceTurn(state);
     return state;
   }
@@ -564,16 +593,7 @@ export function scoreBear(board: Record<string, PlacedTile>, variant: ScoringVar
   return best;
 }
 
-/** Exact DP/backtracking packing over a connected Elk component to maximize non-overlapping formations. */
-function maxElkComponentScore(
-  comp: string[],
-  scorer: (compSet: Set<string>, remaining: Set<string>) => number
-): number {
-  const set = new Set(comp);
-  return scorer(set, new Set(comp));
-}
-
-function getAllLineGroups(comp: string[], board: Record<string, PlacedTile>): { keys: string[]; pts: number }[] {
+function getAllLineGroups(comp: string[]): { keys: string[]; pts: number }[] {
   const set = new Set(comp);
   const res: { keys: string[]; pts: number }[] = [];
   const linePts = [0, 2, 5, 9, 13];
@@ -593,7 +613,6 @@ function getAllLineGroups(comp: string[], board: Record<string, PlacedTile>): { 
       }
     }
   }
-  void board;
   return res;
 }
 
@@ -677,26 +696,15 @@ function getAllRingGroups(comp: string[]): { keys: string[]; pts: number }[] {
   return Array.from(uniq.values());
 }
 
+/**
+ * The most points from groups that share no animal. Bring a candidate for every animal that may stay alone.
+ * It tries everything: a land holds 20 animals at most.
+ */
 function solveSetPacking(comp: string[], candidates: { keys: string[]; pts: number }[]): number {
   const n = comp.length;
   if (n === 0) return 0;
-  if (n === 1) return 2;
   const idxMap = new Map<string, number>();
   comp.forEach((k, i) => idxMap.set(k, i));
-
-  // For larger components (> 16), use fast greedy-with-restarts fallback (rare in 20-turn game)
-  if (n > 16) {
-    const sorted = [...candidates].sort((a, b) => b.pts / b.keys.length - a.pts / a.keys.length || b.pts - a.pts);
-    const used = new Set<string>();
-    let total = 0;
-    for (const c of sorted) {
-      if (c.keys.every((k) => !used.has(k))) {
-        total += c.pts;
-        c.keys.forEach((k) => used.add(k));
-      }
-    }
-    return total;
-  }
 
   const byFirst: { mask: number; pts: number }[][] = Array.from({ length: n }, () => []);
   for (const c of candidates) {
@@ -740,7 +748,7 @@ export function scoreElk(board: Record<string, PlacedTile>, variant: ScoringVari
     return groups.reduce((sum, g) => sum + tableScore(pts, g.length), 0);
   }
   if (variant === 'A') {
-    return groups.reduce((sum, g) => sum + solveSetPacking(g, getAllLineGroups(g, board)), 0);
+    return groups.reduce((sum, g) => sum + solveSetPacking(g, getAllLineGroups(g)), 0);
   }
   if (variant === 'B') {
     return groups.reduce((sum, g) => sum + solveSetPacking(g, getAllFormationGroups(g)), 0);
@@ -775,7 +783,6 @@ export function scoreElk(board: Record<string, PlacedTile>, variant: ScoringVari
     }
     best = Math.max(best, tableScore(pairPts, pairs));
   }
-  void maxElkComponentScore;
   return best;
 }
 
@@ -786,18 +793,9 @@ export function scoreSalmon(board: Record<string, PlacedTile>, variant: ScoringV
   }
   let total = 0;
   for (const g of groups) {
-    // Valid run: NO salmon in the component has >2 salmon neighbors (so it's a path, not branching/cluster)
-    const isValidRun = g.every((k) => {
-      const sn = getNeighborKeys(k).filter((nk) => board[nk]?.token === 'salmon').length;
-      return sn <= 2;
-    });
-    // Also a ring of 3+ salmon has every degree == 2, still invalid in Cascadia (must be a non-loop run? Wait: official rule says each salmon touches at most 2, so actually loop is disallowed too since it's not a run — check edges == len - 1)
-    const edgeSum = g.reduce(
-      (s, k) => s + getNeighborKeys(k).filter((nk) => board[nk]?.token === 'salmon').length,
-      0
-    );
-    const isPath = isValidRun && edgeSum === (g.length - 1) * 2;
-    if (!isPath) continue;
+    // A run: no salmon touches more than two others. Three in a triangle are one as well (rulebook, page 11).
+    const isRun = g.every((k) => getNeighborKeys(k).filter((nk) => board[nk]?.token === 'salmon').length <= 2);
+    if (!isRun) continue;
 
     if (variant === 'A') {
       total += tableScore([0, 2, 5, 8, 12, 16, 20, 25], g.length);
@@ -819,21 +817,14 @@ export function scoreSalmon(board: Record<string, PlacedTile>, variant: ScoringV
         total += g.length + adjAnimals.size;
       }
     } else if (variant === 'intermediate') {
-      // Gathering: for each run of 3+, count each non-salmon animal type adjacent to the run
+      // Gathering: every group of other animals beside a run of 3 or more, by its size
       if (g.length >= 3) {
-        const counts = new Map<Animal, Set<string>>();
-        for (const k of g) {
-          for (const nk of getNeighborKeys(k)) {
-            const nt = board[nk]?.token;
-            if (nt && nt !== 'salmon') {
-              const s = counts.get(nt) ?? new Set<string>();
-              s.add(nk);
-              counts.set(nt, s);
-            }
+        const beside = new Set(g.flatMap(getNeighborKeys));
+        for (const animal of ALL_ANIMALS) {
+          if (animal === 'salmon') continue;
+          for (const group of connectedComponents(board, animal)) {
+            if (group.some((k) => beside.has(k))) total += tableScore([0, 1, 3, 5], group.length);
           }
-        }
-        for (const set of counts.values()) {
-          total += set.size === 1 ? 1 : set.size === 2 ? 3 : 5;
         }
       }
     }
@@ -850,7 +841,7 @@ export function scoreFox(board: Record<string, PlacedTile>, variant: ScoringVari
   }
   const foxes = Object.values(board).filter((t) => t.token === 'fox');
   if (variant === 'D') {
-    // Dynamic Duos: score per pair of adjacent foxes (each fox in at most 1 pair? Count connected pairs greedily or max packing)
+    // Dynamic Duos: pairs of adjacent foxes, each fox in one pair at most
     const foxKeys = foxes.map((f) => f.key);
     const foxSet = new Set(foxKeys);
     const pairList: { keys: [string, string]; pts: number }[] = [];
@@ -873,7 +864,7 @@ export function scoreFox(board: Record<string, PlacedTile>, variant: ScoringVari
         }
       }
     }
-    return solveSetPacking(foxKeys, pairList);
+    return solveSetPacking(foxKeys, [...pairList, ...foxKeys.map((k) => ({ keys: [k], pts: 0 }))]);
   }
 
   let total = 0;
@@ -910,6 +901,8 @@ export function scoreFox(board: Record<string, PlacedTile>, variant: ScoringVari
 function hasLineOfSight(board: Record<string, PlacedTile>, fromKey: string, dirIdx: number): string | null {
   const { q, r } = parseCoordKey(fromKey);
   const d = HEX_DIRS[dirIdx];
+  // Nobody sees past a hawk that sits right there.
+  if (board[coordKey(q + d.q, r + d.r)]?.token === 'hawk') return null;
   for (let step = 2; step <= 25; step++) {
     const k = coordKey(q + d.q * step, r + d.r * step);
     const tile = board[k];
@@ -978,7 +971,7 @@ export function scoreHawk(board: Record<string, PlacedTile>, variant: ScoringVar
         pairs.push({ keys: [h.key, target], pts: tableScore([0, 4, 7, 9], species.size) });
       }
     }
-    return solveSetPacking(hawkKeys, pairs);
+    return solveSetPacking(hawkKeys, [...pairs, ...hawkKeys.map((k) => ({ keys: [k], pts: 0 }))]);
   }
   // Intermediate: On the Edge — total unique unoccupied spaces (no tile) adjacent to all hawks
   const emptyAdj = new Set<string>();
@@ -1041,6 +1034,43 @@ export function largestHabitatCorridor(board: Record<string, PlacedTile>, habita
   return best;
 }
 
+/** Every point a land is worth right now, kind by kind. Only the bonus for the biggest lands is missing. */
+export function landPoints({ board, natureTokens }: Pick<CascadiaPlayer, 'board' | 'natureTokens'>, cards: Record<Animal, ScoringVariant>): Points {
+  const points = { pinecone: natureTokens } as Points;
+  for (const animal of ALL_ANIMALS) points[animal] = scoreAnimal(board, animal, cards[animal]);
+  for (const habitat of ALL_HABITATS) points[habitat] = largestHabitatCorridor(board, habitat);
+  return points;
+}
+
+/** The same after the final scoring, with that bonus. */
+export function finalPoints({ animals, habitats, natureTokens }: PlayerScoreBreakdown): Points {
+  const points = { ...animals, pinecone: natureTokens } as Points;
+  for (const habitat of ALL_HABITATS) points[habitat] = habitats[habitat].size + habitats[habitat].majorityBonus;
+  return points;
+}
+
+export const sumPoints = (points: Partial<Points>): number => Object.values(points).reduce((sum, n) => sum + n, 0);
+
+/** The kinds of points that are not the same as before, and by how much. */
+export function pointChanges(before: Points, after: Points): Partial<Points> {
+  const changes: Partial<Points> = {};
+  for (const kind of Object.keys(after) as PointKind[]) {
+    if (after[kind] !== before[kind]) changes[kind] = after[kind] - before[kind];
+  }
+  return changes;
+}
+
+/** What the last turn of a player has brought, or null before the first one. */
+export function lastTurnChanges(player: CascadiaPlayer, cards: Record<Animal, ScoringVariant>): Partial<Points> | null {
+  const { board, natureTokens, lastTileKey, lastTokenKey, lastPineconeSpent = 0 } = player;
+  if (!lastTileKey || !board[lastTileKey]) return null;
+  const before = { ...board };
+  if (lastTokenKey && before[lastTokenKey]) before[lastTokenKey] = { ...before[lastTokenKey], token: null };
+  delete before[lastTileKey];
+  const cone = (lastTokenKey && board[lastTokenKey]?.keystone ? 1 : 0) - lastPineconeSpent;
+  return pointChanges(landPoints({ board: before, natureTokens: natureTokens - cone }, cards), landPoints(player, cards));
+}
+
 export function scoreCascadiaGame(state: CascadiaState): PlayerScoreBreakdown[] {
   const playerCount = state.players.length;
   const bases = state.players.map((p) => {
@@ -1073,7 +1103,7 @@ export function scoreCascadiaGame(state: CascadiaState): PlayerScoreBreakdown[] 
         for (const f of firsts) bases[f.idx].habitats[h].majorityBonus = 1;
       }
     } else {
-      // 3-4 players: 1st = 3, 2nd = 1; tie for 1st = 2 each (0 for 2nd); tie for 2nd = 0 each
+      // 3-4 players: 1st = 3, 2nd = 1. Two share the 1st place: 2 each, three or four: 1 each, and nothing for the 2nd.
       const top = sizes[0].size;
       if (top === 0) continue;
       const firsts = sizes.filter((x) => x.size === top);
@@ -1088,7 +1118,7 @@ export function scoreCascadiaGame(state: CascadiaState): PlayerScoreBreakdown[] 
           }
         }
       } else {
-        for (const f of firsts) bases[f.idx].habitats[h].majorityBonus = 2;
+        for (const f of firsts) bases[f.idx].habitats[h].majorityBonus = firsts.length === 2 ? 2 : 1;
       }
     }
   }
@@ -1109,10 +1139,4 @@ export function scoreCascadiaGame(state: CascadiaState): PlayerScoreBreakdown[] 
       total: animalTotal + habitatBaseTotal + habitatBonusTotal + p.natureTokens,
     };
   });
-}
-
-export function describeScoringConfig(cfg: CascadiaScoringConfig): string {
-  if (cfg.mode === 'family') return 'Family Variant (all animals score connected groups)';
-  if (cfg.mode === 'intermediate') return 'Intermediate Set (Equal / Oriented / Gathering / Edge / Diversity)';
-  return ALL_ANIMALS.map((a) => `${a[0].toUpperCase() + a.slice(1)} ${getScoringCard(a, cfg.cards[a]).variant}`).join(' · ');
 }

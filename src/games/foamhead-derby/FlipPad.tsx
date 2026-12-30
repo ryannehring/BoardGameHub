@@ -3,37 +3,27 @@ import { buzz } from '../../hub/partyCoach';
 import { CardBack, RaceCardFace } from './pieces';
 import type { RaceCard } from './types';
 
-/** How far a finger may leave the pad before the card goes back on the deck. Pushing it up is a throw, so there is more room there. */
 const MARGIN_PX = 14;
 const MARGIN_UP_PX = 90;
-/** Taps this soon after the pad appears were meant for whatever was there before. */
 const SETTLE_MS = 350;
-/** The big screen drops the card when it hears nothing for a while, so a long drumroll keeps saying so. */
 const STILL_HERE_MS = 5000;
 
 export interface FlipPadProps {
   onFlip: () => void;
-  /** The card is being held up, or was put back. Drives the drumroll on the big screen. */
   onHold?: (holding: boolean) => void;
   disabled?: boolean;
-  /**
-   * The card is on its way. The pad stays where it is until the flip has played out, so the page
-   * doesn't move under a thumb that is just letting go.
-   */
   spent?: string | null;
-  /** The card, for a player who has peeked at it. */
-  face?: RaceCard | null;
-  /** What the card would do right now. */
-  does?: string;
-  /** The card that was flipped. It turns over here when it does on the big screen. */
   shown?: RaceCard | null;
 }
 
-/**
- * The top of the deck, under your thumb. Hold it for a drumroll, let go to flip it, or slide off to
- * put it back. It moves with the finger from the first pixel, and one tap or the Enter key work too.
- */
-export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off, spent = null, face = null, does, shown = null }) => {
+/** Tactile drumroll flip pad for manual turn-based racing flips. */
+export const FlipPad: React.FC<FlipPadProps> = ({
+  onFlip,
+  onHold,
+  disabled: off,
+  spent = null,
+  shown = null,
+}) => {
   const disabled = off || spent !== null;
   const [move, setMove] = useState({ x: 0, y: 0 });
   const [mode, setMode] = useState<'rest' | 'held' | 'away' | 'thrown'>('rest');
@@ -47,10 +37,13 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
     timers.current.forEach((t) => window.clearInterval(t));
     timers.current = [];
   };
-  useEffect(() => () => {
-    quiet();
-    if (start.current) holdRef.current?.(false);
-  }, []);
+  useEffect(
+    () => () => {
+      quiet();
+      if (start.current) holdRef.current?.(false);
+    },
+    []
+  );
 
   const letGo = () => {
     start.current = null;
@@ -62,8 +55,10 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
     setMode('thrown');
     buzz([10, 30, 45]);
     onFlip();
-    // If the move did not go through, the card drops back onto the deck.
-    window.setTimeout(() => { setMode('rest'); setMove({ x: 0, y: 0 }); }, 900);
+    window.setTimeout(() => {
+      setMode('rest');
+      setMove({ x: 0, y: 0 });
+    }, 900);
   };
   const putBack = () => {
     letGo();
@@ -71,10 +66,14 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
     setMove({ x: 0, y: 0 });
   };
 
-  const hint = spent
-    ?? (mode === 'held' ? 'Drumroll… let go to flip'
-      : mode === 'away' ? 'Let go to put it back'
-      : face ? 'Hold for a drumroll, let go to flip it' : 'Hold for a drumroll, let go to flip');
+  const hint =
+    spent ??
+    (mode === 'held'
+      ? 'Drumroll… let go to flip'
+      : mode === 'away'
+      ? 'Let go to put it back'
+      : 'Hold for a drumroll, let go to flip');
+
   return (
     <button
       type="button"
@@ -83,7 +82,7 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
       data-spent={spent !== null || undefined}
       data-shown={shown ? '' : undefined}
       disabled={disabled}
-      aria-label={face ? 'Flip this card for everyone' : 'Flip the card'}
+      aria-label="Flip the top racing card"
       style={{ '--lift': `${move.y}px`, '--slide': `${move.x}px` } as React.CSSProperties}
       onPointerDown={(e) => {
         if (disabled || mode === 'thrown' || e.button !== 0 || Date.now() - born.current < SETTLE_MS) return;
@@ -101,9 +100,12 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
       onPointerMove={(e) => {
         if (!start.current) return;
         const pad = e.currentTarget.getBoundingClientRect();
-        const off = e.clientX < pad.left - MARGIN_PX || e.clientX > pad.right + MARGIN_PX
-          || e.clientY > pad.bottom + MARGIN_PX || e.clientY < pad.top - MARGIN_UP_PX;
-        setMode(off ? 'away' : 'held');
+        const offPad =
+          e.clientX < pad.left - MARGIN_PX ||
+          e.clientX > pad.right + MARGIN_PX ||
+          e.clientY > pad.bottom + MARGIN_PX ||
+          e.clientY < pad.top - MARGIN_UP_PX;
+        setMode(offPad ? 'away' : 'held');
         setMove({
           x: Math.max(-90, Math.min(90, e.clientX - start.current.x)),
           y: Math.max(-170, Math.min(50, e.clientY - start.current.y)),
@@ -114,17 +116,19 @@ export const FlipPad: React.FC<FlipPadProps> = ({ onFlip, onHold, disabled: off,
         if (mode === 'away') putBack();
         else throwCard();
       }}
-      onPointerCancel={() => { if (start.current) putBack(); }}
-      // Without this, a quick tap also clicks whatever ends up under the finger.
+      onPointerCancel={() => {
+        if (start.current) putBack();
+      }}
       onTouchEnd={(e) => e.preventDefault()}
       onContextMenu={(e) => e.preventDefault()}
       onClick={(e) => {
-        // Pointer taps are handled above. This is Enter, Space or a screen reader.
         if (e.detail === 0 && mode === 'rest') throwCard();
       }}
     >
       <span className="fd-pad-deck" aria-hidden="true"><CardBack /><CardBack /></span>
-      <span className="fd-pad-card" aria-hidden="true" key={shown?.id}>{shown ? <RaceCardFace card={shown} /> : face ? <RaceCardFace card={face} does={does} /> : <CardBack />}</span>
+      <span className="fd-pad-card" aria-hidden="true" key={shown?.id}>
+        {shown ? <RaceCardFace card={shown} /> : <CardBack />}
+      </span>
       <span className="fd-pad-hint">{hint}</span>
     </button>
   );

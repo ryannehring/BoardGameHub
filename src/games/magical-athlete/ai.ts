@@ -228,10 +228,12 @@ export function chooseAiAction(
           return { type: 'USE_FLIP_FLOP', playerId: pid, targetInstanceId: leaderId };
         }
       }
-      if (top.canMole) {
+      // Six spaces or more end the race by the Scrying Pool.
+      const safe = (spaces: number) => !state.activeTwists.includes('scrying_pool') || spaces + computeMainMoveModifier(state, r) < 6;
+      if (top.canMole && safe(6)) {
         return { type: 'USE_MOLE', playerId: pid };
       }
-      if (top.canLegs) {
+      if (top.canLegs && safe(5)) {
         return { type: 'USE_LEGS', playerId: pid };
       }
       if (top.canCheatah) {
@@ -326,76 +328,51 @@ export function chooseAiAction(
       return { type: 'SWAP_MEET_DECIDE', playerId: pid, accept };
     }
 
+    case 'hose_spray':
+      return { type: 'HOSE_SPRAY', playerId: pid };
+
     case 'magical_athlete_target': {
       const best = pickBestRacerTarget(state, top.targetInstanceIds, true);
       return { type: 'MAGICAL_ATHLETE_PICK_TARGET', playerId: pid, targetInstanceId: best };
     }
-
-    case 'the_hose_spray': {
-      return { type: 'ROLL_THE_HOSE', playerId: pid };
-    }
   }
 }
 
-function describeAction(state: MagicalAthleteState, action: MagicalAthleteAction): string {
-  const pid = 'playerId' in action ? action.playerId : undefined;
-  const pName = getPlayer(state, pid)?.name ?? 'AI';
-  switch (action.type) {
-    case 'DRAFT_PICK':
-      return `${pName} drafted ${getRacerDef(action.racerId).name}`;
-    case 'LOCK_RACE_SELECTION':
-      return `${pName} locked in Race ${state.raceNumber} lineup`;
-    case 'ROLL_MAIN_MOVE':
-      return `${pName} rolled main move`;
-    case 'ROLL_THE_HOSE':
-      return `${pName} sprayed Power Wash!`;
-    case 'USE_LEGS':
-      return `${pName} jogged 5 with Legs`;
-    case 'USE_MOLE':
-      return `${pName} tunneled 6 with Mole`;
-    case 'USE_KRAKEN':
-      return `${pName} unleashed Kraken!`;
-    case 'USE_KINGTRIPPER':
-      return `${pName} tripped the leader!`;
-    case 'USE_CHEERLEADER':
-      return `${pName} cheered last place forward!`;
-    case 'USE_ALCHEMIST':
-      return `${pName} transmuted roll to 4!`;
-    case 'USE_ROCKET_DOUBLE':
-      return `${pName} fired Kablooey ×2!`;
-    case 'REROLL_MAIN_MOVE':
-      return `${pName} rerolled their main move`;
-    case 'CONFIRM_MAIN_MOVE':
-      return `${pName} moved forward`;
-    case 'CRITIC_DECIDE':
-      return action.forceReroll ? `${pName}'s Critic forced a reroll!` : `${pName}'s Critic let the roll stand`;
-    case 'START_NEXT_RACE':
-      return `Starting Race ${state.raceNumber + 1}!`;
-    case 'RACER_ORDER_PICK':
-      return `${pName} set their racer order`;
+/** Something plain that is always allowed. */
+function plainAction(state: MagicalAthleteState, pid: string): MagicalAthleteAction | null {
+  if (state.phase === 'draft') return { type: 'DRAFT_PICK', playerId: pid, racerId: state.draftPool[0] };
+  if (state.phase === 'race_select') {
+    const hand = getPlayer(state, pid)?.handRacerIds ?? [];
+    return { type: 'LOCK_RACE_SELECTION', playerId: pid, racerIds: hand.slice(0, getRequiredSelectCount(state)) };
+  }
+  const top = state.promptQueue[0];
+  switch (top?.kind) {
+    case 'pre_roll':
+      return { type: 'ROLL_MAIN_MOVE', playerId: pid };
+    case 'post_roll':
+      return top.mrDiceChoices
+        ? { type: 'PICK_MR_DICE_VALUE', playerId: pid, value: top.mrDiceChoices[0] }
+        : { type: 'CONFIRM_MAIN_MOVE', playerId: pid };
+    case 'critic_interrupt':
+      return { type: 'CRITIC_DECIDE', playerId: pid, forceReroll: false };
+    case 'reaction_choice':
+      return { type: 'REACTION_DECIDE', playerId: pid, accept: false };
+    case 'swap_meet_pick':
+      return { type: 'SWAP_MEET_DECIDE', playerId: pid, accept: false };
     default:
-      return `${pName} acted`;
+      return null;
   }
 }
 
-/**
- * Executes a single AI step if an AI seat currently owns a required decision.
- * Returns null if only human seats can act or game is over.
- */
-export function runSingleAiStep(
-  state: MagicalAthleteState
-): { nextState: MagicalAthleteState; summary: string } | null {
-  if (state.phase === 'game_over' || state.phase === 'race_summary') return null;
-
-  const actors = getActiveActors(state);
-  const aiActorId = actors.find((id) => getPlayer(state, id)?.isAi);
-  if (!aiActorId) return null;
-
-  const action = chooseAiAction(state, aiActorId);
-  if (!action) return null;
-
-  const nextState = applyAction(state, action);
-  if (nextState === state) return null;
-
-  return { nextState, summary: describeAction(state, action) };
+/** One step of a computer player, or null when nobody waits for one. */
+export function runSingleAiStep(state: MagicalAthleteState): MagicalAthleteState | null {
+  if (state.phase === 'race_summary') return null;
+  const pid = getActiveActors(state).find((id) => getPlayer(state, id)?.isAi);
+  if (!pid) return null;
+  // Nobody can tap for a computer player, so a refused move must not end in silence.
+  for (const action of [chooseAiAction(state, pid), plainAction(state, pid)]) {
+    const next = action && applyAction(state, action);
+    if (next && next !== state) return next;
+  }
+  return null;
 }

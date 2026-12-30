@@ -1,4 +1,4 @@
-import { TerrainDef, TerrainId, TroopDef, TroopKind } from './types';
+import { SpecialBaseKind, TerrainDef, TerrainId, TroopDef, TroopKind } from './types';
 
 export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
   skully: {
@@ -10,22 +10,21 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '💀',
     countInArmy: 3,
     color: '#94a3b8',
-    shortEffect: 'Draw 2 Troops',
-    fullEffect:
-      'You may draw 2 Troops from your Reserve and place them on your Rack (max 8). If you already have 7 Troops, draw 1.',
+    shortEffect: 'Draw 2 troops',
+    fullEffect: 'You draw 2 troops from your bag. A hand holds 8 at most, so with 7 left in your hand you draw only 1.',
   },
   capn: {
     kind: 'capn',
-    name: "Cap'n",
+    name: 'Cap’n',
     quote: '“You there... With me!”',
     strength: 2,
     badge: '2',
     emoji: '🪖',
     countInArmy: 3,
     color: '#22c55e',
-    shortEffect: 'Place 1 Extra Troop',
+    shortEffect: 'Place 1 more troop',
     fullEffect:
-      'You may immediately place 1 extra Troop on the Terrain and apply its effect. First resolve all Troop effects, then any Special Base effects.',
+      'You may place 1 more troop at once, and it does its own trick as well. Special bases under the two do their part after that.',
   },
   jumbo: {
     kind: 'jumbo',
@@ -36,9 +35,9 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '🛡️',
     countInArmy: 3,
     color: '#a78bfa',
-    shortEffect: 'Discard Adjacent Foe',
+    shortEffect: 'Knock out an enemy beside him',
     fullEffect:
-      'Choose 1 visible enemy Troop adjacent to Jumbo (connected by a single path) and discard it face-up, exposing any troop beneath.',
+      'You may knock out one enemy troop on a base next to Jumbo (joined by one path). If another troop lies under it, that one holds the base now.',
   },
   hook: {
     kind: 'hook',
@@ -49,9 +48,9 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '🐵',
     countInArmy: 3,
     color: '#fb923c',
-    shortEffect: 'Drop on Any Base!',
+    shortEffect: 'Goes to any base',
     fullEffect:
-      'Ignores the Supply Line rule—place Hook on ANY base whether or not it is connected to your H.Q. (Enemy H.Q. still requires a connected path.)',
+      'Hook needs no line: he jumps to any base on the board. To cover an enemy he still needs the higher number, and into the enemy headquarters he only gets with a line.',
   },
   xb42: {
     kind: 'xb42',
@@ -62,9 +61,8 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '🤖',
     countInArmy: 3,
     color: '#2dd4bf',
-    shortEffect: 'Zap 1 Enemy Rack Tile',
-    fullEffect:
-      'Take 1 random Troop from your opponent’s Rack and discard it face-up!',
+    shortEffect: 'Shoot 1 troop out of the other hand',
+    fullEffect: 'One troop, picked at random, is shot out of the other player’s hand. Both of you see which one.',
   },
   star: {
     kind: 'star',
@@ -75,8 +73,8 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '🦄',
     countInArmy: 3,
     color: '#e879f9',
-    shortEffect: 'Draw 1 Troop',
-    fullEffect: 'Strong 6-power unicorn! Immediately draw 1 Troop from your Reserve onto your Rack.',
+    shortEffect: 'Draw 1 troop',
+    fullEffect: 'You draw 1 troop from your bag, unless you hold 8 already.',
   },
   roxy: {
     kind: 'roxy',
@@ -87,21 +85,20 @@ export const TROOP_DEFS: Record<TroopKind, TroopDef> = {
     emoji: '🦖',
     countInArmy: 3,
     color: '#f97316',
-    shortEffect: 'Unstoppable 7 Strength',
-    fullEffect: 'No ability—pure 7 Strength! Covers any enemy Troop 1–6 or Kwak.',
+    shortEffect: 'The highest number',
+    fullEffect: 'Roxy has no trick, only the highest number. She covers every enemy troop except another Roxy.',
   },
   kwak: {
     kind: 'kwak',
     name: 'Kwak',
     quote: '“You’ll never see me coming!”',
     strength: null,
-    badge: '★',
+    badge: '',
     emoji: '🦆',
     countInArmy: 3,
     color: '#fde047',
-    shortEffect: 'Wild Joker (Beats All / Loses to All)',
-    fullEffect:
-      'No ability. As a Joker, Kwak may be placed on top of ANY enemy Troop (even Roxy 7!), but ANY enemy Troop (even Skully 1!) may cover Kwak back.',
+    shortEffect: 'Covers all, and all cover him',
+    fullEffect: 'The duck has no number. He covers any enemy troop, even Roxy. But any enemy troop covers him, even Skully.',
   },
 };
 
@@ -131,21 +128,20 @@ function verifySymmetric(terrain: TerrainDef): TerrainDef {
 }
 
 const CROISETTE_ICE_CREAM = {
-  specialTitle: 'Ice Cream Kiosk — Bonus Draw',
-  specialRule: 'Immediately draw 1 Troop from your Reserve and place it on your Rack (if < 8).',
+  specialTitle: 'Ice cream',
+  specialRule: 'Place a troop here, and you draw 1 troop from your bag.',
 };
 const CROISETTE_POLICE = {
-  specialTitle: 'Police Station — Lock Up!',
-  specialRule:
-    'Randomly turns 1 Troop on your opponent’s Rack face-down. They cannot deploy it on their next turn.',
+  specialTitle: 'Police station',
+  specialRule: 'Place a troop here, and one random troop in the other hand is locked for the other player’s next turn.',
 };
 const CROISETTE_PIER = {
-  specialTitle: 'Guarded Pier — Strength 4 to 7',
-  specialRule: 'Only Troops with strength 4, 5, 6 or 7, or Kwak the Joker, may be placed here.',
+  specialTitle: 'Guarded pier',
+  specialRule: 'Only troops with a 4, 5, 6 or 7 get in here, and Kwak.',
 };
 const CROISETTE_SHIELD = {
-  specialTitle: 'Middle Pier — No Abilities',
-  specialRule: 'A Troop placed here does not use its ability.',
+  specialTitle: 'Middle pier',
+  specialRule: 'A troop placed here does not do its trick.',
 };
 
 export const TERRAINS: Record<TerrainId, TerrainDef> = {
@@ -153,10 +149,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   castle: verifySymmetric({
     id: 'castle',
     name: 'Castle Field',
-    subtitle: 'Classic Balanced Courtyard • 7 Medals to Win',
-    specialTitle: 'Watchtower — Retreat',
-    specialRule:
-      'You may choose 1 of your other visible Troops anywhere on the Terrain and return it back to your Rack (if < 8).',
+    specialTitle: 'Watchtowers',
+    specialRule: 'Place a troop on a tower, and you may take another of your troops from the board back into your hand.',
     medalGoal: 7,
     bgGradient: ['#1a3529', '#10221c'],
     pathColor: '#e7d5a8',
@@ -195,10 +189,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   clouds: verifySymmetric({
     id: 'clouds',
     name: 'City of Clouds',
-    subtitle: 'Rainbow Bridges • 8 Medals to Win',
-    specialTitle: 'Rainbow Star — Bonus Draw',
-    specialRule:
-      'Immediately draw 1 Troop from your Reserve and place it on your Rack (if < 8).',
+    specialTitle: 'Rainbow stars',
+    specialRule: 'Place a troop on a rainbow star, and you draw 1 troop from your bag.',
     medalGoal: 8,
     bgGradient: ['#2e2a5c', '#1a1a3d'],
     pathColor: '#f8fafc',
@@ -241,10 +233,9 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   volcano: verifySymmetric({
     id: 'volcano',
     name: 'Volcanic Jungle',
-    subtitle: 'Diagonal Temple HQs • 7 Medals to Win',
-    specialTitle: 'Lava Crater — Eruption!',
+    specialTitle: 'Volcano',
     specialRule:
-      'Choose 1 visible enemy Troop adjacent to this crater and push it onto any non-HQ base adjacent to its starting base (ignoring placement rules).',
+      'Place a troop on a crater, and you may push an enemy troop beside it one base further, even on top of another troop.',
     medalGoal: 7,
     bgGradient: ['#3a1818', '#1d0d11'],
     pathColor: '#f59e0b',
@@ -279,10 +270,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   cemetery: verifySymmetric({
     id: 'cemetery',
     name: 'Cursed Cemetery',
-    subtitle: 'Haunted Crypts • 7 Medals to Win',
-    specialTitle: 'Jack-o’-Lantern — Revive!',
-    specialRule:
-      'Choose 1 of your discarded Troops and bring it back onto your Rack (if < 8).',
+    specialTitle: 'Pumpkins',
+    specialRule: 'Place a troop on a pumpkin, and you may take one of your lost troops back into your hand.',
     medalGoal: 7,
     bgGradient: ['#1a2538', '#0e1522'],
     pathColor: '#94a3b8',
@@ -323,10 +312,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   caribbean: verifySymmetric({
     id: 'caribbean',
     name: 'Caribbean Sea',
-    subtitle: 'Asymmetric 2 Blue HQs vs 1 Red HQ • 5 Medals to Win',
-    specialTitle: 'Asymmetric Fleet — Give No Quarter!',
-    specialRule:
-      'No special bases, but Blue commands TWO Headquarters Ships while Red commands ONE! Capturing ANY single enemy H.Q. wins immediately.',
+    specialTitle: 'Two headquarters against one',
+    specialRule: 'Blue has two headquarters and Red has one. Taking any one of them wins. There are no special bases.',
     medalGoal: 5,
     bgGradient: ['#0c4a6e', '#082f49'],
     pathColor: '#d97706',
@@ -360,10 +347,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   battlefield: verifySymmetric({
     id: 'battlefield',
     name: 'Battlefield',
-    subtitle: 'Sandbox Trenches • 8 Medals to Win',
-    specialTitle: 'Tank Bunker — Sniper Pin!',
-    specialRule:
-      'Randomly pins 1 Troop on your opponent’s Rack face-down—they cannot deploy it on their next turn (flips back up afterward).',
+    specialTitle: 'Tanks',
+    specialRule: 'Place a troop on a tank, and one random troop in the other hand is locked for the other player’s next turn.',
     medalGoal: 8,
     bgGradient: ['#4a3721', '#2b1e10'],
     pathColor: '#c29b61',
@@ -402,10 +387,10 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   pool: verifySymmetric({
     id: 'pool',
     name: 'Tropical Pool',
-    subtitle: '2 vs 2 HQs & Buoy Limits • 6 Medals to Win',
-    specialTitle: 'Floatie Buoys — Strength Restrictions',
+    specialTitle: 'Bases with numbers',
     specialRule:
-      'Only Troops matching the buoy’s flagged numbers (1/2, 3/4/5, or 6/7) may be placed on those special buoys & flagged HQs!',
+      'Only troops with one of these numbers get on such a base. Kwak has no number, so he cannot go there. Each side has two headquarters, and one of them asks for a 6 or 7.',
+    briefRule: 'Bases with numbers let in only those troops, and each side has two headquarters.',
     medalGoal: 6,
     bgGradient: ['#0369a1', '#0c4a6e'],
     pathColor: '#e0f2fe',
@@ -444,10 +429,8 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   metalx: verifySymmetric({
     id: 'metalx',
     name: 'Station Metal-X',
-    subtitle: 'Laser Core Space Deck • 7 Medals to Win',
-    specialTitle: 'Energy Core — Anti-Effect Shield!',
-    specialRule:
-      'Troop abilities (Skully, Cap’n, Jumbo, XB-42, Star) are suppressed and do NOT trigger when placed on the 3 glowing blue center pads.',
+    specialTitle: 'Energy pads',
+    specialRule: 'On the three glowing pads in the middle, troops do not do their tricks.',
     medalGoal: 7,
     bgGradient: ['#131c36', '#0b1021'],
     pathColor: '#38bdf8',
@@ -488,10 +471,10 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   croisette: verifySymmetric({
     id: 'croisette',
     name: 'La Croisette',
-    subtitle: 'Cannes Seafront Promo • 5 Medals to Win',
-    specialTitle: 'Seafront Mix — 4 Kinds of Special Base',
+    specialTitle: 'Four kinds of special bases',
     specialRule:
-      'Ice cream kiosks draw 1 Troop. Police stations pin 1 random enemy Troop. The outer piers only admit strength 4–7 or Kwak. The middle pier suppresses Troop abilities.',
+      'Ice cream: you draw 1 troop. Police: a random troop in the other hand is locked for a turn. Outer piers: only 4 to 7, and Kwak. Middle pier: no tricks.',
+    briefRule: 'four kinds of bases. Tap one on the board to read what it does.',
     medalGoal: 5,
     bgGradient: ['#0e4a63', '#0a2533'],
     pathColor: '#fde68a',
@@ -524,6 +507,33 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
     ],
   }),
 };
+
+/** What one special base is called. The ones that differ on their board bring a name of their own. */
+export const SPECIAL_BASE_NAMES: Record<SpecialBaseKind, string> = {
+  castle_retreat: 'Watchtower',
+  clouds_draw: 'Rainbow star',
+  volcano_erupt: 'Volcano',
+  cemetery_revive: 'Pumpkin',
+  battlefield_pin: 'Tank',
+  pool_limit: 'Base with numbers',
+  metalx_shield: 'Energy pad',
+};
+
+/** What is special about a board, in a few words. */
+export const BOARD_TAGS: Record<TerrainId, string> = {
+  castle: 'Take troops back',
+  clouds: 'Draw more troops',
+  volcano: 'Push enemies away',
+  cemetery: 'Lost troops return',
+  caribbean: 'Two headquarters against one',
+  battlefield: 'Lock an enemy troop',
+  pool: 'Bases with numbers',
+  metalx: 'No tricks in the middle',
+  croisette: 'Four kinds of bases',
+};
+
+/** Whether the rule of a board counts. Without the special bases only a board that has none keeps its own. */
+export const ruleCounts = (board: TerrainDef, specialBases: boolean) => specialBases || !board.bases.some((base) => base.special);
 
 export const TERRAIN_LIST: TerrainDef[] = [
   TERRAINS.castle,

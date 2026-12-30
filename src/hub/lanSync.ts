@@ -30,6 +30,8 @@ export interface LobbyState {
   /** Extensible game-specific lobby settings for any new game */
   settings?: Record<string, unknown>;
   members: LobbyMember[];
+  /** After a match: the devices that want the next game. */
+  again?: string[];
 }
 
 export interface ActiveRoomSummary {
@@ -216,7 +218,7 @@ async function postLobbyAction<TState = unknown>(
       error?: string;
     };
     if (!res.ok) {
-      return { error: json.error || 'Request failed' };
+      return { error: json.error || 'That did not work. Try again.' };
     }
     rememberRoomInstance(json.roomId, json.instanceId);
     return { data: json };
@@ -417,6 +419,11 @@ export function reopenLanLobby<TState = unknown>(roomId: string, clientId: strin
   return postLobbyAction<TState>(roomId, { action: 'reopen', clientId });
 }
 
+/** This player has seen enough of the result. The last one to say so opens the waiting room again. */
+export function askForNextGame<TState = unknown>(roomId: string, clientId: string) {
+  return postLobbyAction<TState>(roomId, { action: 'again', clientId });
+}
+
 export function claimSeatInGame<TState = unknown>(
   roomId: string,
   clientId: string,
@@ -492,19 +499,26 @@ export async function commitRoomMove<TState>(
   const seat = Object.keys(original.seatOwners).find(id => original.seatOwners[id] === clientId);
   const isDisplayHost = Boolean(original.lobby?.hostAsDisplay && original.lobby.hostClientId === clientId);
   if ((!seat && !isDisplayHost) || original.phase !== 'playing' || original.state === null) {
-    return { error: 'Claim a seat in this match before making a move.' };
+    return { error: 'You are only watching. To play, you need a seat.' };
   }
   const conflict = 'The game moved on before your move arrived. Look at it again, and try once more.';
   let base = original;
   // Bound retries if other players keep changing the board (up to 12 for 11-player simultaneous phone votes).
   for (let attempt = 0; attempt < 12 && base.state !== null; attempt++) {
-    const next = update(base.state);
+    let next: TState;
+    try {
+      next = update(base.state);
+    } catch (refused) {
+      // The newer board does not allow this step any more. Thrown on, it would leave this screen waiting for good.
+      console.warn(refused);
+      return { snapshot: base, error: conflict };
+    }
     if (next === base.state) return base === original ? {} : { snapshot: base, error: conflict };
     const result = await pushRoomState(base.roomId, next, clientId, base, signal, moveId);
     if (!result.error || !result.snapshot) return result;
     const current = result.snapshot;
     if (current.roomId !== original.roomId || current.instanceId !== original.instanceId) {
-      return { error: 'This table has closed. Return to the hub to choose a room.' };
+      return { error: 'This room has been closed. Ask for a new link, or open a new room.' };
     }
     const stillAuthorized = seat
       ? current.seatOwners[seat] === clientId

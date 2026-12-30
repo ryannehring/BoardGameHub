@@ -43,36 +43,37 @@ export const ROLE_META: Record<
     color: string;
     accent: string;
     bg: string;
-    tagline: string;
-    goal: string;
+    /** What the class is and where its points come from. */
+    about: string;
+    start: string;
   }
 > = {
   working: {
     name: 'Working Class',
-    shortName: 'Working',
+    shortName: 'Work',
     color: '#ef4444',
     accent: '#fca5a5',
     bg: 'rgba(185, 28, 28, 0.22)',
-    tagline: 'Unions, Wages & Social Welfare',
-    goal: 'Raise Prosperity, form Trade Unions, and enact Socialist (A) policies.',
+    about: 'Send your workers to work. Points come from health care, education, luxury and unions.',
+    start: 'send unemployed workers to a company',
   },
   middle: {
     name: 'Middle Class',
-    shortName: 'Middle',
+    shortName: 'Mid',
     color: '#eab308',
     accent: '#fde047',
     bg: 'rgba(161, 98, 7, 0.22)',
-    tagline: 'Small Business & Balanced Growth',
-    goal: 'Run thriving Small Businesses, raise Prosperity, and maintain Section B policies.',
+    about: 'You own small shops and have workers. Points come from health care, education, luxury and shops that run.',
+    start: 'send workers to your shops',
   },
   capitalist: {
-    name: 'Capitalist Class',
-    shortName: 'Capitalist',
+    name: 'Capitalists',
+    shortName: 'Cap',
     color: '#3b82f6',
     accent: '#93c5fd',
     bg: 'rgba(29, 78, 216, 0.22)',
-    tagline: 'Corporations, Exports & Capital',
-    goal: 'Grow Revenue into Capital, climb the Wealth Track, and enact Neoliberal (C) policies.',
+    about: 'You own the big companies. The more money you save, the more points you get each round.',
+    start: 'build a company, or sell goods abroad',
   },
   state: {
     name: 'The State',
@@ -80,29 +81,33 @@ export const ROLE_META: Record<
     color: '#94a3b8',
     accent: '#e2e8f0',
     bg: 'rgba(71, 85, 105, 0.28)',
-    tagline: 'Public Services, Legitimacy & Stability',
-    goal: 'Balance Legitimacy across all classes, fulfill Political Agendas, and avoid IMF debt crises.',
+    about: 'You run the public services. Points come from solving events and from the trust of every class.',
+    start: 'solve an event',
   },
 };
 
-export const INDUSTRY_META: Record<Industry | 'unskilled', { name: string; color: string; short: string }> = {
-  agriculture: { name: 'Agriculture', color: '#84cc16', short: 'Agri' },
-  luxury: { name: 'Luxury', color: '#0ea5e9', short: 'Lux' },
-  healthcare: { name: 'Healthcare', color: '#ef4444', short: 'Health' },
-  education: { name: 'Education', color: '#f59e0b', short: 'Edu' },
-  media: { name: 'Media', color: '#a855f7', short: 'Media' },
-  unskilled: { name: 'Unskilled', color: '#94a3b8', short: 'Any' },
+/** The classes at the table, in turn order. */
+export const CLASSES_IN_PLAY: Record<2 | 3 | 4, readonly RoleId[]> = {
+  2: ['working', 'capitalist'],
+  3: ['working', 'middle', 'capitalist'],
+  4: ['working', 'middle', 'capitalist', 'state'],
 };
 
-export const GOOD_META: Record<
-  MarketGoodType | 'influence',
-  { name: string; color: string; short: string }
-> = {
-  food: { name: 'Food', color: '#84cc16', short: 'Food' },
-  luxury: { name: 'Luxury', color: '#38bdf8', short: 'Luxury' },
-  health: { name: 'Health', color: '#f43f5e', short: 'Health' },
-  education: { name: 'Education', color: '#fbbf24', short: 'Edu' },
-  influence: { name: 'Influence', color: '#c084fc', short: 'Inf' },
+export const INDUSTRY_META: Record<Industry | 'unskilled', { name: string; color: string; short: string }> = {
+  agriculture: { name: 'Farming', color: '#84cc16', short: 'Farm' },
+  luxury: { name: 'Luxury', color: '#0ea5e9', short: 'Luxury' },
+  healthcare: { name: 'Health care', color: '#ef4444', short: 'Health' },
+  education: { name: 'Education', color: '#f59e0b', short: 'School' },
+  media: { name: 'Media', color: '#a855f7', short: 'Media' },
+  unskilled: { name: 'Unskilled', color: '#94a3b8', short: 'Anyone' },
+};
+
+export const GOOD_META: Record<MarketGoodType | 'influence', { name: string; color: string }> = {
+  food: { name: 'Food', color: '#84cc16' },
+  luxury: { name: 'Luxury', color: '#38bdf8' },
+  health: { name: 'Health care', color: '#f43f5e' },
+  education: { name: 'Education', color: '#fbbf24' },
+  influence: { name: 'Influence', color: '#c084fc' },
 };
 
 export const POLICY_ORDER: PolicyId[] = [
@@ -130,9 +135,8 @@ export interface PolicyDef {
   number: number;
   name: string;
   color: string;
-  axisLeft: string;
-  axisRight: string;
-  sections: Record<PolicySection, { title: string; summary: string }>;
+  /** What each version means, as short as it can be said. The full sentence is `lawText` in words.ts. */
+  sections: Record<PolicySection, string>;
 }
 
 export const POLICY_DEFS: Record<PolicyId, PolicyDef> = {
@@ -141,91 +145,49 @@ export const POLICY_DEFS: Record<PolicyId, PolicyDef> = {
     number: 1,
     name: 'Fiscal Policy',
     color: '#0284c7',
-    axisLeft: 'Socialism',
-    axisRight: 'Neoliberalism',
-    sections: {
-      A: { title: '1A · Expansive State', summary: '9 Public Companies • IMF at 2× Loans' },
-      B: { title: '1B · Mixed Economy', summary: '6 Public Companies • IMF at 2× Loans' },
-      C: { title: '1C · Austerity', summary: '3 Public Companies • IMF at 1× Loan' },
-    },
+    sections: { A: '9 public companies', B: '6 public companies', C: '3 public companies' },
   },
   labor: {
     id: 'labor',
     number: 2,
     name: 'Labor Market',
     color: '#9333ea',
-    axisLeft: 'Socialism',
-    axisRight: 'Neoliberalism',
-    sections: {
-      A: { title: '2A · Strong Protections', summary: 'Min Wage L3 (Highest)' },
-      B: { title: '2B · Regulated Market', summary: 'Min Wage L2 (Medium)' },
-      C: { title: '2C · Deregulated', summary: 'Min Wage L1 (Lowest)' },
-    },
+    sections: { A: 'High wages only', B: 'Medium wages or more', C: 'Low wages allowed' },
   },
   taxation: {
     id: 'taxation',
     number: 3,
     name: 'Taxation',
     color: '#a21caf',
-    axisLeft: 'Socialism',
-    axisRight: 'Neoliberalism',
-    sections: {
-      A: { title: '3A · Progressive High', summary: 'Base 3 + 2× Welfare Mod • High Corp Tax' },
-      B: { title: '3B · Moderate', summary: 'Base 2 + 1× Welfare Mod • Med Corp Tax' },
-      C: { title: '3C · Flat Low', summary: 'Tax Mult = 1 • Low Corp Tax' },
-    },
+    sections: { A: 'High taxes', B: 'Medium taxes', C: 'Low taxes' },
   },
   healthcare: {
     id: 'healthcare',
     number: 4,
-    name: 'Healthcare & Benefits',
+    name: 'Health Care',
     color: '#dc2626',
-    axisLeft: 'Socialism',
-    axisRight: 'Neoliberalism',
-    sections: {
-      A: { title: '4A · Free Public Care', summary: 'Public Health = 0₻ • Tax Mod +2' },
-      B: { title: '4B · Subsidized Care', summary: 'Public Health = 5₻ • Tax Mod +1' },
-      C: { title: '4C · Private Care', summary: 'Public Health = 10₻ • Tax Mod +0' },
-    },
+    sections: { A: 'Costs nothing', B: 'Costs 5', C: 'Costs 10' },
   },
   education: {
     id: 'education',
     number: 5,
     name: 'Education',
     color: '#ea580c',
-    axisLeft: 'Socialism',
-    axisRight: 'Neoliberalism',
-    sections: {
-      A: { title: '5A · Free Public Edu', summary: 'Public Edu = 0₻ • Tax Mod +2' },
-      B: { title: '5B · Subsidized Edu', summary: 'Public Edu = 5₻ • Tax Mod +1' },
-      C: { title: '5C · Private Edu', summary: 'Public Edu = 10₻ • Tax Mod +0' },
-    },
+    sections: { A: 'Costs nothing', B: 'Costs 5', C: 'Costs 10' },
   },
   foreignTrade: {
     id: 'foreignTrade',
     number: 6,
     name: 'Foreign Trade',
     color: '#b45309',
-    axisLeft: 'Nationalism',
-    axisRight: 'Globalism',
-    sections: {
-      A: { title: '6A · Protectionist', summary: 'Import: Food 20₻ / Lux 12₻ • 0 Deals' },
-      B: { title: '6B · Balanced Tariffs', summary: 'Import: Food 15₻ / Lux 9₻ • 1 Deal' },
-      C: { title: '6C · Free Trade', summary: 'Import: Food 10₻ / Lux 6₻ • 2 Deals' },
-    },
+    sections: { A: 'Food 20, luxury 12', B: 'Food 15, luxury 9', C: 'Food 10, luxury 6' },
   },
   immigration: {
     id: 'immigration',
     number: 7,
     name: 'Immigration',
     color: '#475569',
-    axisLeft: 'Nationalism',
-    axisRight: 'Globalism',
-    sections: {
-      A: { title: '7A · Closed Borders', summary: '+0 Immigrants / Round' },
-      B: { title: '7B · Controlled', summary: '+1 Immigrant / Round' },
-      C: { title: '7C · Open Borders', summary: '+2 Immigrants / Round' },
-    },
+    sections: { A: 'No new workers', B: '1 new worker each', C: '2 new workers each' },
   },
 };
 
@@ -325,7 +287,7 @@ export function getBusinessDealSlots(policies: Record<PolicyId, PolicySection>):
 }
 
 // ============================================================================
-// OFFICIAL COMPANIES (extracted directly from Workshop 2652586902!)
+// COMPANIES
 // ============================================================================
 
 export const CAPITALIST_STARTER_COMPANIES: CompanyDef[] = [
@@ -340,7 +302,7 @@ export const CAPITALIST_STARTER_COMPANIES: CompanyDef[] = [
     machineryBonus: 1,
     slots: ['agriculture', 'unskilled'],
     wages: [15, 20, 25],
-    image: '/assets/hegemony/companies/cap_supermarket.webp',
+    image: '/assets/hegemony/companies/cap_fish_farm.webp',
     starter: 'all',
   },
   {
@@ -354,7 +316,7 @@ export const CAPITALIST_STARTER_COMPANIES: CompanyDef[] = [
     machineryBonus: 2,
     slots: ['luxury', 'unskilled'],
     wages: [15, 20, 25],
-    image: '/assets/hegemony/companies/cap_shopping_mall.webp',
+    image: '/assets/hegemony/companies/cap_publishing_house.webp',
     starter: 'all',
   },
   {
@@ -423,7 +385,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     machineryBonus: 1,
     slots: ['agriculture', 'unskilled', 'unskilled'],
     wages: [25, 30, 35],
-    image: '/assets/hegemony/companies/cap_fish_farm.webp',
+    image: '/assets/hegemony/companies/mid_training_center.webp',
   },
   {
     id: 'cap_auto_grain',
@@ -436,7 +398,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     automated: true,
     slots: [],
     wages: [0, 0, 0],
-    image: '/assets/hegemony/companies/cap_automated_grain_farm.webp',
+    image: '/assets/hegemony/companies/cap_supermarket.webp',
   },
   {
     id: 'cap_auto_dairy',
@@ -474,7 +436,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     machineryBonus: 2,
     slots: ['luxury', 'unskilled'],
     wages: [10, 15, 20],
-    image: '/assets/hegemony/companies/cap_fashion_company.webp',
+    image: '/assets/hegemony/companies/cap_medical_village.webp',
   },
   {
     id: 'cap_stadium',
@@ -538,7 +500,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     machineryBonus: 3,
     slots: ['healthcare', 'unskilled', 'unskilled'],
     wages: [20, 30, 40],
-    image: '/assets/hegemony/companies/cap_pharmaceutical_company.webp',
+    image: '/assets/hegemony/companies/cap_shopping_mall.webp',
   },
   {
     id: 'cap_med_village',
@@ -551,7 +513,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     machineryBonus: 2,
     slots: ['healthcare', 'unskilled', 'unskilled'],
     wages: [20, 30, 40],
-    image: '/assets/hegemony/companies/cap_medical_village.webp',
+    image: '/assets/hegemony/companies/cap_pharmaceutical_company.webp',
   },
   {
     id: 'cap_academy',
@@ -563,7 +525,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     baseOutput: 7,
     slots: ['education', 'unskilled'],
     wages: [10, 20, 30],
-    image: '/assets/hegemony/companies/cap_academy.webp',
+    image: '/assets/hegemony/companies/pub_university.webp',
   },
   {
     id: 'cap_tech_inst',
@@ -613,7 +575,7 @@ export const CAPITALIST_MARKET_COMPANIES: CompanyDef[] = [
     baseOutput: 3,
     slots: ['media', 'unskilled', 'unskilled'],
     wages: [20, 25, 30],
-    image: '/assets/hegemony/companies/cap_publishing_house.webp',
+    image: '/assets/hegemony/companies/cap_academy.webp',
   },
   {
     id: 'cap_lobbying',
@@ -654,7 +616,7 @@ export const MIDDLE_STARTER_COMPANIES: CompanyDef[] = [
     middleBonusWcSkill: 'unskilled',
     middleBonusOutput: 1,
     wages: [6, 8, 10],
-    image: '/assets/hegemony/companies/mid_convenience_store.webp',
+    image: '/assets/hegemony/companies/cap_fish_farm.webp',
     starter: '3p4p',
   },
   {
@@ -699,7 +661,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     baseOutput: 3,
     slots: ['agriculture', 'unskilled'],
     wages: [0, 0, 0],
-    image: '/assets/hegemony/companies/mid_fast_food_restaurant.webp',
+    image: '/assets/hegemony/companies/cap_fast_food_chain.webp',
   },
   {
     id: 'mid_game_store',
@@ -779,7 +741,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     middleBonusWcSkill: 'unskilled',
     middleBonusOutput: 2,
     wages: [6, 8, 10],
-    image: '/assets/hegemony/companies/mid_tutoring_company.webp',
+    image: '/assets/hegemony/companies/mid_local_newspaper.webp',
   },
   {
     id: 'mid_training',
@@ -791,7 +753,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     baseOutput: 4,
     slots: ['education', 'unskilled'],
     wages: [0, 0, 0],
-    image: '/assets/hegemony/companies/mid_training_center.webp',
+    image: '/assets/hegemony/companies/cap_college.webp',
   },
   {
     id: 'mid_private_school',
@@ -805,7 +767,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     middleBonusWcSkill: 'education',
     middleBonusOutput: 4,
     wages: [9, 12, 15],
-    image: '/assets/hegemony/companies/mid_private_school.webp',
+    image: '/assets/hegemony/companies/pub_university.webp',
   },
   {
     id: 'mid_newspaper',
@@ -819,7 +781,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     middleBonusWcSkill: 'unskilled',
     middleBonusOutput: 1,
     wages: [6, 8, 10],
-    image: '/assets/hegemony/companies/mid_local_newspaper.webp',
+    image: '/assets/hegemony/companies/mid_tutoring_company.webp',
   },
   {
     id: 'mid_pr_agency',
@@ -831,7 +793,7 @@ export const MIDDLE_MARKET_COMPANIES: CompanyDef[] = [
     baseOutput: 3,
     slots: ['media', 'unskilled'],
     wages: [0, 0, 0],
-    image: '/assets/hegemony/companies/mid_pr_agency.webp',
+    image: '/assets/hegemony/companies/cap_lobbying_firm.webp',
   },
   {
     id: 'mid_regional_radio',
@@ -1063,7 +1025,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_housing',
     title: 'Urban Housing Crunch',
-    description: 'Fund emergency municipal housing to reassure workers & middle class.',
+    description: 'Homes are scarce. Pay for new ones.',
     actionCostMoney: 25,
     rewardVp: 3,
     rewardLegitimacy: { working: 1, middle: 1 },
@@ -1072,7 +1034,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_flu',
     title: 'Seasonal Outbreak',
-    description: 'Deploy public Health clinics to contain a winter epidemic.',
+    description: 'Many people are ill. Help them with health care.',
     actionCostMoney: 15,
     actionCostGood: { good: 'health', qty: 2 },
     rewardVp: 3,
@@ -1082,7 +1044,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_port',
     title: 'Port Infrastructure Upgrade',
-    description: 'Modernize maritime terminals to boost commercial confidence.',
+    description: 'The port is old. Pay for a new one.',
     actionCostMoney: 30,
     rewardVp: 3,
     rewardLegitimacy: { capitalist: 2, middle: 1 },
@@ -1091,7 +1053,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_schools',
     title: 'National Curriculum Reform',
-    description: 'Invest in STEM classrooms and vocational grants.',
+    description: 'The schools need money and teachers.',
     actionCostMoney: 20,
     actionCostGood: { good: 'education', qty: 2 },
     rewardVp: 3,
@@ -1101,7 +1063,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_energy',
     title: 'Energy Grid Stabilization',
-    description: 'Subsidize grid modernization to prevent industrial blackouts.',
+    description: 'The lights go out. Pay for new power lines.',
     actionCostMoney: 30,
     rewardVp: 4,
     rewardLegitimacy: { capitalist: 1, working: 1, middle: 1 },
@@ -1110,7 +1072,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_drought',
     title: 'Agricultural Relief Fund',
-    description: 'Distribute emergency food reserves and drought subsidies.',
+    description: 'It has not rained for months. Help the farms.',
     actionCostMoney: 20,
     rewardVp: 3,
     rewardLegitimacy: { working: 1, capitalist: 1 },
@@ -1119,7 +1081,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_audit',
     title: 'Anti-Corruption Commission',
-    description: 'Launch an independent oversight board across ministries.',
+    description: 'Officials took money. Pay for a fair inquiry.',
     actionCostMoney: 15,
     rewardVp: 2,
     rewardLegitimacy: { working: 1, middle: 1, capitalist: 1 },
@@ -1128,7 +1090,7 @@ export const STATE_EVENT_DECK_BASE: StateEventCard[] = [
   {
     id: 'ev_summit',
     title: 'International Economic Summit',
-    description: 'Host global delegates to elevate national prestige.',
+    description: 'Guests come from all over the world. Pay for the meeting.',
     actionCostMoney: 25,
     rewardVp: 4,
     rewardLegitimacy: { capitalist: 2 },
@@ -1146,7 +1108,7 @@ export const POLITICAL_AGENDA_DECK_BASE: PoliticalAgendaCard[] = [
 ];
 
 // ============================================================================
-// ASYMMETRIC ACTION DECKS (24 rich cards per class — play for Effect OR Basic Action!)
+// ACTION DECKS (24 cards per class: use the text, or give the card away for a basic action)
 // ============================================================================
 
 function makeDeck(role: RoleId, templates: Array<Omit<HegemonyCard, 'id' | 'role'> & { copies?: number }>): HegemonyCard[] {
@@ -1159,7 +1121,6 @@ function makeDeck(role: RoleId, templates: Array<Omit<HegemonyCard, 'id' | 'role
         id: `${role}_card_${idx++}`,
         role,
         title: t.title,
-        subtitle: t.subtitle,
         effectText: t.effectText,
         effects: t.effects,
       });
@@ -1171,8 +1132,7 @@ function makeDeck(role: RoleId, templates: Array<Omit<HegemonyCard, 'id' | 'role
 export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   {
     title: 'Grassroots Organizing',
-    subtitle: 'Labor Mobilization',
-    effectText: 'Add 4 Working cubes to Voting Bag & gain +1 Influence.',
+    effectText: 'Put 4 of your cubes into the voting bag. Get 1 Influence.',
     effects: [
       { kind: 'add_voting_cubes', amount: 4 },
       { kind: 'gain_influence', amount: 1 },
@@ -1181,8 +1141,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Community Pantry',
-    subtitle: 'Mutual Aid',
-    effectText: 'Gain 2 Food & +10₻ directly for Working Class needs.',
+    effectText: 'Get 2 food and 10 money.',
     effects: [
       { kind: 'gain_good', good: 'food', amount: 2 },
       { kind: 'gain_money', amount: 10 },
@@ -1191,8 +1150,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Cooperative Farm Initiative',
-    subtitle: 'Worker-Owned Production',
-    effectText: 'Build a Cooperative Farm (3 unskilled WC workers -> 2 Food/round) & gain +1 VP.',
+    effectText: 'Open a Cooperative Farm for 3 of your workers. It makes 2 food each round. Get 1 point.',
     effects: [
       { kind: 'build_coop_farm' },
       { kind: 'gain_vp', amount: 1 },
@@ -1201,8 +1159,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Night School Scholarship',
-    subtitle: 'Skill Empowerment',
-    effectText: 'Gain 2 Education tokens & +1 Influence.',
+    effectText: 'Get 2 education and 1 Influence.',
     effects: [
       { kind: 'gain_good', good: 'education', amount: 2 },
       { kind: 'gain_influence', amount: 1 },
@@ -1211,8 +1168,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Solidarity Clinic',
-    subtitle: 'Public Health Push',
-    effectText: 'Gain 2 Health tokens & +1 Prosperity (+VP).',
+    effectText: 'Get 2 health care. Your Prosperity goes up 1 step.',
     effects: [
       { kind: 'gain_good', good: 'health', amount: 2 },
       { kind: 'gain_prosperity', amount: 1 },
@@ -1221,8 +1177,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Wildcat Strike Wave',
-    subtitle: 'Industrial Action',
-    effectText: 'Place Strike on up to 1 low-wage company & gain +2 Influence.',
+    effectText: 'Call a strike at a company that does not pay high wages. Get 2 Influence.',
     effects: [
       { kind: 'strike_wave' },
       { kind: 'gain_influence', amount: 2 },
@@ -1231,8 +1186,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Union Dues Windfall',
-    subtitle: 'Collective Fund',
-    effectText: 'Gain +20₻ (plus +5₻ per active Trade Union) & +1 VP.',
+    effectText: 'Get 20 money, and 5 more for each of your unions. Get 1 point.',
     effects: [
       { kind: 'gain_money', amount: 20 },
       { kind: 'gain_vp', amount: 1 },
@@ -1241,8 +1195,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Labor Manifesto',
-    subtitle: 'Parliamentary Pressure',
-    effectText: 'Gain +2 Influence & add 3 Working cubes to Voting Bag.',
+    effectText: 'Get 2 Influence. Put 3 of your cubes into the voting bag.',
     effects: [
       { kind: 'gain_influence', amount: 2 },
       { kind: 'add_voting_cubes', amount: 3 },
@@ -1251,8 +1204,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Neighborhood Festival',
-    subtitle: 'Civic Morale',
-    effectText: 'Gain 2 Luxury & +1 Prosperity (+VP).',
+    effectText: 'Get 2 luxury. Your Prosperity goes up 1 step.',
     effects: [
       { kind: 'gain_good', good: 'luxury', amount: 2 },
       { kind: 'gain_prosperity', amount: 1 },
@@ -1261,8 +1213,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
   },
   {
     title: 'Apprenticeship Drive',
-    subtitle: 'Workforce Growth',
-    effectText: 'Gain 1 new Unskilled Working Class Worker & +10₻.',
+    effectText: 'Get 1 new unskilled worker and 10 money.',
     effects: [
       { kind: 'spawn_worker', amount: 1 },
       { kind: 'gain_money', amount: 10 },
@@ -1274,8 +1225,7 @@ export const WORKING_DECK_BASE: HegemonyCard[] = makeDeck('working', [
 export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   {
     title: 'Small Business Grant',
-    subtitle: 'Entrepreneurial Boost',
-    effectText: 'Gain +25₻ & +1 Influence.',
+    effectText: 'Get 25 money and 1 Influence.',
     effects: [
       { kind: 'gain_money', amount: 25 },
       { kind: 'gain_influence', amount: 1 },
@@ -1284,8 +1234,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Artisan Trade Fair',
-    subtitle: 'Local Commerce',
-    effectText: 'Gain 2 Food, 2 Luxury & +2 VP.',
+    effectText: 'Get 2 food, 2 luxury and 2 points.',
     effects: [
       { kind: 'gain_good', good: 'food', amount: 2 },
       { kind: 'gain_good', good: 'luxury', amount: 2 },
@@ -1295,8 +1244,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Suburban Wellness Plan',
-    subtitle: 'Quality of Life',
-    effectText: 'Gain 2 Health & +1 Prosperity (+VP).',
+    effectText: 'Get 2 health care. Your Prosperity goes up 1 step.',
     effects: [
       { kind: 'gain_good', good: 'health', amount: 2 },
       { kind: 'gain_prosperity', amount: 1 },
@@ -1305,8 +1253,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Chamber of Commerce',
-    subtitle: 'Civic Influence',
-    effectText: 'Add 4 Middle cubes to Voting Bag & gain +2 Influence.',
+    effectText: 'Put 4 of your cubes into the voting bag. Get 2 Influence.',
     effects: [
       { kind: 'add_voting_cubes', amount: 4 },
       { kind: 'gain_influence', amount: 2 },
@@ -1315,8 +1262,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Vocational Certification',
-    subtitle: 'Professional Training',
-    effectText: 'Gain 2 Education & +1 Prosperity (+VP).',
+    effectText: 'Get 2 education. Your Prosperity goes up 1 step.',
     effects: [
       { kind: 'gain_good', good: 'education', amount: 2 },
       { kind: 'gain_prosperity', amount: 1 },
@@ -1325,8 +1271,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Family Savings Bond',
-    subtitle: 'Financial Stability',
-    effectText: 'Gain +20₻ & +2 VP.',
+    effectText: 'Get 20 money and 2 points.',
     effects: [
       { kind: 'gain_money', amount: 20 },
       { kind: 'gain_vp', amount: 2 },
@@ -1335,8 +1280,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Local Recruitment',
-    subtitle: 'Growing Workforce',
-    effectText: 'Gain 1 new Middle Class Worker & +10₻.',
+    effectText: 'Get 1 new unskilled worker and 10 money.',
     effects: [
       { kind: 'spawn_worker', amount: 1 },
       { kind: 'gain_money', amount: 10 },
@@ -1345,8 +1289,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
   },
   {
     title: 'Centrist Coalition',
-    subtitle: 'Moderate Politics',
-    effectText: 'Gain +2 Influence & +15₻.',
+    effectText: 'Get 2 Influence and 15 money.',
     effects: [
       { kind: 'gain_influence', amount: 2 },
       { kind: 'gain_money', amount: 15 },
@@ -1358,8 +1301,7 @@ export const MIDDLE_DECK_BASE: HegemonyCard[] = makeDeck('middle', [
 export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   {
     title: 'Industrial Automation',
-    subtitle: 'Machinery Upgrade',
-    effectText: 'Install a Machinery token on an eligible company (+output) & gain +1 VP.',
+    effectText: 'Put a machine into one of your companies, so that it makes more. Get 1 point.',
     effects: [
       { kind: 'install_machinery' },
       { kind: 'gain_vp', amount: 1 },
@@ -1368,15 +1310,13 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Venture Capital Injection',
-    subtitle: 'Corporate Financing',
-    effectText: 'Gain +35₻ straight to Revenue.',
+    effectText: 'Get 35 money as income.',
     effects: [{ kind: 'gain_money', amount: 35 }],
     copies: 3,
   },
   {
     title: 'Think Tank Campaign',
-    subtitle: 'Political Lobbying',
-    effectText: 'Add 4 Capitalist cubes to Voting Bag & gain +2 Influence.',
+    effectText: 'Put 4 of your cubes into the voting bag. Get 2 Influence.',
     effects: [
       { kind: 'add_voting_cubes', amount: 4 },
       { kind: 'gain_influence', amount: 2 },
@@ -1385,8 +1325,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Supply Chain Efficiency',
-    subtitle: 'Logistics Boom',
-    effectText: 'Gain 2 Food & 3 Luxury into your storage.',
+    effectText: 'Get 2 food and 3 luxury.',
     effects: [
       { kind: 'gain_good', good: 'food', amount: 2 },
       { kind: 'gain_good', good: 'luxury', amount: 3 },
@@ -1395,8 +1334,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Private Sector Innovation',
-    subtitle: 'Healthcare & Tech',
-    effectText: 'Gain 3 Health & 3 Education into your storage.',
+    effectText: 'Get 3 health care and 3 education.',
     effects: [
       { kind: 'gain_good', good: 'health', amount: 3 },
       { kind: 'gain_good', good: 'education', amount: 3 },
@@ -1405,8 +1343,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Offshore Tax Haven',
-    subtitle: 'Capital Shield',
-    effectText: 'Gain +25₻ directly into Capital & +1 Influence.',
+    effectText: 'Get 25 money straight into your savings, free of tax. Get 1 Influence.',
     effects: [
       { kind: 'tax_subsidy', amount: 25 },
       { kind: 'gain_influence', amount: 1 },
@@ -1415,8 +1352,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Quarterly Market Rally',
-    subtitle: 'Investor Surge',
-    effectText: 'Gain +20₻ Revenue & +2 VP.',
+    effectText: 'Get 20 money as income and 2 points.',
     effects: [
       { kind: 'gain_money', amount: 20 },
       { kind: 'gain_vp', amount: 2 },
@@ -1425,8 +1361,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
   },
   {
     title: 'Corporate Media Blitz',
-    subtitle: 'Public Relations',
-    effectText: 'Gain +3 Influence & +1 VP.',
+    effectText: 'Get 3 Influence and 1 point.',
     effects: [
       { kind: 'gain_influence', amount: 3 },
       { kind: 'gain_vp', amount: 1 },
@@ -1438,8 +1373,7 @@ export const CAPITALIST_DECK_BASE: HegemonyCard[] = makeDeck('capitalist', [
 export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   {
     title: 'Sovereign Treasury Bond',
-    subtitle: 'Public Finance',
-    effectText: 'Add +35₻ to the State Treasury & gain +1 VP.',
+    effectText: 'Get 35 money and 1 point.',
     effects: [
       { kind: 'gain_money', amount: 35 },
       { kind: 'gain_vp', amount: 1 },
@@ -1448,8 +1382,7 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'National Address',
-    subtitle: 'Public Approval',
-    effectText: 'Gain +1 Legitimacy with ALL 3 classes & +1 Influence.',
+    effectText: 'Every class trusts you 1 more. Get 1 Influence.',
     effects: [
       { kind: 'gain_legitimacy', amount: 1 },
       { kind: 'gain_influence', amount: 1 },
@@ -1458,15 +1391,13 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'Public Services Expansion',
-    subtitle: 'Social Infrastructure',
-    effectText: 'Stock +3 Health, +3 Education & +2 Influence in Public Services.',
+    effectText: 'The public services get 3 health care, 3 education and 2 Influence.',
     effects: [{ kind: 'public_investment', amount: 3 }],
     copies: 3,
   },
   {
     title: 'Bipartisan Accord',
-    subtitle: 'Coalition Building',
-    effectText: 'Gain +2 Influence & +2 VP.',
+    effectText: 'Get 2 Influence and 2 points.',
     effects: [
       { kind: 'gain_influence', amount: 2 },
       { kind: 'gain_vp', amount: 2 },
@@ -1475,8 +1406,7 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'Social Relief Package',
-    subtitle: 'Working & Middle Support',
-    effectText: 'Gain +2 Working Legitimacy & +1 Middle Legitimacy.',
+    effectText: 'The Working Class trusts you 2 more, the Middle Class 1 more.',
     effects: [
       { kind: 'gain_legitimacy', targetRole: 'working', amount: 2 },
       { kind: 'gain_legitimacy', targetRole: 'middle', amount: 1 },
@@ -1485,8 +1415,7 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'Business Confidence Summit',
-    subtitle: 'Capitalist Outreach',
-    effectText: 'Gain +2 Capitalist Legitimacy & +20₻ Treasury.',
+    effectText: 'The Capitalists trust you 2 more. Get 20 money.',
     effects: [
       { kind: 'gain_legitimacy', targetRole: 'capitalist', amount: 2 },
       { kind: 'gain_money', amount: 20 },
@@ -1495,8 +1424,7 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'Middle Class Tax Rebate',
-    subtitle: 'Suburban Stability',
-    effectText: 'Gain +2 Middle Legitimacy & +2 VP.',
+    effectText: 'The Middle Class trusts you 2 more. Get 2 points.',
     effects: [
       { kind: 'gain_legitimacy', targetRole: 'middle', amount: 2 },
       { kind: 'gain_vp', amount: 2 },
@@ -1505,8 +1433,7 @@ export const STATE_DECK_BASE: HegemonyCard[] = makeDeck('state', [
   },
   {
     title: 'Ministry of Information',
-    subtitle: 'Media Reach',
-    effectText: 'Gain +3 Personal Influence & +15₻ Treasury.',
+    effectText: 'Get 3 Influence and 15 money.',
     effects: [
       { kind: 'gain_influence', amount: 3 },
       { kind: 'gain_money', amount: 15 },

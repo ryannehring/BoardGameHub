@@ -15,6 +15,7 @@ import {
   betOf,
   betOnCourse,
   captainPickNavCard,
+  canUseCharacterAbility,
   createFeedTheKrakenGame,
   eliminateMutinyTieContender,
   endsFrom,
@@ -33,6 +34,7 @@ import {
   resolveCabinSearch,
   resolveFeedTheKraken,
   resolveRitualConversion,
+  useCharacterAbility,
   resolveRitualGunsStash,
   selectFloggingTarget,
   submitMutinyBid,
@@ -667,5 +669,91 @@ describe('what the table gets to see, in order', () => {
       expect(ids).toEqual([...ids].sort((x, y) => x - y));
       expect(s.story!.at(-1)!.kind).toBe('victory');
     }
+  });
+});
+
+describe('character ability cards', () => {
+  function setupWithChars() {
+    let s = createFeedTheKrakenGame({
+      players: makeCrew(6, false),
+      journey: 'quick',
+      useCharacters: true,
+      seed: 99,
+    });
+    s = beginVoyageNow(s);
+    const ids = ['bosun', 'archivist', 'chief_cook', 'quartermaster', 'lookout', 'agitator'] as const;
+    s.players.forEach((p, i) => {
+      p.characterId = ids[i];
+      p.characterUsed = false;
+    });
+    return s;
+  }
+
+  it('supports Quartermaster (+1 gun) and Lookout (peek top nav card) during appoint_team, once per voyage', () => {
+    let s = setupWithChars();
+    const qm = s.players.find((p) => p.characterId === 'quartermaster')!;
+    const lookout = s.players.find((p) => p.characterId === 'lookout')!;
+    const startGuns = qm.guns;
+    const topCard = s.navDeck[0];
+
+    expect(canUseCharacterAbility(s, qm.id).allowed).toBe(true);
+    s = useCharacterAbility(s, qm.id);
+    expect(getPlayer(s, qm.id)!.guns).toBe(startGuns + 1);
+    expect(getPlayer(s, qm.id)!.characterUsed).toBe(true);
+    expect(canUseCharacterAbility(s, qm.id).allowed).toBe(false);
+
+    expect(canUseCharacterAbility(s, lookout.id).allowed).toBe(true);
+    s = useCharacterAbility(s, lookout.id);
+    expect(getPlayer(s, lookout.id)!.characterUsed).toBe(true);
+    const intel = s.privateIntel[lookout.id].find((x) => x.kind === 'telescope');
+    expect(intel?.cards?.[0].id).toBe(topCard.id);
+  });
+
+  it('supports Bosun (swap officers), Agitator (-1 mutiny threshold), and Chief Cook (force captain step down) during mutiny', () => {
+    let s = setupWithChars();
+    const cap = s.captainId;
+    const [lt, nav] = getEligibleOfficers(s, false);
+    const bosun = s.players.find((p) => p.characterId === 'bosun')!;
+    const agitator = s.players.find((p) => p.characterId === 'agitator')!;
+    const cook = s.players.find((p) => p.characterId === 'chief_cook')!;
+
+    expect(canUseCharacterAbility(s, bosun.id).allowed).toBe(false);
+    s = appointNavigationTeam(s, lt.id, nav.id);
+    expect(s.phase).toBe('mutiny');
+
+    // Bosun swaps Lt & Nav
+    s = useCharacterAbility(s, bosun.id);
+    expect(s.lieutenantId).toBe(nav.id);
+    expect(s.navigatorId).toBe(lt.id);
+
+    // Agitator lowers mutiny threshold by 1
+    s = useCharacterAbility(s, agitator.id);
+    expect(s.mutinyThresholdBonus).toBe(-1);
+
+    // Chief Cook forces captain to step down and returns to appoint_team
+    s = useCharacterAbility(s, cook.id);
+    expect(s.captainId).not.toBe(cap);
+    expect(s.phase).toBe('appoint_team');
+    expect(s.mutinyThresholdBonus).toBe(0);
+  });
+
+  it('supports Archivist redrawing 2 navigation cards on their navigation draw', () => {
+    let s = setupWithChars();
+    const cap = getPlayer(s, s.captainId)!;
+    cap.characterId = 'archivist';
+    cap.characterUsed = false;
+    const [lt, nav] = getEligibleOfficers(s, false);
+    s = appointNavigationTeam(s, lt.id, nav.id);
+    // Pass mutiny with 0 guns
+    for (const p of s.players.filter((x) => x.id !== s.captainId && !(x.id in s.mutinyBids))) {
+      s = submitMutinyBid(s, p.id, 0);
+    }
+    expect(s.phase).toBe('nav_captain');
+    const oldIds = s.pendingNav!.captainDraw.map((c) => c.id);
+    s = useCharacterAbility(s, cap.id);
+    const newIds = s.pendingNav!.captainDraw.map((c) => c.id);
+    expect(newIds).toHaveLength(2);
+    expect(newIds).not.toEqual(oldIds);
+    expect(getPlayer(s, cap.id)!.characterUsed).toBe(true);
   });
 });

@@ -60,16 +60,19 @@ function foamLine(shore: Point[], water: Point): string {
   return path(foam);
 }
 
-export function drawIsland(layout: ReturnType<typeof getPrintedLayout>, focusBoard?: BoardId): IslandDrawing {
+/**
+ * Miniatures and names keep their size in map units, so `size` says how large the lands are beside them.
+ * A smaller island makes everything that stands on it larger, for people who look from across the room.
+ */
+export function drawIsland(layout: ReturnType<typeof getPrintedLayout>, focusBoard?: BoardId, size = .48): IslandDrawing {
   const lands: IslandDrawing['lands'] = {}, oceans: IslandDrawing['oceans'] = [];
   const shores: string[] = [], breakers: string[] = [], boardEdges: string[] = [], footprint: Point[] = [];
   for (const placement of layout.placements) {
     if (focusBoard && focusBoard !== placement.boardId) continue;
     const board = PRINTED_GEOMETRY[placement.boardId];
-    // Keep the miniatures and upright labels at the scale of the painted table.
     const onTable = (point: Point): Point => {
       const [x, y] = transformBoardPoint(placement, point);
-      return [+(x * .48).toFixed(2), +(y * .48).toFixed(2)];
+      return [+(x * size).toFixed(2), +(y * size).toFixed(2)];
     };
     const outline = board.outline.map(onTable);
     footprint.push(...outline);

@@ -9,16 +9,20 @@ const PaxPamirApp = React.lazy(() =>
 export const paxPamirModule: GameModule = {
   id: 'pax-pamir',
   name: 'Pax Pamir: 2nd Edition',
-  shortBadge: 'GREAT GAME',
-  category: 'COALITION STRATEGY',
+  shortBadge: 'Great Game',
+  category: 'Card drafting & changing sides',
   genreGroup: 'tactical',
   coverImage: '/assets/hub/cover-pax-pamir.webp',
-  architectureSummary:
-    'Illustrated 19th-century lithograph court cards, painted Bazaar market board, woven Afghanistan cloth map, official reference sheets, AI rival, and LAN rooms.',
-  playersLabel: '1–5 Players · AI & LAN',
+  architectureSummary: 'All 116 cards, the cloth map of Afghanistan, computer players for empty seats, and Wakhan, the automatic opponent.',
+  playersLabel: '1–5 players',
   description:
-    'Navigate the Great Game in 19th-century Afghanistan: shift loyalties among British, Russian, and Afghan coalitions, buy historical firmans from the Bazaar market, and rule six regions across four Dominance Checks.',
-  features: ['All 116 Printed Cards & Abilities', 'Woven Cloth Map & Bazaar', 'Official Reference Aids', 'AI & LAN Multiplayer'],
+    'Afghanistan in the 19th century: three powers want the land, and you help one of them. Buy cards, play them in front of you, and put armies, roads, tribes and spies on the map. Change sides when it pays off. The most points win.',
+  features: [
+    'Everything you can do, told in plain words',
+    'See what a card brings before you buy it',
+    'Four checks, counted step by step',
+    'Online, on one device, or against the computer',
+  ],
   ctaLabel: 'Play Pax Pamir',
   turnLabel: 'Turn',
   playersSeparator: ' · ',

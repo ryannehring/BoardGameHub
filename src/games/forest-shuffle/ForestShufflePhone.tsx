@@ -1,332 +1,128 @@
-import React, { useState } from 'react';
-import { Layers, ScrollText, Sprout, Trees, Users } from 'lucide-react';
-import { FS_ASSETS, TREE_SYMBOL_COLOR } from './assets';
-import { FOREST_CARD_MAP } from './data';
-import { getHalfDef, scoreForestShuffle } from './engine';
-import { ForestShuffleBoard } from './ForestShuffleBoard';
-import type { CardSlot, ForestAction, ForestCardDef, ForestPlayer, ForestShuffleState } from './types';
+import React, { useEffect, useRef, useState } from 'react';
+import { Layers, Sprout, Trees, Users } from 'lucide-react';
+import { holdTaps } from '../../hub/taps';
+import { FS_ASSETS } from './assets';
+import { cardOf } from './data';
+import { newestUid } from './ForestShuffleForest';
+import { PlayBar, handCount } from './ForestShuffleParts';
+import { Points } from './pieces';
+import type { ForestPlayer, ForestShuffleState } from './types';
+import type { Play } from './usePlay';
 
-type Tab = 'forest' | 'clearing' | 'hand' | 'rivals';
+type Page = 'hand' | 'clearing' | 'forest' | 'players';
+
+const PAGES = [
+  ['hand', 'Cards', Layers],
+  ['clearing', 'Clearing', Sprout],
+  ['forest', 'Forest', Trees],
+  ['players', 'Players', Users],
+] as const;
+
+/** Whoever has just played a card sees what came of it, before the page changes for the next step. */
+const SEE_RESULT_MS = 1800;
 
 interface ForestShufflePhoneProps {
   state: ForestShuffleState;
-  me: ForestPlayer;
-  isMyTurn: boolean;
+  /** The player at this device, or null for somebody who only watches. */
+  me: ForestPlayer | null;
+  play: Play;
+  /** A window is open. */
+  busy: boolean;
   menu: React.ReactNode;
-  selectedHandIdx: number | null;
-  selectedSide: CardSlot | null;
-  paymentIndices: number[];
-  onSelectHandIdx: (i: number | null) => void;
-  onSelectSide: (s: CardSlot | null) => void;
-  onTogglePayment: (i: number) => void;
-  onDispatch: (action: ForestAction) => void;
-  onInspectCard: (def: ForestCardDef) => void;
-  onOpenLog: () => void;
+  line: React.ReactNode;
+  tip: React.ReactNode;
+  shown?: React.ReactNode;
+  winter: React.ReactNode;
+  points: number | null;
+  hand: React.ReactNode;
+  clearing: React.ReactNode;
+  forest: React.ReactNode;
+  players: (toForest: () => void) => React.ReactNode;
 }
 
-export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({
-  state,
-  me,
-  isMyTurn,
-  menu,
-  selectedHandIdx,
-  selectedSide,
-  paymentIndices,
-  onSelectHandIdx,
-  onSelectSide,
-  onTogglePayment,
-  onDispatch,
-  onInspectCard,
-  onOpenLog,
-}) => {
-  const [tab, setTab] = useState<Tab>('forest');
-  const [rivalIdx, setRivalIdx] = useState<number | null>(null);
+export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({ state, me, play, busy, menu, line, tip, shown, winter, points, hand, clearing, forest, players }) => {
+  const [page, setPage] = useState<Page>(me ? 'hand' : 'forest');
+  const idle = play.mine && !play.play && !play.step;
+  /** Where this player's next step is. */
+  const call: Page | null = !play.mine ? null
+    : play.play ? (play.places ? 'forest' : 'hand')
+    : play.marking?.zone === 'clearing' || state.drawsThisTurn > 0 || me!.hand.length === 0 ? 'clearing'
+    : 'hand';
 
-  const active = state.players[state.activePlayerIndex];
-  const viewed = rivalIdx !== null ? state.players[rivalIdx] : me;
-  const scores = scoreForestShuffle(state);
-  const myScore = scores.find((s) => s.playerId === me.id)?.total ?? 0;
+  const newest = me && newestUid(me);
+  const step = `${state.turn} ${state.again} ${state.nextUid} ${play.step?.kind} ${call === 'forest'}`;
+  const opened = useRef({ step: '', newest });
+  /** Whoever pays may still think again. They go on to the trees with the button. */
+  const waits = play.places !== null && play.price > 0;
+  // The page for the next step opens by itself, once for every step.
+  useEffect(() => {
+    if (!call) opened.current.newest = newest;
+    if (busy || !call || waits || opened.current.step === step) return;
+    const timer = window.setTimeout(() => {
+      opened.current = { step, newest };
+      if (call !== page) holdTaps();
+      setPage(call);
+    }, opened.current.newest !== newest ? SEE_RESULT_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [call, step, busy, waits, newest]);
+  const goTo = (next: Page) => {
+    opened.current.step = step;
+    setPage(next);
+  };
 
-  const selDef = selectedHandIdx !== null ? FOREST_CARD_MAP[me.hand[selectedHandIdx]] : null;
-  const selHalf = selDef && selectedSide ? getHalfDef(selDef, selectedSide) : null;
-  const requiredCost = selDef
-    ? selDef.kind === 'tree' || selDef.kind === 'shrub'
-      ? selDef.cost ?? 0
-      : selHalf?.cost ?? 0
-    : 0;
-  const canDraw = isMyTurn && state.pending.length === 0 && state.drawsThisTurn < 2 && me.hand.length < 10;
+  // A tree that has been planted from the hand: show it.
+  const trees = useRef({ id: me?.id, n: me?.forest.length ?? 0 });
+  useEffect(() => {
+    const now = { id: me?.id, n: me?.forest.length ?? 0 };
+    if (now.id === trees.current.id && now.n > trees.current.n) setPage('forest');
+    trees.current = now;
+  }, [me?.id, me?.forest.length]);
 
+  // After the end, only the forests are still worth a look.
+  const over = state.phase === 'finished';
+  useEffect(() => { if (over) setPage('forest'); }, [over]);
+
+  const canTake = idle && play.whyNotTake === null;
   return (
-    <div className="fs-phone">
+    <div className="fs-phone" data-page={page}>
       <header className="fs-ph-top">
-        <div>
-          <strong>Forest Shuffle</strong>
-          <div className="fs-ph-sub">
-            ❄ {state.winterCount}/3 · Hand {me.hand.length}/10 · {isMyTurn ? 'Your turn' : active.name}
-          </div>
-        </div>
-        <div className="fs-ph-pills">
-          <span className="fs-ph-score">{myScore} pts</span>
-          <button type="button" className="fs-icon-btn" onClick={onOpenLog} aria-label="Open Chronicle log">
-            <ScrollText size={16} />
-          </button>
-          {menu}
-        </div>
+        {winter}
+        {points !== null && <Points n={points} className="is-mine" />}
+        {menu}
       </header>
+      <div className="fs-ph-line">{line}</div>
 
       <main className="fs-ph-body">
-        {isMyTurn && state.pending[0]?.kind === 'mole-play' && (
-          <div className="fs-ph-banner">
-            <span>{state.pending[0].reason}</span>
-            <button type="button" className="fs-btn-xs is-primary" onClick={() => onDispatch({ type: 'skip-pending' })}>
-              Done
-            </button>
-          </div>
-        )}
-        {tab === 'forest' && (
-          <div className="fs-ph-scroll">
-            {rivalIdx !== null && (
-              <div className="fs-ph-banner">
-                <span>Viewing {viewed.name}&apos;s forest</span>
-                <button type="button" className="fs-btn-xs" onClick={() => setRivalIdx(null)}>
-                  My Forest
-                </button>
-              </div>
-            )}
-            <ForestShuffleBoard
-              player={viewed}
-              deckCount={state.deck.length}
-              clearing={[]}
-              winterCount={state.winterCount}
-              winterImages={state.winterImages}
-              interactive={isMyTurn && rivalIdx === null && (state.pending.length === 0 || state.pending[0]?.kind === 'mole-play') && state.drawsThisTurn === 0}
-              placingDef={selDef}
-              placingSide={selectedSide}
-              canDraw={false}
-              onChooseSlot={(treeUid, side) => {
-                if (selectedHandIdx !== null && paymentIndices.length === requiredCost) {
-                  onDispatch({ type: 'play-dweller', handIndex: selectedHandIdx, side, targetTreeUid: treeUid, paymentIndices });
-                  setTab('forest');
-                }
-              }}
-              onInspectCard={(d) => onInspectCard(d)}
-            />
-          </div>
-        )}
-
-        {tab === 'clearing' && (
-          <div className="fs-ph-scroll">
-            <div className="fs-ph-action-bar">
-              <button
-                type="button"
-                className="fs-btn is-primary"
-                disabled={!canDraw || state.deck.length === 0}
-                onClick={() => onDispatch({ type: 'draw-deck' })}
-              >
-                Draw Deck ({state.deck.length})
+        <div className="fs-ph-page is-forest" data-off={page !== 'forest' || undefined}>{play.places && tip}{forest}</div>
+        {page === 'hand' && me && (
+          <div className="fs-ph-page">
+            {!play.places && tip}
+            {canTake && state.drawsThisTurn === 0 && (
+              <button type="button" className="fs-take" onClick={() => goTo('clearing')}>
+                <img src={FS_ASSETS.cardBack} alt="" />
+                <span><b>Take cards</b><small>The deck{state.clearing.length > 0 ? ` and ${state.clearing.length} open ${state.clearing.length === 1 ? 'card' : 'cards'}` : ''}</small></span>
+                <span className="fs-take-open">{state.clearing.slice(-3).map((id, i) => <img key={`${id} ${i}`} src={cardOf(id).image} alt="" />)}</span>
               </button>
-              {isMyTurn && state.drawsThisTurn > 0 && (
-                <button type="button" className="fs-btn" onClick={() => onDispatch({ type: 'end-draw-turn' })}>
-                  End Draw
-                </button>
-              )}
-            </div>
-            <p className="fs-ph-note">
-              Clearing: {state.clearing.length}/10 cards {state.clearing.length >= 8 ? '— flushes at 10!' : ''}
-            </p>
-            <div className="fs-ph-card-grid">
-              {state.clearing.map((cid, idx) => {
-                const def = FOREST_CARD_MAP[cid];
-                if (!def) return null;
-                return (
-                  <div key={`${cid}-${idx}`} className="fs-card-wrap">
-                    <button
-                      type="button"
-                      className="fs-card-btn"
-                      disabled={!canDraw && !(isMyTurn && state.pending[0]?.kind.startsWith('take-clearing'))}
-                      onClick={() => {
-                        if (state.pending[0]?.kind.startsWith('take-clearing')) {
-                          onDispatch({ type: 'resolve-take-clearing', clearingIndex: idx });
-                        } else {
-                          onDispatch({ type: 'draw-clearing', index: idx });
-                        }
-                      }}
-                    >
-                      <img src={def.image} alt={def.name ?? def.code} />
-                    </button>
-                    <button type="button" className="fs-info-btn" onClick={() => onInspectCard(def)} aria-label="Inspect card">
-                      i
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {tab === 'hand' && (
-          <div className="fs-ph-scroll">
-            {selDef && isMyTurn && (
-              <div className="fs-ph-play-box">
-                <div className="fs-ph-play-head">
-                  <strong>
-                    {selDef.kind === 'tree' || selDef.kind === 'shrub'
-                      ? `Plant ${selDef.name}`
-                      : selHalf
-                      ? `Play ${selHalf.name} (${selectedSide})`
-                      : 'Choose which half to play'}
-                  </strong>
-                  <button type="button" className="fs-btn-xs" onClick={() => { onSelectHandIdx(null); onSelectSide(null); }}>
-                    Cancel
-                  </button>
-                </div>
-
-                {selDef.kind !== 'tree' && selDef.kind !== 'shrub' && (
-                  <div className="fs-ph-side-btns">
-                    {(selDef.kind === 'topBottom' ? (['top', 'bottom'] as const) : (['left', 'right'] as const)).map((s) => {
-                      const h = getHalfDef(selDef, s);
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          className={`fs-btn-xs ${selectedSide === s ? 'is-primary' : ''}`}
-                          onClick={() => onSelectSide(s)}
-                        >
-                          {s.toUpperCase()}: {h?.name} ({h?.cost})
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="fs-ph-pay-cta">
-                  <span>Tap {requiredCost} other card{requiredCost === 1 ? '' : 's'} to pay ({paymentIndices.length}/{requiredCost})</span>
-                  {(selDef.kind === 'tree' || selDef.kind === 'shrub') ? (
-                    <button
-                      type="button"
-                      className="fs-btn-xs is-primary"
-                      disabled={paymentIndices.length !== requiredCost}
-                      onClick={() => {
-                        onDispatch({ type: 'play-tree', handIndex: selectedHandIdx!, paymentIndices });
-                        setTab('forest');
-                      }}
-                    >
-                      Confirm Plant
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="fs-btn-xs is-primary"
-                      disabled={!selHalf || paymentIndices.length !== requiredCost}
-                      onClick={() => setTab('forest')}
-                    >
-                      Pick Tree Slot →
-                    </button>
-                  )}
-                  {state.pending[0]?.kind !== 'mole-play' && (
-                  <button
-                    type="button"
-                    className="fs-btn-xs"
-                    onClick={() => {
-                      onDispatch({ type: 'play-sapling', handIndex: selectedHandIdx! });
-                      setTab('forest');
-                    }}
-                  >
-                    Plant as Sapling (0)
-                  </button>
-                  )}
-                </div>
-              </div>
             )}
-
-            <div className="fs-ph-card-grid">
-              {me.hand.map((cid, idx) => {
-                const def = FOREST_CARD_MAP[cid];
-                if (!def) return null;
-                const isSel = selectedHandIdx === idx;
-                const isPay = paymentIndices.includes(idx);
-                return (
-                  <div key={`${cid}-${idx}`} className={`fs-card-wrap ${isSel ? 'is-sel' : ''} ${isPay ? 'is-pay' : ''}`}>
-                    <button
-                      type="button"
-                      className="fs-card-btn"
-                      onClick={() => {
-                        if (!isMyTurn) { onInspectCard(def); return; }
-                        if (state.pending[0]?.kind === 'tuck-hand-to-cave') {
-                          onDispatch({ type: 'resolve-tuck-cave', handIndex: idx });
-                          return;
-                        }
-                        if (selectedHandIdx !== null && selectedHandIdx !== idx) {
-                          onTogglePayment(idx);
-                        } else {
-                          onSelectHandIdx(isSel ? null : idx);
-                          onSelectSide(null);
-                        }
-                      }}
-                    >
-                      <img src={def.image} alt={def.name ?? def.code} />
-                      {def.symbol && (
-                        <span className="fs-dot-sym" style={{ background: TREE_SYMBOL_COLOR[def.symbol] }} />
-                      )}
-                      {isPay && <span className="fs-pay-badge">PAY</span>}
-                    </button>
-                    <button type="button" className="fs-info-btn" onClick={() => onInspectCard(def)} aria-label="Inspect card">
-                      i
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            <h2>{canTake && state.drawsThisTurn === 0 ? 'Or play a card' : 'Your hand'} <small>{handCount(me)}</small></h2>
+            {hand}
           </div>
         )}
-
-        {tab === 'rivals' && (
-          <div className="fs-ph-scroll">
-            {state.players.map((p, idx) => {
-              const sc = scores.find((s) => s.playerId === p.id)?.total ?? 0;
-              return (
-                <div key={p.id} className="fs-ph-rival-row">
-                  <div>
-                    <strong>{p.name}</strong>
-                    <div className="fs-ph-sub">
-                      {p.forest.length} trees · {p.hand.length} hand · {p.caveCards.length} cave · {sc} pts
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="fs-btn-xs"
-                    onClick={() => { setRivalIdx(p.id === me.id ? null : idx); setTab('forest'); }}
-                  >
-                    View
-                  </button>
-                </div>
-              );
-            })}
-            <div className="fs-ph-cave-info">
-              <img src={FS_ASSETS.cardBack} alt="Deck" />
-              <span>{state.deck.length} cards remain in the deck. Winter {state.winterCount}/3.</span>
-            </div>
-          </div>
-        )}
+        {page === 'clearing' && <div className="fs-ph-page">{tip}{clearing}</div>}
+        {page === 'players' && <div className="fs-ph-page">{players(() => goTo('forest'))}</div>}
       </main>
 
-      <nav className="fs-ph-tabs" aria-label="Forest Shuffle views">
-        {(
-          [
-            ['forest', 'Forest', Trees],
-            ['clearing', 'Clearing', Layers],
-            ['hand', `Hand (${me.hand.length})`, Sprout],
-            ['rivals', 'Players', Users],
-          ] as const
-        ).map(([id, label, Icon]) => (
-          <button
-            key={id}
-            type="button"
-            className={tab === id ? 'is-active' : ''}
-            onClick={() => setTab(id)}
-          >
-            <Icon size={18} />
+      <div className="fs-ph-bar">
+        {play.play || play.step ? <PlayBar play={play} onTrees={page === 'forest' ? undefined : () => goTo('forest')} /> : shown}
+      </div>
+
+      <nav className="fs-ph-tabs" aria-label="Pages">
+        {PAGES.filter(([id]) => me || id !== 'hand').map(([id, label, Icon]) => (
+          <button key={id} type="button" aria-current={page === id ? 'page' : undefined} data-call={(call === id && page !== id) || undefined} onClick={() => goTo(id)}>
+            <Icon size={20} aria-hidden="true" />
             <span>{label}</span>
+            {id === 'hand' && me && <i>{me.hand.length}</i>}
+            {id === 'clearing' && <i>{state.clearing.length}</i>}
           </button>
         ))}
       </nav>

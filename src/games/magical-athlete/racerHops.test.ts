@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMagicalAthleteGame } from './engine';
 import { hopLeadInMs, hopPath, hopStepMs, hopTravelMs, planHops, ROLL_TIMING } from './racerHops';
 import { describeLatestRoll } from './RollSpotlight';
+import { makeRacer } from './testRace';
 import type { ActiveRacer } from './types';
 
 describe('racer hops', () => {
@@ -81,6 +82,18 @@ describe('racer hops', () => {
     expect(ROLL_TIMING.fast.betweenMs).toBeGreaterThan(0);
   });
 
+  it('lets a racer that is thrown out at the finish walk there first', () => {
+    const out = { instanceId: 'a', space: 30, eliminated: true };
+    const legs = [{ id: 1, instanceId: 'a', from: 28, to: 30 }];
+    const steps = planHops(new Map([['a', 28]]), [out], legs);
+    expect(steps).toEqual([
+      { instanceId: 'a', space: 29, kind: 'hop' },
+      { instanceId: 'a', space: 30, kind: 'hop' },
+    ]);
+    // The state arrives again on the way: the rest is still walked.
+    expect(planHops(new Map([['a', 29]]), [out], [], steps.slice(1))).toEqual(steps.slice(1));
+  });
+
   it('stops on a Whirl, then rides the tube without an extra pause, even if the state arrives again on the way', () => {
     const racer = { instanceId: 'a', space: 6, eliminated: false };
     const legs = [
@@ -109,7 +122,7 @@ describe('roll pop-up', () => {
       seed: 42,
     });
     s.activeRacers = [
-      { instanceId: 'r_1', racerId: 'legs', ownerId: 'p_2', isWeremouth: false, space: 4, eliminated: false } as ActiveRacer,
+      makeRacer({ instanceId: 'r_1', racerId: 'legs', ownerId: 'p_2', isWeremouth: false, space: 4, eliminated: false }),
     ];
     return s;
   };

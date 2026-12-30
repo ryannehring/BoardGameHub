@@ -1,4 +1,5 @@
 import type {
+  Card,
   Color,
   Dual,
   EternalId,
@@ -104,9 +105,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Phoenix',
     family: 'A',
     row: 'top',
-    curse: 'Ones (1) cannot be played on the field',
+    curse: 'Nobody can play a 1 on a lane',
     ability: 'stage',
-    abilityDesc: 'Counts as a Stage Card (3 Stage Cards light a Star).',
+    abilityDesc: 'A Star card. The third Star card that is played lights a Star.',
     curseNumbers: [1],
     curseSuits: [],
     curseRare: false,
@@ -127,9 +128,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Mermaid',
     family: 'A',
     row: 'top',
-    curse: 'Fours (4) cannot be played on the field',
+    curse: 'Nobody can play a 4 on a lane',
     ability: 'stage',
-    abilityDesc: 'Counts as a Stage Card (3 Stage Cards light a Star).',
+    abilityDesc: 'A Star card. The third Star card that is played lights a Star.',
     curseNumbers: [4],
     curseSuits: [],
     curseRare: false,
@@ -150,9 +151,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'King',
     family: 'A',
     row: 'top',
-    curse: 'Sixes (6) cannot be played on the field',
+    curse: 'Nobody can play a 6 on a lane',
     ability: 'stage',
-    abilityDesc: 'Counts as a Stage Card (3 Stage Cards light a Star).',
+    abilityDesc: 'A Star card. The third Star card that is played lights a Star.',
     curseNumbers: [6],
     curseSuits: [],
     curseRare: false,
@@ -173,9 +174,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Ghost',
     family: 'B',
     row: 'mid',
-    curse: 'Fives (5) & Sevens (7) stay off the field',
+    curse: 'Nobody can play a 5 or a 7 on a lane',
     ability: 'reveal',
-    abilityDesc: 'Reveals every player’s hand openly until this turn ends.',
+    abilityDesc: 'Shows everybody’s hand. Look and plan together.',
     curseNumbers: [5, 7],
     curseSuits: [],
     curseRare: false,
@@ -187,9 +188,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Skeleton',
     family: 'B',
     row: 'mid',
-    curse: 'Twos (2) & Eights (8) stay off the field',
+    curse: 'Nobody can play a 2 or an 8 on a lane',
     ability: 'heart',
-    abilityDesc: 'Restores 1 spent Heart.',
+    abilityDesc: 'Brings one used Heart back.',
     curseNumbers: [2, 8],
     curseSuits: [],
     curseRare: false,
@@ -210,9 +211,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Witch',
     family: 'B',
     row: 'mid',
-    curse: 'Rare cards cannot be played on the field',
+    curse: 'Nobody can play a Wild Rare on a lane',
     ability: 'jewel',
-    abilityDesc: 'Forge any available Jewel for free (except 1-5-9) without discarding cards.',
+    abilityDesc: 'Makes a Jewel that costs no cards. Any set but 1, 5 and 9.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: true,
@@ -233,9 +234,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Medusa',
     family: 'C',
     row: 'bot',
-    curse: 'Red & Red/Green stay off the field',
+    curse: 'Nobody can play red on a lane, and no red/green card either',
     ability: 'rare-back',
-    abilityDesc: 'Returns 1 Rare card from the discard pile back onto the River bonus pile.',
+    abilityDesc: 'Brings a used-up Rare back to the River.',
     curseNumbers: [],
     curseSuits: ['red', 'red-green'],
     curseRare: false,
@@ -247,9 +248,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Minotaur',
     family: 'C',
     row: 'bot',
-    curse: 'Blue & Blue/Yellow stay off the field',
+    curse: 'Nobody can play blue on a lane, and no blue/yellow card either',
     ability: 'swap',
-    abilityDesc: 'Swap with any card on the Field, closed rows too. The Minotaur stays there as a Rare.',
+    abilityDesc: 'Takes any card from a lane into your hand. The Minotaur stays there as a wild card.',
     curseNumbers: [],
     curseSuits: ['blue', 'blue-yellow'],
     curseRare: false,
@@ -261,9 +262,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Kraken',
     family: 'C',
     row: 'bot',
-    curse: 'Green & Red/Green stay off the field',
+    curse: 'Nobody can play green on a lane, and no red/green card either',
     ability: 'take',
-    abilityDesc: 'Add any 2 cards from the River to your hand.',
+    abilityDesc: 'Takes 2 cards out of the River into your hand.',
     curseNumbers: [],
     curseSuits: ['green', 'red-green'],
     curseRare: false,
@@ -275,9 +276,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Fairy',
     family: 'A',
     row: 'top',
-    curse: 'Nines (9) cannot be played on the field',
+    curse: 'Nobody can play a 9 on a lane',
     ability: 'stage',
-    abilityDesc: 'Counts as a Stage Card (3 Stage Cards light a Star).',
+    abilityDesc: 'A Star card. The third Star card that is played lights a Star.',
     curseNumbers: [9],
     curseSuits: [],
     curseRare: false,
@@ -289,9 +290,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Vampire',
     family: 'B',
     row: 'mid',
-    curse: 'Purple cards stay off the field',
+    curse: 'Nobody can play purple on a lane',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck holds two Rares instead.',
+    abilityDesc: 'No power card. Its deck holds two Rares instead.',
     curseNumbers: [],
     curseSuits: ['purple'],
     curseRare: false,
@@ -303,9 +304,9 @@ export const ETERNALS: EternalDef[] = [
     name: 'Mummy',
     family: 'C',
     row: 'bot',
-    curse: 'Yellow & Blue/Yellow stay off the field',
+    curse: 'Nobody can play yellow on a lane, and no blue/yellow card either',
     ability: 'draw',
-    abilityDesc: 'Draw 3 cards, one at a time, each from any player’s deck.',
+    abilityDesc: 'Draws 3 cards for you, each from any deck you like.',
     curseNumbers: [],
     curseSuits: ['yellow', 'blue-yellow'],
     curseRare: false,
@@ -317,10 +318,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Pegasus',
     family: 'D',
     row: 'top',
-    curse: 'Helps: you may play one or two cards to the field and river',
+    curse: 'It helps: everybody may play two cards in a turn',
     power: 'two-cards',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck holds three Skulls.',
+    abilityDesc: 'No power card. Its deck holds three Skulls instead.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -332,10 +333,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Barong',
     family: 'D',
     row: 'top',
-    curse: 'Helps: two cards of one colour may touch',
+    curse: 'It helps: two cards of one color may lie side by side',
     power: 'two-colors',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck holds three Skulls.',
+    abilityDesc: 'No power card. Its deck holds three Skulls instead.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -347,10 +348,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Jinn',
     family: 'D',
     row: 'top',
-    curse: 'Helps: refill your hand to four cards',
+    curse: 'It helps: everybody draws up to four cards',
     power: 'refill-4',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck holds three Skulls.',
+    abilityDesc: 'No power card. Its deck holds three Skulls instead.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -362,10 +363,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Kyubi',
     family: 'D',
     row: 'top',
-    curse: 'Helps: two cards of one number may touch',
+    curse: 'It helps: two cards of one number may lie side by side',
     power: 'two-numbers',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck holds three Skulls.',
+    abilityDesc: 'No power card. Its deck holds three Skulls instead.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -377,10 +378,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Yeti',
     family: 'E',
     row: 'top',
-    curse: 'Once: every player discards the top card of their deck',
+    curse: 'It strikes once: everybody loses the top card of their deck',
     power: 'yeti',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck is 8 cards from the Random Deck.',
+    abilityDesc: 'No power card. Its deck is 8 cards nobody knows before.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -392,10 +393,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Cyclops',
     family: 'E',
     row: 'top',
-    curse: 'Once: two field cards are discarded, right to left from the top row',
+    curse: 'It strikes once: the last two cards on the lanes are gone, from the top lane down',
     power: 'cyclops',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck is 8 cards from the Random Deck.',
+    abilityDesc: 'No power card. Its deck is 8 cards nobody knows before.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -407,10 +408,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Kappa',
     family: 'E',
     row: 'top',
-    curse: 'Once: one River Bonus card is discarded',
+    curse: 'It strikes once: one of the bonus cards of the River is gone',
     power: 'kappa',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck is 8 cards from the Random Deck.',
+    abilityDesc: 'No power card. Its deck is 8 cards nobody knows before.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -422,10 +423,10 @@ export const ETERNALS: EternalDef[] = [
     name: 'Golem',
     family: 'E',
     row: 'top',
-    curse: 'Once: steals the leftmost Jewel in the Revival Area',
+    curse: 'It strikes once: it steals the first Jewel, and that curse is back',
     power: 'golem',
     ability: 'none',
-    abilityDesc: 'No ability card: the deck is 8 cards from the Random Deck.',
+    abilityDesc: 'No power card. Its deck is 8 cards nobody knows before.',
     curseNumbers: [],
     curseSuits: [],
     curseRare: false,
@@ -457,34 +458,50 @@ export const FIELD_NAME: Record<FieldRule, string> = {
   festival: 'Festival',
 };
 
-export const ROW_NAME: Record<RowId, string> = {
-  top: 'Mountain',
-  mid: 'Cave',
-  bot: 'Camp',
+/** In a few words, for the lane itself. */
+export const RULE_SHORT: Record<FieldRule, string> = {
+  mountain: 'Numbers climb',
+  cave: 'Numbers fall',
+  camp: 'Any number',
+  valley: 'Even numbers',
+  riverbank: 'Odd numbers',
+  forest: 'Never 1 apart',
+  desert: 'Always 1 apart',
+  grassland: 'No 5, 6 or 7',
+  labyrinth: 'Numbers mirror',
+  lake: 'Colors in order',
+  swamp: 'Colors in order, 1 to 5',
+  castle: 'Climb, one color',
+  fog: 'One number',
+  'lost-forest': 'One color, 3 apart',
+  festival: 'Any number, 1 or 2 cards',
 };
 
 export const RULE_LINE: Record<FieldRule, string> = {
-  mountain: 'Each number must climb (1 → 9)',
-  cave: 'Each number must fall (9 → 1)',
-  camp: 'Open lane — only touch rules apply',
-  valley: 'Even numbers only (2, 4, 6, 8)',
-  riverbank: 'Odd numbers only (1, 3, 5, 7, 9)',
-  forest: 'Neighbours may not be consecutive numbers',
-  desert: 'Each number is 1 higher or 1 lower than the last',
-  grassland: 'Only 1, 2, 3, 4, 8, or 9 allowed',
-  labyrinth: 'Numbers must mirror: first = last, second = second to last',
-  lake: 'Colours in order: red, blue, green, yellow, red… Purple fits any',
-  swamp: 'Lake colour order, and only numbers 1 to 5',
-  castle: 'Numbers climb, all one colour. Purple fits any',
-  fog: 'All the same number. Same colours may not touch',
-  'lost-forest': 'All one colour, neighbours at least 3 apart. Purple fits any',
-  festival: 'Open lane. Anyone may play 1 or 2 cards per turn',
+  mountain: 'Every number is higher than the one before it.',
+  cave: 'Every number is lower than the one before it.',
+  camp: 'Any number may come next.',
+  valley: 'Even numbers only: 2, 4, 6 and 8.',
+  riverbank: 'Odd numbers only: 1, 3, 5, 7 and 9.',
+  forest: 'Two cards side by side are never just 1 apart.',
+  desert: 'Every number is 1 higher or 1 lower than the one before it.',
+  grassland: 'Only 1, 2, 3, 4, 8 and 9.',
+  labyrinth: 'The numbers mirror: the last is the same as the first, the one before it as the second.',
+  lake: 'The colors go in order: red, blue, green, yellow, red… Purple fits everywhere.',
+  swamp: 'The colors go in order: red, blue, green, yellow, red… Only numbers from 1 to 5.',
+  castle: 'All of one color, and every number is higher than the one before it. Purple fits everywhere.',
+  fog: 'All of them show the same number.',
+  'lost-forest': 'All of one color, and side by side at least 3 apart. Purple fits everywhere.',
+  festival: 'Any number may come next. Everybody may play two cards in a turn.',
 };
+
+/** What holds for every lane, except where its own rule says otherwise. */
+export const SIDE_BY_SIDE = 'Two cards side by side never share a color or a number.';
+export const sideBySideCounts = (rule: FieldRule): boolean => rule !== 'castle' && rule !== 'lost-forest' && rule !== 'fog';
 
 export interface StagePresetDef {
   id: StagePresetId;
   name: string;
-  difficulty: string;
   description: string;
   lanes: Record<RowId, FieldRule>;
 }
@@ -492,30 +509,26 @@ export interface StagePresetDef {
 export const STAGE_PRESETS: StagePresetDef[] = [
   {
     id: 'beginner',
-    name: 'Stage A · Nature Star (Classic)',
-    difficulty: 'Introductory',
-    description: 'The iconic introductory layout: climbing Mountain, falling Cave, and open Camp.',
+    name: 'Nature Star',
+    description: 'Mountain, Cave and Camp. Light 4 of the 6 Stars.',
     lanes: { top: 'mountain', mid: 'cave', bot: 'camp' },
   },
   {
     id: 'valleys',
-    name: 'Stage A · Twin Valleys',
-    difficulty: 'Standard',
-    description: 'Evens-only Valley and odds-only Riverside next to an open Camp.',
+    name: 'Twin Valleys',
+    description: 'One lane for even numbers, one for odd ones, and Camp. Light 4 of the 6 Stars.',
     lanes: { top: 'valley', mid: 'riverbank', bot: 'camp' },
   },
   {
     id: 'wilds',
-    name: 'Stage A · Shifting Wilds',
-    difficulty: 'Tactical',
-    description: 'Desert steps of 1, a Forest without neighbours in sequence, and Grassland.',
+    name: 'Shifting Wilds',
+    description: 'Desert, Forest and Grassland: three lanes that take some thought. Light 4 of the 6 Stars.',
     lanes: { top: 'desert', mid: 'forest', bot: 'grassland' },
   },
   {
     id: 'labyrinth',
-    name: 'Stage A · Ancient Labyrinth',
-    difficulty: 'Expert',
-    description: 'Mountain and Cave with the mirrored Labyrinth as the bottom lane.',
+    name: 'Ancient Labyrinth',
+    description: 'Mountain and Cave, and a bottom lane in which the numbers mirror. Light 4 of the 6 Stars.',
     lanes: { top: 'mountain', mid: 'cave', bot: 'labyrinth' },
   },
 ];
@@ -551,9 +564,74 @@ export function suitColors(suit: Suit): [Color, Color] {
 }
 
 export function suitLabel(suit: Suit): string {
-  if (suit === 'red-green') return 'Red / Green';
-  if (suit === 'blue-yellow') return 'Blue / Yellow';
+  if (suit === 'red-green') return 'Red/Green';
+  if (suit === 'blue-yellow') return 'Blue/Yellow';
   return COLOR_NAME[suit];
+}
+
+export const SPECIAL_TEXT = {
+  hearts: { name: 'Heart card', text: 'Brings all three Hearts back.' },
+  'jewel-3': { name: 'Jewel card', text: 'Makes the Jewel for three of a kind, without cards.' },
+  shuffle: { name: 'Shuffle card', text: 'All hands are shuffled and dealt again. The next player gets the first card.' },
+} as const;
+
+/** "Green 4", "Wild Rare", "Ghost card". */
+export function cardName(card: Card): string {
+  switch (card.kind) {
+    case 'ability':
+      return `${ETERNAL_BY_ID[card.eternal].name} card`;
+    case 'skull':
+      return `${card.suit === 'white' ? 'White' : COLOR_NAME[card.suit]} Skull`;
+    case 'special':
+      return SPECIAL_TEXT[card.power].name;
+    case 'rare':
+      return card.id === 'key-rare' ? 'Key Rare' : 'Wild Rare';
+    default:
+      return `${suitLabel(card.suit)} ${card.n}`;
+  }
+}
+
+export function cardImage(card: Card): string {
+  switch (card.kind) {
+    case 'ability':
+      return ED_ASSETS.ability(card.eternal);
+    case 'skull':
+      return ED_ASSETS.skull(card.suit);
+    case 'special':
+      return card.power === 'hearts'
+        ? ED_ASSETS.hearts
+        : ED_ASSETS.gk(card.power === 'jewel-3' ? { kind: 'jewel', recipe: 'triple' } : { kind: 'shuffle' });
+    case 'rare':
+      return card.id === 'key-rare' ? ED_ASSETS.keyRare : ED_ASSETS.rare;
+    default:
+      return ED_ASSETS.card(card.suit, card.n);
+  }
+}
+
+/** The same in the middle of a sentence: "puts Green 4 into the River", "puts a Wild Rare into the River". */
+export function aCard(card: Card): string {
+  if (card.kind === 'number') return cardName(card);
+  return `${card.kind === 'rare' || card.kind === 'skull' ? 'a' : 'the'} ${cardName(card)}`;
+}
+
+/** "1s", "5s and 7s", "green". */
+function curseWords(et: EternalDef, last: string): string {
+  if (et.curseRare) return 'Rares';
+  if (et.curseNumbers.length) return et.curseNumbers.map((n) => `${n}s`).join(` ${last} `);
+  return COLOR_NAME[et.curseSuits[0] as Color].toLowerCase();
+}
+
+/** "No 5s or 7s" */
+export function curseShort(et: EternalDef): string {
+  if (et.power) return et.family === 'E' ? 'Struck once' : 'It helps';
+  return `No ${curseWords(et, 'or')}`;
+}
+
+/** What a Jewel changes: "5s and 7s are free again". */
+export function curseEnds(et: EternalDef): string {
+  if (et.power) return et.family === 'E' ? 'its harm is done' : 'its help ends';
+  const words = curseWords(et, 'and');
+  return `${words} ${et.curseSuits.length ? 'is' : 'are'} free again`;
 }
 
 export interface RecipeDef {
@@ -565,20 +643,20 @@ export interface RecipeDef {
 }
 
 export const RECIPES: RecipeDef[] = [
-  { id: 'any2', name: 'Any 2 Cards', shortRule: 'Discard any 2', count: 2, star: false },
-  { id: 'any3', name: 'Any 3 Cards', shortRule: 'Discard any 3', count: 3, star: false },
-  { id: 'same-color', name: 'One Color (×3)', shortRule: '3 matching color', count: 3, star: false },
-  { id: 'diff-color', name: 'Three Colors', shortRule: '3 distinct colors', count: 3, star: false },
-  { id: 'one-or-nine', name: 'A 1 or 9', shortRule: 'Single 1 or 9', count: 1, star: false },
-  { id: 'pair', name: 'A Pair', shortRule: '2 same number', count: 2, star: false },
-  { id: 'triple', name: 'Three of a Kind', shortRule: '3 same number', count: 3, star: false },
-  { id: 'one-five-nine', name: '1 · 5 · 9 ★', shortRule: '1, 5 & 9 (+1 Star!)', count: 3, star: true },
+  { id: 'any2', name: 'Any two', shortRule: 'Any 2 cards', count: 2, star: false },
+  { id: 'any3', name: 'Any three', shortRule: 'Any 3 cards', count: 3, star: false },
+  { id: 'same-color', name: 'Three of one color', shortRule: '3 cards of one color', count: 3, star: false },
+  { id: 'diff-color', name: 'Three colors', shortRule: '3 cards, each in another color', count: 3, star: false },
+  { id: 'one-or-nine', name: 'A 1 or a 9', shortRule: 'One card: a 1 or a 9', count: 1, star: false },
+  { id: 'pair', name: 'A pair', shortRule: '2 cards with the same number', count: 2, star: false },
+  { id: 'triple', name: 'Three of a kind', shortRule: '3 cards with the same number', count: 3, star: false },
+  { id: 'one-five-nine', name: '1, 5 and 9 ★', shortRule: 'A 1, a 5 and a 9. It lights a Star as well', count: 3, star: true },
 ];
 
 /** Stage B: the only way to seal the Eternal on the Stage B card. */
 export const GHOST_RECIPE: RecipeDef = {
   id: 'ghost',
-  name: 'A 4 or any 2',
+  name: 'A 4 or any two',
   shortRule: 'One 4, or any 2 cards',
   count: 2,
   star: false,
@@ -597,29 +675,38 @@ export function recipesForSeatCount(count: number): RecipeId[] {
   return ids;
 }
 
-export const STAR_LABEL: Record<StarId, string> = {
-  'jewels-3': 'Seal first 3 Eternals with Jewels',
-  'jewels-6': 'Seal next 3 Eternals with Jewels',
-  nine: 'Have 9 Eternals in the Revival Area',
-  'one-five-nine': 'Forge the 1 · 5 · 9 Jewel',
-  'bottom-lap': 'Complete 4th lap of bottom lane',
-  abilities: 'Play all 3 A Eternal ability cards',
-  river: 'River set: two green 3s and three 8s',
+/** What to do for a Star. */
+export const STAR_GOAL: Record<StarId, string> = {
+  'jewels-3': 'Seal the first three Eternals that wake',
+  'jewels-6': 'Seal the next three Eternals',
+  nine: 'Wake nine Eternals',
+  'one-five-nine': 'Make a Jewel from a 1, a 5 and a 9',
+  'bottom-lap': 'Finish the bottom lane four times',
+  abilities: 'Play three Star cards. Each Eternal of the top lane brings one',
+  river: 'Use the River set of two green 3s and three 8s',
+};
+
+/** What it was lit for. */
+export const STAR_DONE: Record<StarId, string> = {
+  'jewels-3': 'The first three Eternals are sealed',
+  'jewels-6': 'Three more Eternals are sealed',
+  nine: 'Nine Eternals are awake',
+  'one-five-nine': 'A Jewel from a 1, a 5 and a 9',
+  'bottom-lap': 'The bottom lane is finished',
+  abilities: 'All three Star cards are played',
+  river: 'Two green 3s and three 8s in the River',
 };
 
 export const STAR_ORDER: StarId[] = ['jewels-3', 'jewels-6', 'nine', 'one-five-nine', 'bottom-lap', 'abilities'];
 
-export const DECK_NOTE =
-  'Printed 8-card Eternal decks. Stage A needs 4 Stars; Stages B to F need 4 Keys. You lose together if a player cannot act.';
-
 /* ---------------------------------------------------------------- stages */
 
 export const FAMILY_NOTE: Record<Family, string> = {
-  A: 'Star Eternals',
-  B: 'Ghost Town Eternals',
-  C: 'Labyrinth Eternals',
-  D: 'Positive Eternals',
-  E: 'Random Eternals',
+  A: 'They forbid a number',
+  B: 'They forbid two numbers, Rares or purple',
+  C: 'They forbid a color',
+  D: 'They help you',
+  E: 'They strike once',
 };
 
 export interface StageDef {
@@ -634,37 +721,37 @@ export const STAGES: StageDef[] = [
   {
     id: 'A',
     name: 'Nature Star',
-    goal: 'Earn 4 Stars.',
-    plus: 'Only 4 Stars in play, no River Rares, and Medusa always sleeps here.',
+    goal: 'Light 4 of the 6 Stars.',
+    plus: 'Only four Stars can be lit, the River has no Rares, and Medusa always sleeps here.',
   },
   {
     id: 'B',
     name: 'Ghost Town',
-    goal: 'Wake all four B Eternals for 4 Keys.',
+    goal: 'Find 4 Keys: wake the four Eternals of the top lane.',
     plus: 'The Gate Keeper plays too, and the Festival makes you play two cards.',
   },
   {
     id: 'C',
     name: 'Labyrinth',
-    goal: 'Build 4 puzzle patterns on the field for 4 Keys.',
-    plus: 'Both puzzles of a level must stand side by side. No Rares in puzzles.',
+    goal: 'Find 4 Keys: build four color patterns across the lanes.',
+    plus: 'Both patterns of a level must stand side by side, without Rares.',
   },
   {
     id: 'D',
     name: 'Gate Keeper',
-    goal: 'Cover Skulls to strike the Gate Keeper for 4 Keys.',
-    plus: 'The matching colour must land each Key, and the Gate Keeper hits back.',
+    goal: 'Find 4 Keys: cover Skulls to hit the Gate Keeper.',
+    plus: 'The player with the color of the Key must land the hit, and the Gate Keeper hits back.',
   },
   {
     id: 'E',
     name: 'Silent',
-    goal: 'Complete tasks to bring 4 Keys home.',
+    goal: 'Bring 4 Keys home: everybody has secret tasks to do.',
     plus: 'The player before you does your tasks. The 4th Star ends the game.',
   },
   {
     id: 'F',
     name: 'Dragon',
-    goal: 'Earn 4 Keys: hand Jewels, River set, four discs, four Stars.',
+    goal: 'Find 4 Keys: with Jewels, a River set, four discs and four Stars.',
     plus: '',
   },
 ];
@@ -674,11 +761,11 @@ export function stageById(id: StageId): StageDef {
 }
 
 export const MODES: { id: ModeId; name: string }[] = [
-  { id: 'beginner', name: 'Beginner' },
-  { id: 'standard', name: 'Standard' },
-  { id: 'expert', name: 'Expert' },
-  { id: 'pro', name: 'Pro' },
-  { id: 'advanced', name: 'Advanced (+)' },
+  { id: 'beginner', name: 'Easy' },
+  { id: 'standard', name: 'Normal' },
+  { id: 'expert', name: 'Hard' },
+  { id: 'pro', name: 'Very hard' },
+  { id: 'advanced', name: 'For experts' },
 ];
 
 export function modesFor(stage: StageId): ModeId[] {
@@ -686,8 +773,8 @@ export function modesFor(stage: StageId): ModeId[] {
 }
 
 export function stageTitle(stage: StageId, mode: ModeId | undefined): string {
-  const name = `Stage ${stage}${mode === 'advanced' ? '+' : ''} · ${stageById(stage).name}`;
-  if (stage === 'F' || mode === 'advanced') return name;
+  const { name } = stageById(stage);
+  if (stage === 'F' || mode === 'beginner') return name;
   return `${name} · ${MODES.find((item) => item.id === mode)?.name ?? ''}`;
 }
 
@@ -754,6 +841,19 @@ export function layoutFor(stage: Exclude<StageId, 'F'>, mode: ModeId): StageLayo
   return LAYOUTS[stage][mode === 'advanced' ? 'beginner' : mode];
 }
 
+/** What this way of playing changes. */
+export function modeText(stage: StageId, mode: ModeId): string {
+  if (stage === 'F') return '';
+  if (mode === 'advanced') return stageById(stage).plus;
+  const { rows } = layoutFor(stage, mode);
+  const names: Record<RowId, string> = { top: 'top', mid: 'middle', bot: 'bottom' };
+  const changing = ROW_IDS.filter((row) => rows[row].field === 'pool' || Array.isArray(rows[row].field)).map((row) => names[row]);
+  const lanes = changing.length
+    ? `Each time the ${changing.length > 1 ? `${changing.slice(0, -1).join(', ')} or ` : ''}${changing[changing.length - 1]} lane is full, it gets a new rule.`
+    : 'The rules of the lanes stay the same (in Normal, Hard and Very hard, full lanes get new rules).';
+  return mode === 'pro' ? `${lanes} A full River gives a purple 1, 5 or 9 instead of a Rare.` : lanes;
+}
+
 /** Puzzle Cards by level. Each is printed rows, top to bottom; null is an empty space. */
 export interface PuzzleDef {
   level: 1 | 2 | 3 | 4;
@@ -807,8 +907,8 @@ export const GK_SECOND_HALF: GkCard[] = [
 
 export function gkLabel(card: GkCard): string {
   if (card.kind === 'skull') return `${COLOR_NAME[card.suit]} Skull`;
-  if (card.kind === 'jewel') return card.recipe === 'pair' ? 'A Pair Jewel' : 'Three of a Kind Jewel';
-  return card.kind === 'shuffle' ? 'Shuffle the hands' : 'Does nothing';
+  if (card.kind === 'jewel') return card.recipe === 'pair' ? 'Jewel for a pair' : 'Jewel for three of a kind';
+  return card.kind === 'shuffle' ? 'All hands are shuffled' : 'Nothing happens';
 }
 
 export const NUMBER_TASKS: TaskId[] = ['play-6', 'play-7', 'play-8', 'play-9'];
@@ -824,22 +924,22 @@ export const GENERAL_TASKS: TaskId[] = [
 ];
 
 export const TASK_LABEL: Record<TaskId, string> = {
-  start: 'Show a 1 to 5 of your own colour when the 3rd or 4th Star is gained',
-  'play-6': 'Play a 6 to the field before the 3rd Star',
-  'play-7': 'Play a 7 to the field before the 3rd Star',
-  'play-8': 'Play an 8 to the field before the 3rd Star',
-  'play-9': 'Play a 9 to the field before the 3rd Star',
-  star: 'Gain a Star',
-  jewel: 'Make the One Color, Three Colors or Three of a Kind Jewel',
-  column: 'Play the last card of a column of three in one colour',
-  rares: 'Play a Rare right next to a Rare on the field',
-  'hold-rare': 'Hold a Rare when the 2nd or 4th Star is gained',
-  'late-jewel': 'Give a Jewel to the 7th, 8th or 9th Eternal',
+  start: 'Hold a 1 to 5 of your own color when the 3rd or 4th Star is lit',
+  'play-6': 'Play a 6 on a lane before the 3rd Star',
+  'play-7': 'Play a 7 on a lane before the 3rd Star',
+  'play-8': 'Play an 8 on a lane before the 3rd Star',
+  'play-9': 'Play a 9 on a lane before the 3rd Star',
+  star: 'Light a Star',
+  jewel: 'Make a Jewel from one color, three colors or three of a kind',
+  column: 'Play the last card of a column of three in one color',
+  rares: 'Play a Rare right next to a Rare on a lane',
+  'hold-rare': 'Hold a Rare when the 2nd or 4th Star is lit',
+  'late-jewel': 'Seal the 7th, 8th or 9th Eternal',
 };
 
 export const RIVER_RECIPES: { id: RiverRecipeId; name: string; gives: 'jewel' | 'key' | 'star' | 'disc'; rule: string }[] = [
-  { id: 'rbgy-any', name: 'Four colours + any', gives: 'jewel', rule: 'Red, blue, green, yellow and any card' },
-  { id: 'rbgy-purple', name: 'Five colours', gives: 'jewel', rule: 'Red, blue, green, yellow and purple' },
+  { id: 'rbgy-any', name: 'Four colors + any', gives: 'jewel', rule: 'Red, blue, green, yellow and any card' },
+  { id: 'rbgy-purple', name: 'Five colors', gives: 'jewel', rule: 'Red, blue, green, yellow and purple' },
   { id: 'skull-rb', name: 'Rare, Skull, red, blue', gives: 'jewel', rule: 'Rare, any Skull, red, blue and any card' },
   { id: 'skull-gy', name: 'Rare, Skull, green, yellow', gives: 'jewel', rule: 'Rare, any Skull, green, yellow and any card' },
   { id: 'key', name: 'Five 5s and 7s', gives: 'key', rule: 'Five cards, each a 5 or a 7' },
@@ -848,13 +948,13 @@ export const RIVER_RECIPES: { id: RiverRecipeId; name: string; gives: 'jewel' | 
 ];
 
 export const KEY_BONUSES: Record<KeyBonusId, { name: string; text: string }> = {
-  rare: { name: 'Key Rare', text: 'Stays in the River as a Rare. Skulls may now go to the River.' },
-  hearts: { name: 'Heart card', text: 'An ability card for your hand: restores all Hearts.' },
-  camp: { name: 'Camp card', text: 'Turns a row into Camp now.' },
-  'river-rare': { name: 'River Rare', text: 'One more River Rare for the River Bonus.' },
+  rare: { name: 'Key Rare', text: 'Stays in the River for good. Skulls may go into the River now.' },
+  hearts: { name: 'Heart card', text: 'For your hand: it brings all Hearts back.' },
+  camp: { name: 'Camp card', text: 'Goes on a lane now. From then on any number fits there.' },
+  'river-rare': { name: 'One more Rare', text: 'The River may be full once more.' },
 };
 
-/** Stage F: every colour starts with its own D Eternal. */
+/** Stage F: every color starts with its own D Eternal. */
 export const COLOR_ETERNAL: Record<string, EternalId> = {
   red: 'pegasus',
   blue: 'barong',

@@ -84,6 +84,15 @@ export function chooseAiAction(state: RebirthState): RebirthAction {
   return bestMove?.action ?? { type: 'place-tile', hexId: legalHexesForTile(state, handChoices[0]!.kind)[0]!, handIndex: 0 };
 }
 
+/** The next step of the player whose turn it is. */
 export function takeAiTurn(state: RebirthState): RebirthState {
-  return applyAction(state, chooseAiAction(state));
+  try {
+    return applyAction(state, chooseAiAction(state));
+  } catch {
+    // Something simpler, so that the table does not wait for ever.
+    if (state.phase === 'pick-double-mission') return applyAction(state, { type: 'pick-double-mission', missionId: null });
+    const tiles = state.phase === 'place-bonus-tile' ? [state.bonusTileInHand!] : state.players[state.activePlayer]!.hand;
+    const handIndex = tiles.findIndex((kind) => legalHexesForTile(state, kind).length > 0);
+    return handIndex < 0 ? state : applyAction(state, { type: 'place-tile', hexId: legalHexesForTile(state, tiles[handIndex]!)[0]!, handIndex });
+  }
 }

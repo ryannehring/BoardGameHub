@@ -5,11 +5,13 @@
  * Each tea deals 16 cups plus a tray, which is shorter than the printed party.
  */
 import { generateCryptoSeed, resolveGameSeed, stepMulberry32 } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import {
   ALLY_NAME,
   ALLY_STRENGTH,
   ALLY_TYPES,
   buildRoundDeck,
+  count,
   DIE_FACES,
   emptySupporters,
   FORGE_SPACES,
@@ -17,21 +19,26 @@ import {
   QUESTS,
   questById,
   REGION_ORDER,
+  REGION_TEXT,
+  rewardsText,
   TILES,
   UNLOCKS,
   WONDERS,
   wonderById,
+  wonderText,
 } from './data';
 import type {
   Action,
   AllyType,
   Battle,
+  BattleReport,
   Chip,
   CreateOptions,
   FactionId,
   Pending,
   Player,
   RegionId,
+  ReportRow,
   Reward,
   TeaCard,
   Tier,
@@ -72,19 +79,42 @@ function shuffle<T>(state: WonderState, items: readonly T[]): T[] {
   return arr;
 }
 
+const LOG_MAX = 60;
+
 function log(state: WonderState, message: string) {
   state.log.unshift(message);
-  if (state.log.length > 40) state.log.length = 40;
+  if (state.log.length > LOG_MAX) state.log.length = LOG_MAX;
+}
+
+/*
+ * The log names a player by seat, and every screen puts in the name, or "you" for the one who reads it:
+ * {0} is "Rose", {0s} is "Rose’s", and {0:is|are} takes the second word for "you".
+ */
+const who = (seat: number): string => `{${seat}}`;
+const whose = (seat: number): string => `{${seat}s}`;
+
+/** A number that only grows, for whatever needs a name of its own. */
+function tick(state: WonderState): number {
+  state.nextId += 1;
+  return state.nextId;
 }
 
 function nid(state: WonderState): string {
-  state.nextId += 1;
-  return `c${state.nextId}`;
+  return `c${tick(state)}`;
 }
 
 function rollDie(state: WonderState): number {
   if (state.dieQueue.length) return state.dieQueue.shift() ?? 1;
   return DIE_FACES[Math.floor(roll(state) * DIE_FACES.length)] ?? 1;
+}
+
+/** A shard costs 1 point at the end. The Cheshire Cat may hand one on. */
+function rollShards(state: WonderState, player: Player) {
+  const n = rollDie(state);
+  player.shards += n;
+  state.lastRoll = { id: tick(state), seat: player.id, n };
+  log(state, `${who(player.id)} rolled ${count(n, 'shard')}: minus ${count(n, 'point')}.`);
+  if (player.faction === 'cheshire' && n >= 2) state.placeQueue.push({ kind: 'cheshire', seat: player.id });
 }
 
 export function moveDir(faction: FactionId): 1 | -1 {
@@ -102,6 +132,16 @@ export function crossesHead(from: number, to: number, dir: 1 | -1, n: number): b
     i = next;
   }
   return false;
+}
+
+/** This cup stands behind the Head of the table: the player has to stop there first. */
+export function pastHead(state: WonderState, player: Player, plate: number): boolean {
+  return !player.hatterFree && crossesHead(player.pos, plate, moveDir(player.faction), state.plates.length);
+}
+
+export function canVisitHead(state: WonderState): boolean {
+  const player = state.players[state.active];
+  return state.phase === 'tea' && !state.pending && !!player && player.pos >= 0 && !player.hatterFree;
 }
 
 export function chipCanBeForged(chip: Chip, source: 'track' | 'chip'): boolean {
@@ -136,29 +176,26 @@ function allChips(player: Player): Chip[] {
   ];
 }
 
-function objectiveMet(player: Player, questId: string): boolean {
-  const chips = allChips(player);
-  const allies = chips.filter((c) => c.kind === 'ally');
-  switch (questId) {
-    case 'quiet-cup':
-      return allies.length >= 4;
-    case 'brass-halt':
-      return chips.filter((c) => c.kind === 'forge').length >= 2;
-    case 'flower-count':
-      return allies.filter((c) => c.ally === 'rose').length >= 3;
-    case 'pool-win':
-      return player.castles.length >= 3;
-    case 'witzend-eight':
-      return player.leaderStrength >= 5;
-    case 'long-draw':
-      return allies.filter((c) => c.ally === 'creature' || c.ally === 'rook').length >= 6;
-    case 'shield-rest':
-      return player.shards <= 1;
-    case 'castle-hold':
-      return player.castleValue >= 5;
-    default:
-      return false;
-  }
+const alliesOf = (player: Player): Chip[] => allChips(player).filter((chip) => chip.kind === 'ally');
+
+/** What the second part of each quest counts at the end. `most`: not more than that. */
+const GOALS: Record<string, { need: number; most?: true; now: (player: Player) => number }> = {
+  'quiet-cup': { need: 4, now: (player) => alliesOf(player).length },
+  'brass-halt': { need: 2, now: (player) => allChips(player).filter((chip) => chip.kind === 'forge').length },
+  'flower-count': { need: 3, now: (player) => alliesOf(player).filter(({ ally }) => ally === 'rose').length },
+  'pool-win': { need: 3, now: (player) => player.castles.length },
+  'witzend-eight': { need: 5, now: (player) => player.leaderStrength },
+  'long-draw': { need: 6, now: (player) => alliesOf(player).filter(({ ally }) => ally === 'creature' || ally === 'rook').length },
+  'shield-rest': { need: 1, most: true, now: (player) => player.shards },
+  'castle-hold': { need: 5, now: (player) => player.castleValue },
+};
+
+/** How far a player is with the second part of a quest. */
+export function questGoal(player: Player, questId: string): { now: number; need: number; met: boolean } {
+  const goal = GOALS[questId];
+  if (!goal) return { now: 0, need: 0, met: false };
+  const now = goal.now(player);
+  return { now, need: goal.need, met: goal.most ? now <= goal.need : now >= goal.need };
 }
 
 export function breakdown(state: WonderState, seat: number): Breakdown {
@@ -166,9 +203,9 @@ export function breakdown(state: WonderState, seat: number): Breakdown {
   let quests = 0;
   if (player) {
     for (const quest of player.quests) {
-      const obj = objectiveMet(player, quest.id);
-      if (quest.feat && obj) quests += 9;
-      else if (quest.feat || obj) quests += 3;
+      const { met } = questGoal(player, quest.id);
+      if (quest.feat && met) quests += 9;
+      else if (quest.feat || met) quests += 3;
     }
   }
   const castles = (player?.castles.length ?? 0) * (player?.castleValue ?? 0);
@@ -184,6 +221,23 @@ export function breakdown(state: WonderState, seat: number): Breakdown {
   };
 }
 
+/** What everybody may know: without the goals of secret quests, but with the feats that were seen in battle. */
+export function publicScore(player: Player): number {
+  const feats = player.quests.filter((quest) => quest.feat).length;
+  return player.vp + player.castles.length * player.castleValue + feats * 3 - player.shards;
+}
+
+/** Units that a Madness or Poison chip costs this player, if it is drawn now. */
+export function hazardCost(player: Player, chip: Pick<Chip, 'kind' | 'madness'>): number {
+  if (chip.kind === 'poison') return 1;
+  return player.madnessTrack.length + 1 + (chip.madness === 2 ? 1 : 0);
+}
+
+/** Nobody has to choose anything: the table goes on by itself, with `next`. */
+export function goesOnAlone(state: WonderState): boolean {
+  return state.phase === 'report' || (state.phase === 'battle' && !state.pending && !!state.battle?.opening);
+}
+
 export function actorSeat(state: WonderState): number | null {
   if (state.phase === 'game-over') return null;
   if (state.pending) return state.pending.seat;
@@ -194,31 +248,6 @@ export function actorSeat(state: WonderState): number | null {
   }
   if (state.phase === 'tea' || state.phase === 'venture') return state.active;
   return null;
-}
-
-export function promptLine(state: WonderState): string {
-  const pending = state.pending;
-  if (state.phase === 'game-over') return 'The table is scored.';
-  if (pending?.kind === 'poison') return 'Poison a cup.';
-  if (pending?.kind === 'supporters') {
-    return pending.split ? `Place supporters, ${pending.left} left. Split if you want.` : `Place ${pending.left} supporters in one region.`;
-  }
-  if (pending?.kind === 'figure') return 'Place this wonder in a region.';
-  if (pending?.kind === 'castle') return 'Place a castle in a region you do not hold.';
-  if (pending?.kind === 'unlock') return 'Choose a table unlock.';
-  if (pending?.kind === 'wonder') return 'Take one face-up wonder.';
-  if (pending?.kind === 'quest') return 'Keep one quest.';
-  if (pending?.kind === 'ally') return 'That strength is gone. Take another of the same strength.';
-  if (pending?.kind === 'cheshire') return 'The die showed 2 or 3. Hand 1 shard away, or keep them.';
-  if (pending?.kind === 'shield') return 'Spend your shield to send this chip back to the bag?';
-  if (pending?.kind === 'soldier') return 'Double the card soldier, or return an exhausted chip.';
-  if (pending?.kind === 'award') return 'Take the points, or take the castle.';
-  if (pending?.kind === 'forge') return 'Forge a chip, or skip.';
-  if (state.phase === 'venture') return 'Place your leader in a region.';
-  if (state.phase === 'wager') return 'Name who you think will win this battle.';
-  if (state.phase === 'battle') return 'Draw a chip, or halt.';
-  if (state.phase === 'tea') return 'Take a cup in your direction. Passing the head rolls shards.';
-  return '';
 }
 
 function makeFaction(state: WonderState, strength: number): Chip {
@@ -326,23 +355,30 @@ function dealTea(state: WonderState, round: 1 | 2 | 3) {
   state.tray = deck;
 }
 
-function refill(state: WonderState) {
-  for (const plate of state.plates) {
-    if (!plate.card && state.tray.length) plate.card = state.tray.shift() ?? null;
-  }
+/** New cups for the empty places, but not where a leader stands. Returns how many. */
+function refill(state: WonderState): number {
+  let n = 0;
+  state.plates.forEach((plate, index) => {
+    const taken = state.players.some((player) => !player.ventured && player.pos === index);
+    const card = plate.card || taken ? undefined : state.tray.shift();
+    if (!card) return;
+    plate.card = card;
+    n += 1;
+  });
+  return n;
 }
 
-function startingStrength(state: WonderState, seat: number, region: RegionId): number {
-  const player = state.players[seat];
-  if (!player) return 0;
-  let strength = 0;
-  if (player.leaderRegion === region) strength += player.leaderStrength;
-  for (const figure of player.wonders) {
-    if (figure.region !== region) continue;
-    strength += wonderById(figure.id)?.strength ?? 0;
-  }
-  if (unitsInRegion(player, region) > 0 && player.castles.includes(region)) strength += 2;
-  return strength;
+const newCups = (state: WonderState, n: number): string => (
+  n ? count(n, 'new cup') : state.tray.length ? 'every empty spot had a leader on it' : 'no new cups are left'
+);
+
+/** Before the first chip. Supporters count nothing: they only let a player survive Madness. */
+function startingParts(player: Player, region: RegionId): { leader: number; wonders: number; castle: number } {
+  return {
+    leader: player.leaderRegion === region ? player.leaderStrength : 0,
+    wonders: player.wonders.filter((figure) => figure.region === region).reduce((sum, figure) => sum + (wonderById(figure.id)?.strength ?? 0), 0),
+    castle: player.castles.includes(region) ? 2 : 0,
+  };
 }
 
 export function createGame(options: CreateOptions): WonderState {
@@ -402,7 +438,8 @@ export function createGame(options: CreateOptions): WonderState {
   const wonderDeck = shuffle(state, WONDERS);
   state.market = wonderDeck.splice(0, 3);
   state.wonderDeck = wonderDeck;
-  state.questDeck = shuffle(state, QUESTS.map((q) => q.id));
+  // The Meadow is closed with fewer than five: nobody could ever do this feat there.
+  state.questDeck = shuffle(state, QUESTS.map((q) => q.id).filter((id) => id !== 'flower-count' || !state.closed));
   const tileDeck = shuffle(state, TILES);
   let tileIndex = 0;
   for (const region of REGION_ORDER) {
@@ -421,22 +458,10 @@ export function createGame(options: CreateOptions): WonderState {
   const origin = state.closed ? clockwiseFrom(state.closed, state.closed) : 'red-keep';
   const steps = rollDie(state);
   state.token = moveSteps(origin, steps, state.closed);
-  log(state, `The battle token starts in ${regionName(state.token)}.`);
-  if (state.closed) log(state, 'The Meadow stays quiet with fewer than five at the table.');
+  if (state.closed) log(state, 'The Meadow is closed: it needs five players.');
+  log(state, `Round 1 began with a tea party. The first battle will be for ${REGION_TEXT[state.token]}.`);
   resumeTea(state);
   return state;
-}
-
-function regionName(region: RegionId): string {
-  return (
-    {
-      'red-keep': 'the Red Keep',
-      tulgey: 'Tulgey Wood',
-      meadow: 'the Meadow of Living Flowers',
-      pool: 'the Pool of Tears',
-      witzend: 'Witzend',
-    } as const
-  )[region];
 }
 
 function tileValue(state: WonderState, region: RegionId): number {
@@ -486,37 +511,30 @@ function giveAlly(state: WonderState, seat: number, ally: AllyType, tier: Tier) 
     state.placeQueue.push({ kind: 'ally', seat, tier, options });
     return;
   }
-  log(state, `No ${tier} ally chips are left.`);
+  log(state, `No ${tier} ally chips are left for ${who(seat)}.`);
 }
 
 function applyReward(state: WonderState, seat: number, reward: Reward, banner: { used: boolean }) {
   const player = state.players[seat];
   if (!player) return;
   switch (reward.kind) {
-    case 'shards': {
-      const n = rollDie(state);
-      player.shards += n;
-      log(state, `${player.name} rolls ${n} shard${n === 1 ? '' : 's'}.`);
-      if (player.faction === 'cheshire' && (n === 2 || n === 3) && state.players.length > 1) {
-        state.placeQueue.push({ kind: 'cheshire', seat });
-      }
+    case 'shards':
+      rollShards(state, player);
       break;
-    }
     case 'leader':
       if (player.leaderStrength >= 6) {
+        log(state, `${whose(seat)} leader has the highest strength, 6, already${player.shards > 0 ? ': 1 shard went away instead' : ''}.`);
         if (player.shards > 0) player.shards -= 1;
-        log(state, `${player.name}'s leader is already 6. A shard is discarded.`);
       } else {
         player.leaderStrength += 1;
-        log(state, `${player.name}'s leader is now strength ${player.leaderStrength}.`);
+        log(state, `${whose(seat)} leader has strength ${player.leaderStrength} now.`);
       }
       break;
     case 'madness-out': {
       const index = player.bag.findIndex((chip) => chip.kind === 'madness' && chip.madness !== 2);
       if (index >= 0) {
         player.bag.splice(index, 1);
-        log(state, `${player.name} removes a madness chip from the bag.`);
-      }
+      } else log(state, `${who(seat)} had no Madness chip to throw out.`);
       break;
     }
     case 'supporters': {
@@ -545,8 +563,7 @@ function applyReward(state: WonderState, seat: number, reward: Reward, banner: {
       const id = state.questDeck.shift();
       if (id) {
         player.quests.push({ id, feat: false });
-        log(state, `${player.name} takes the quest “${questById(id)?.title ?? id}”.`);
-      }
+      } else log(state, `No quests are left for ${who(seat)}.`);
       break;
     }
     case 'quest-pick': {
@@ -571,7 +588,6 @@ function applyReward(state: WonderState, seat: number, reward: Reward, banner: {
       break;
     case 'forge':
       player.bag.push(makeForge(state));
-      log(state, `${player.name} gains a forge chip.`);
       break;
     default:
       break;
@@ -628,10 +644,26 @@ function endTeaTurn(state: WonderState) {
   }
 }
 
+/** Something may have run out since the cup was taken: then there is nothing to ask. */
+function stillOpen(state: WonderState, next: Pending): boolean {
+  const player = state.players[next.seat];
+  if (!player) return false;
+  if (next.kind === 'supporters') {
+    next.left = Math.min(next.left, player.supporterSupply);
+    if (next.left <= 0) log(state, `${who(next.seat)} had no supporters left to place.`);
+    return next.left > 0;
+  }
+  if (next.kind === 'castle') return REGION_ORDER.some((region) => canPlaceCastle(state, next.seat, region));
+  if (next.kind === 'cheshire') return player.shards > 0;
+  return true;
+}
+
 function openPlace(state: WonderState) {
   if (state.pending) return;
-  if (state.placeQueue.length) {
-    state.pending = state.placeQueue.shift() ?? null;
+  while (state.placeQueue.length) {
+    const next = state.placeQueue.shift()!;
+    if (!stillOpen(state, next)) continue;
+    state.pending = next;
     return;
   }
   if (state.afterPlace === 'end-turn') {
@@ -642,15 +674,27 @@ function openPlace(state: WonderState) {
 
 function finishPending(state: WonderState) {
   state.pending = null;
+  const turnEnds = state.afterPlace === 'end-turn';
   openPlace(state);
+  // A lost Wonderlandian has come back, and the turn itself begins now: the next one, or the poison.
+  if (!turnEnds && !state.pending && state.phase === 'tea') resumeTea(state);
   pump(state);
 }
 
-function takeCard(
-  state: WonderState,
-  index: number,
-  opts: { half?: 0 | 1; corrupt?: boolean }
-) {
+interface CupChoice {
+  half?: 0 | 1;
+  corrupt?: boolean;
+}
+
+export function rewardsOf(card: TeaCard, { half, corrupt }: CupChoice): Reward[] {
+  return [
+    ...card.fixed,
+    ...(card.choice && half != null ? card.choice[half] : []),
+    ...(card.corrupt && corrupt ? [{ kind: 'shards' } as Reward, ...card.corrupt] : []),
+  ];
+}
+
+function takeCard(state: WonderState, index: number, opts: CupChoice) {
   const plate = state.plates[index];
   const card = plate?.card;
   if (!card) throw new Error('That cup is empty.');
@@ -659,21 +703,19 @@ function takeCard(
   const player = state.players[state.active];
   if (!player) throw new Error('No active player.');
   plate.card = null;
+  player.teaCards += 1;
+  const rewards = rewardsOf(card, opts);
+  log(state, `${who(player.id)} took ${card.label}: ${rewardsText(rewards)}.`);
   if (plate.poison) {
     plate.poison = false;
     if (player.faction === 'jabberwock') {
       player.poisonSupply += 1;
-      log(state, `${player.name} takes the poisoned cup and returns the chip.`);
+      log(state, `${who(player.id)} took back the poison from that cup.`);
     } else {
       player.bag.push(makePoison(state));
-      log(state, `${player.name} takes the poisoned cup. Poison goes in the bag.`);
+      log(state, `The cup was poisoned: a Poison chip went into ${whose(player.id)} bag.`);
     }
   }
-  player.teaCards += 1;
-  const rewards = [...card.fixed];
-  if (card.choice && opts.half != null) rewards.push(...card.choice[opts.half]);
-  if (card.corrupt && opts.corrupt) rewards.push({ kind: 'shards' }, ...card.corrupt);
-  log(state, `${player.name} takes ${card.label}.`);
   state.afterPlace = 'end-turn';
   const banner = { used: false };
   for (const reward of rewards) applyReward(state, player.id, reward, banner);
@@ -681,40 +723,50 @@ function takeCard(
   pump(state);
 }
 
-function takePlate(state: WonderState, index: number, opts: { half?: 0 | 1; corrupt?: boolean }) {
+function takePlate(state: WonderState, index: number, opts: CupChoice) {
   if (state.phase !== 'tea' || state.pending) throw new Error('You cannot take a cup right now.');
   const player = state.players[state.active];
   const plate = state.plates[index];
   if (!player || !plate?.card) throw new Error('That cup is empty.');
-  if (crossesHead(player.pos, index, moveDir(player.faction), state.plates.length)) {
-    log(state, `${player.name} passes the head of the table.`);
-    refill(state);
-    const n = rollDie(state);
-    player.shards += n;
-    log(state, `${player.name} rolls ${n} shard${n === 1 ? '' : 's'}.`);
-    if (player.faction === 'cheshire' && (n === 2 || n === 3) && state.players.length > 1) {
-      state.placeQueue.push({ kind: 'cheshire', seat: player.id });
-    }
-  }
-  if (!state.plates[index]?.card) throw new Error('That cup is empty.');
-  player.pos = index;
+  if (pastHead(state, player, index)) throw new Error('Go to the Head of the table first.');
+  if (player.hatterFree) delete player.hatterFree;
+  else player.pos = index;
   takeCard(state, index, opts);
 }
 
-function placeSupporters(state: WonderState, region: RegionId, count: number) {
+/** Every leader who comes to the Head of the table stops there: new cups, and a roll for shards. */
+function goToHead(state: WonderState) {
+  const player = state.players[state.active];
+  if (!player || !canVisitHead(state)) throw new Error('You cannot go to the Head of the table right now.');
+  player.pos = -1;
+  log(state, `${who(player.id)} came to the Head of the table: ${newCups(state, refill(state))}.`);
+  rollShards(state, player);
+  openPlace(state);
+}
+
+function fillAsHatter(state: WonderState) {
+  const player = state.players[state.active];
+  if (state.phase !== 'tea' || state.pending || player?.faction !== 'hatter' || player.hatterRefilled) {
+    throw new Error('The Hatter can do this only once in a tea party.');
+  }
+  player.hatterRefilled = true;
+  player.hatterFree = true;
+  log(state, `${who(player.id)} filled the table again (${newCups(state, refill(state))}) and may take any cup.`);
+}
+
+function placeSupporters(state: WonderState, region: RegionId, wanted: number) {
   const pending = state.pending;
   if (pending?.kind !== 'supporters') throw new Error('No supporters to place.');
   if (state.closed === region) throw new Error('That region is closed.');
   const player = state.players[pending.seat];
   if (!player) throw new Error('Missing player.');
-  if (!pending.split && count !== pending.left) throw new Error('Place all of those supporters in one region.');
-  if (count < 1 || count > pending.left || count > player.supporterSupply) {
-    throw new Error('That supporter count is not available.');
-  }
-  player.supporterSupply -= count;
-  player.supporters[region] += count;
-  pending.left -= count;
-  log(state, `${player.name} places ${count} in ${regionName(region)}.`);
+  // Never more than there are: a match that was saved with too many must be able to go on.
+  const left = Math.min(pending.left, player.supporterSupply);
+  const n = pending.split ? Math.min(Math.max(wanted, 1), left) : left;
+  player.supporterSupply -= n;
+  player.supporters[region] += n;
+  pending.left = left - n;
+  if (n) log(state, `${who(pending.seat)} placed ${count(n, 'supporter')} in ${REGION_TEXT[region]}.`);
   if (pending.left <= 0) finishPending(state);
 }
 
@@ -729,7 +781,7 @@ function placeFigure(state: WonderState, region: RegionId) {
   const existing = player.wonders.find((figure) => figure.id === pending.wonderId);
   if (existing) existing.region = region;
   else player.wonders.push({ id: pending.wonderId, region });
-  log(state, `${player.name} places ${wonderById(pending.wonderId)?.name ?? 'a wonder'} in ${regionName(region)}.`);
+  log(state, `${who(pending.seat)} sent ${wonderText(pending.wonderId)} to ${REGION_TEXT[region]}.`);
   finishPending(state);
 }
 
@@ -740,7 +792,7 @@ function placeCastle(state: WonderState, region: RegionId) {
   const player = state.players[pending.seat];
   if (!player) return;
   player.castles.push(region);
-  log(state, `${player.name} places a castle in ${regionName(region)}.`);
+  log(state, `${who(pending.seat)} built a castle in ${REGION_TEXT[region]}.`);
   finishPending(state);
 }
 
@@ -751,12 +803,13 @@ function placeLeader(state: WonderState, region: RegionId) {
   if (!player) throw new Error('No active player.');
   player.leaderRegion = region;
   player.ventured = true;
-  log(state, `${player.name} sends their leader to ${regionName(region)}.`);
+  log(state, `${whose(player.id)} leader went to ${REGION_TEXT[region]}.`);
   endTeaTurn(state);
   pump(state);
 }
 
 function exhaustOne(state: WonderState, player: Player, chip: Chip) {
+  delete chip.counted;
   if (chip.kind === 'ally' && chip.ally === 'creature' && chip.tier) {
     const other: Tier = chip.tier === 'weak' ? 'strong' : 'weak';
     state.supply[`${chip.ally}:${chip.tier}`] = (state.supply[`${chip.ally}:${chip.tier}`] ?? 0) + 1;
@@ -801,7 +854,6 @@ function bustPlayer(state: WonderState, seat: number) {
   player.active = [];
   player.arm = false;
   player.shield = 'ready';
-  log(state, `${player.name} busts.`);
 }
 
 function refreshMadness(state: WonderState, seat: number) {
@@ -810,7 +862,7 @@ function refreshMadness(state: WonderState, seat: number) {
   player.bag.push(...player.exhausted, ...player.madnessTrack);
   player.exhausted = [];
   player.madnessTrack = [];
-  log(state, `${player.name} sweeps exhausted chips and madness back into the bag.`);
+  log(state, `That was ${whose(seat)} fourth Madness chip: all used chips went back into the bag.`);
 }
 
 function resolveHazard(state: WonderState, seat: number, chip: Chip) {
@@ -818,28 +870,24 @@ function resolveHazard(state: WonderState, seat: number, chip: Chip) {
   const player = state.players[seat];
   if (!battle || !player) return;
   battle.draws += 1;
+  const before = unitsInRegion(player, battle.region);
+  loseUnits(state, seat, battle.region, hazardCost(player, chip));
   if (chip.kind === 'poison') {
-    loseUnits(state, seat, battle.region, 1);
     const owner = state.players.find((p) => p.faction === 'jabberwock');
     if (owner) owner.poisonSupply += 1;
-    log(state, `${player.name} draws poison and loses a unit.`);
-  } else {
-    player.madnessTrack.push(chip);
-    const space = player.madnessTrack.length;
-    const loss = space + (chip.madness === 2 ? 1 : 0);
-    loseUnits(state, seat, battle.region, loss);
-    log(state, `${player.name} draws ${chip.name} and loses ${loss} unit${loss === 1 ? '' : 's'}.`);
-  }
-  const gone = unitsInRegion(player, battle.region) === 0;
-  const filled = player.madnessTrack.length >= 4;
-  if (gone) bustPlayer(state, seat);
-  if (filled) refreshMadness(state, seat);
+  } else player.madnessTrack.push(chip);
+  const left = unitsInRegion(player, battle.region);
+  const drew = `${who(seat)} drew a ${chip.kind === 'poison' ? 'Poison' : chip.madness === 2 ? 'double Madness' : 'Madness'} chip`;
+  log(state, left ? `${drew}: ${count(before - left, 'unit')} lost, ${left} left.` : `${drew} and lost the last unit there: out of this battle.`);
+  if (!left) bustPlayer(state, seat);
+  if (player.madnessTrack.length >= 4) refreshMadness(state, seat);
 }
 
-function printedStrength(player: Player, chip: Chip): number {
-  let strength = chip.strength;
-  if (chip.kind === 'faction' && player.unlocks.includes('edge')) strength += 1;
-  return strength;
+/** "a house chip", "a weak rose", "the Caterpillar". */
+const chipText = (chip: Chip): string => (chip.kind === 'wonder' ? wonderText(chip.wonderId ?? '') : `a ${chip.name.toLowerCase()}`);
+
+function hasEdge(player: Player, chip: Chip): boolean {
+  return chip.kind === 'faction' && player.unlocks.includes('edge');
 }
 
 function commitChip(
@@ -856,20 +904,24 @@ function commitChip(
     return;
   }
   battle.draws += 1;
-  let strength = printedStrength(player, chip);
+  const edge = hasEdge(player, chip);
   const rook = chip.kind === 'ally' && chip.ally === 'rook';
-  if (opts.armed && !rook) strength *= 2;
-  if (opts.double) strength *= 2;
+  const times = (opts.armed && !rook ? 2 : 1) * (opts.double ? 2 : 1);
+  const strength = (chip.strength + (edge ? 1 : 0)) * times;
   if (opts.returned) {
     const exhausted = player.exhausted.pop();
-    if (!exhausted) throw new Error('No exhausted chip to return.');
+    if (!exhausted) throw new Error('No used chip to put back.');
     player.bag.push(exhausted);
-    log(state, `${player.name} returns an exhausted chip to the bag.`);
   }
+  chip.counted = strength;
   player.active.push(chip);
-  battle.strength[seat] = (battle.strength[seat] ?? 0) + strength;
+  const now = (battle.strength[seat] ?? 0) + strength;
+  battle.strength[seat] = now;
   if (chip.kind === 'ally' && chip.ally === 'flamingo') player.arm = true;
-  log(state, `${player.name} plays ${chip.name} for ${strength}.`);
+  log(
+    state,
+    `${who(seat)} drew ${chipText(chip)}: ${chip.strength}${edge ? ', +1 for Sharper service' : ''}${times > 1 ? `, doubled ${times > 2 ? 'twice ' : ''}to ${strength}` : ''}. Now ${now}.${opts.returned ? ' A used chip went back into the bag.' : ''}`
+  );
 }
 
 function armFlags(player: Player, chip: Chip): { apply: boolean; consume: boolean } {
@@ -901,10 +953,38 @@ function alive(battle: Battle, seat: number): boolean {
   return !battle.halted.includes(seat) && !battle.busted.includes(seat);
 }
 
+/** The report is written while the battle is counted. */
+function reportOf(state: WonderState, battle: Battle): BattleReport {
+  battle.report ??= {
+    id: tick(state),
+    round: state.round,
+    region: battle.region,
+    winner: null,
+    tied: false,
+    rows: battle.participants.map((seat) => ({
+      seat,
+      strength: battle.strength[seat] ?? 0,
+      out: battle.busted.includes(seat),
+      points: 0,
+      castle: false,
+      extras: [],
+    })),
+    bets: [],
+    before: state.players.map(publicScore),
+    after: [],
+  };
+  return battle.report;
+}
+
+function rowOf(state: WonderState, battle: Battle, seat: number): ReportRow {
+  return reportOf(state, battle).rows.find((row) => row.seat === seat)!;
+}
+
 function closeBattle(state: WonderState) {
   const battle = state.battle;
   if (!battle || battle.done) return;
   battle.done = true;
+  reportOf(state, battle);
   scoreAwards(state);
   state.phase = 'award';
 }
@@ -913,14 +993,6 @@ function endIfReady(state: WonderState): boolean {
   const battle = state.battle;
   if (!battle) return false;
   if (battle.done) return true;
-  if (battle.draws >= 20) {
-    for (const seat of battle.participants) {
-      if (alive(battle, seat)) battle.halted.push(seat);
-    }
-    log(state, 'The battle is called.');
-    closeBattle(state);
-    return true;
-  }
   const contenders = battle.participants.filter((seat) => !battle.busted.includes(seat));
   const aliveSeats = battle.participants.filter((seat) => alive(battle, seat));
   if (!aliveSeats.length) {
@@ -989,7 +1061,7 @@ function openDraw(state: WonderState) {
     const chip = pullChip(state, seat);
     if (!chip) {
       battle.halted.push(seat);
-      log(state, `${state.players[seat]?.name ?? 'A player'} has an empty bag and halts.`);
+      log(state, `${whose(seat)} bag is empty: no more chips in this battle.`);
       continue;
     }
     battle.queue.push({ seat, chip });
@@ -1006,7 +1078,7 @@ function scoreAwards(state: WonderState) {
   if (!contenders.length) {
     battle.winner = null;
     battle.tied = false;
-    log(state, `Everyone busts in ${regionName(battle.region)}.`);
+    log(state, `Everybody is out: nobody gets anything for ${REGION_TEXT[battle.region]}.`);
     return;
   }
   const capped = contenders.filter((seat) => (battle.strength[seat] ?? 0) >= 25);
@@ -1017,27 +1089,31 @@ function scoreAwards(state: WonderState) {
   if (first.length > 1) {
     battle.winner = null;
     battle.tied = true;
+    reportOf(state, battle).tied = true;
     for (const seat of first) state.awardQueue.push({ seat, options: choiceOptions(state, seat, battle.region) });
-    log(state, `The battle in ${regionName(battle.region)} is a tie.`);
+    log(state, `${listNames(first.map(who))} tied for ${REGION_TEXT[battle.region]}. Each takes ${count(tile, 'point')} or a castle.`);
     return;
   }
   const seat = first[0];
   if (seat == null) return;
   battle.winner = seat;
   battle.tied = false;
+  reportOf(state, battle).winner = seat;
   const player = state.players[seat];
   if (!player) return;
   if (battle.participants.length === 1) {
     state.awardQueue.push({ seat, options: choiceOptions(state, seat, battle.region) });
-    log(state, `${player.name} is alone in ${regionName(battle.region)}.`);
+    log(state, `${who(seat)} {${seat}:was|were} alone in ${REGION_TEXT[battle.region]}.`);
     return;
   }
+  const row = rowOf(state, battle, seat);
+  row.points = tile;
   player.vp += tile;
-  log(state, `${player.name} wins ${regionName(battle.region)} for ${tile}.`);
   if (canPlaceCastle(state, seat, battle.region)) {
     player.castles.push(battle.region);
-    log(state, `${player.name} places a castle there.`);
+    row.castle = true;
   }
+  log(state, `${who(seat)} won ${REGION_TEXT[battle.region]} with ${row.strength}: ${count(tile, 'point')}${row.castle ? ' and a castle' : ''}.`);
   const rest = contenders.filter((other) => other !== seat);
   if (!rest.length) return;
   const secondBest = Math.max(...rest.map((other) => battle.strength[other] ?? 0));
@@ -1047,8 +1123,16 @@ function scoreAwards(state: WonderState) {
     const other = state.players[second];
     if (!other) continue;
     other.vp += share;
-    log(state, `${other.name} takes ${share} for second.`);
+    rowOf(state, battle, second).points = share;
+    log(state, `${who(second)} came second with ${secondBest}: ${count(share, 'point')}.`);
   }
+}
+
+/** Points that are not for a region. The final count tells them apart. */
+function earn(player: Player, by: 'gifts' | 'forge', n: number) {
+  player.vp += n;
+  const { gifts = 0, forge = 0 } = player.earned ?? {};
+  player.earned = { gifts, forge, [by]: (by === 'gifts' ? gifts : forge) + n };
 }
 
 function markFeats(state: WonderState) {
@@ -1074,7 +1158,9 @@ function markFeats(state: WonderState) {
       else if (quest.id === 'castle-hold') ok = !busted && battle.castleAtStart[seat] === true;
       if (ok) {
         quest.feat = true;
-        log(state, `${player.name} completes the feat on “${questById(quest.id)?.title ?? quest.id}”.`);
+        const title = questById(quest.id)?.title ?? quest.id;
+        rowOf(state, battle, seat).extras.push(`Quest “${title}”: 3 points`);
+        log(state, `${who(seat)} did the feat of the quest “${title}”: 3 points.`);
       }
     }
   }
@@ -1086,61 +1172,71 @@ function resolveEnds(state: WonderState) {
   for (const seat of battle.participants) {
     const player = state.players[seat];
     if (!player) continue;
+    const { extras } = rowOf(state, battle, seat);
     const busted = battle.busted.includes(seat);
-    if (!busted) {
-      const roses = player.active.filter((chip) => chip.kind === 'ally' && chip.ally === 'rose').length;
-      if (roses) {
-        player.vp += roses;
-        log(state, `${player.name} takes ${roses} from roses.`);
-      }
+    const roses = player.active.filter((chip) => chip.kind === 'ally' && chip.ally === 'rose').length;
+    if (roses && !busted) {
+      earn(player, 'gifts', roses);
+      extras.push(`Roses: ${count(roses, 'point')}`);
+      log(state, `${who(seat)} got ${count(roses, 'point')} for roses.`);
     }
     for (const figure of player.wonders.filter((item) => item.region === battle.region)) {
-      const end = wonderById(figure.id)?.end;
-      const name = wonderById(figure.id)?.name ?? 'A wonder';
-      if (end === 'win3' && battle.winner === seat) {
-        player.vp += 3;
-        log(state, `${name} gives ${player.name} 3.`);
-      } else if (end === 'nobust1' && !busted) {
-        player.vp += 1;
-        log(state, `${name} gives ${player.name} 1.`);
-      } else if (end === 'supporter' && !busted && player.supporterSupply > 0) {
+      const wonder = wonderById(figure.id);
+      const tell = (gift: string) => {
+        extras.push(`${wonder?.name}: ${gift}`);
+        log(state, `${wonderText(figure.id).replace('the', 'The')} brought ${who(seat)} ${gift}.`);
+      };
+      if (wonder?.end === 'win3' && battle.winner === seat) {
+        earn(player, 'gifts', 3);
+        tell('3 points');
+      } else if (wonder?.end === 'nobust1' && !busted) {
+        earn(player, 'gifts', 1);
+        tell('1 point');
+      } else if (wonder?.end === 'supporter' && !busted && player.supporterSupply > 0) {
         player.supporterSupply -= 1;
         player.supporters[battle.region] += 1;
-        log(state, `${name} places a supporter for ${player.name}.`);
-      } else if (end === 'halt-shard' && battle.halted.includes(seat) && player.shards > 0) {
+        tell('1 supporter');
+      } else if (wonder?.end === 'halt-shard' && battle.halted.includes(seat) && player.shards > 0) {
         player.shards -= 1;
-        log(state, `${name} discards a shard for ${player.name}.`);
-      } else if (end === 'forge-mark2' && !busted && FORGE_SPACES.includes(battle.strength[seat] ?? 0)) {
-        player.vp += 2;
-        log(state, `${name} gives ${player.name} 2.`);
-      } else if (end === 'win-forge' && battle.winner === seat) {
+        tell('1 shard less');
+      } else if (wonder?.end === 'forge-mark2' && !busted && FORGE_SPACES.includes(battle.strength[seat] ?? 0)) {
+        earn(player, 'gifts', 2);
+        tell('2 points');
+      } else if (wonder?.end === 'win-forge' && battle.winner === seat) {
         player.bag.push(makeForge(state));
-        log(state, `${name} gives ${player.name} a forge chip.`);
+        tell('a forge chip');
       }
     }
   }
 }
 
-function gainAnyWeak(state: WonderState, seat: number): boolean {
+function gainAnyWeak(state: WonderState, seat: number): AllyType | null {
   const ally = ALLY_TYPES.find((type) => (state.supply[`${type}:weak`] ?? 0) > 0);
-  if (!ally) return false;
+  if (!ally) return null;
   giveAlly(state, seat, ally, 'weak');
-  return true;
+  return ally;
 }
 
 function resolveWagers(state: WonderState) {
   const battle = state.battle;
-  if (!battle || battle.tied || battle.winner == null || battle.participants.length < 2) return;
+  if (!battle) return;
+  const { bets } = reportOf(state, battle);
   for (const seat of state.wagerSeats) {
     const pick = state.wagers[seat];
     const player = state.players[seat];
-    if (pick == null || !player) continue;
-    if (pick === battle.winner) {
-      const gained = gainAnyWeak(state, seat);
-      log(state, gained ? `${player.name} wagered well and gains a weak ally.` : `${player.name} wagered well, but no weak ally is left.`);
+    if (pick == null || pick < 0 || !player) continue;
+    if (battle.winner == null) {
+      bets.push({ seat, pick, right: null, text: 'Nobody won, so the bet does not count' });
+      log(state, `${who(seat)} bet on ${who(pick)}, but nobody won.`);
+    } else if (pick === battle.winner) {
+      const ally = gainAnyWeak(state, seat);
+      const gift = ally ? `a weak ${ALLY_NAME[ally].toLowerCase()} for the bag` : 'but no weak ally chip is left';
+      bets.push({ seat, pick, right: true, text: gift });
+      log(state, `${who(seat)} bet on ${who(pick)} and {${seat}:was|were} right: ${gift}.`);
     } else {
       player.shards += 1;
-      log(state, `${player.name} wagered wrong and takes a shard.`);
+      bets.push({ seat, pick, right: false, text: '1 shard, minus 1 point' });
+      log(state, `${who(seat)} bet on ${who(pick)} and {${seat}:was|were} wrong: 1 shard, minus 1 point.`);
     }
   }
 }
@@ -1167,6 +1263,7 @@ function beginRegion(state: WonderState) {
       castleAtStart: {},
       shieldAtStart: {},
       draws: 0,
+      start: {},
     };
     state.battle = battle;
     for (const seat of participants) {
@@ -1175,7 +1272,9 @@ function beginRegion(state: WonderState) {
       player.active = [];
       player.arm = false;
       player.shield = 'ready';
-      battle.strength[seat] = startingStrength(state, seat, region);
+      const parts = startingParts(player, region);
+      battle.start![seat] = parts;
+      battle.strength[seat] = parts.leader + parts.wonders + parts.castle;
       battle.castleAtStart[seat] = player.castles.includes(region);
       battle.shieldAtStart[seat] = 'ready';
     }
@@ -1183,7 +1282,7 @@ function beginRegion(state: WonderState) {
     state.awardQueue = [];
     state.forgeQueue = [];
     const outsiders = state.players.map((player) => player.id).filter((id) => !participants.includes(id));
-    log(state, `Battle in ${regionName(region)}.`);
+    log(state, `The battle for ${REGION_TEXT[region]} began, ${count(tileValue(state, region), 'point')}: ${listNames(participants.map(who))}${participants.length === 1 ? ' alone' : ''}.`);
     if (participants.length >= 2 && outsiders.length) {
       state.phase = 'wager';
       state.wagerSeats = outsiders;
@@ -1203,12 +1302,28 @@ function warOrder(state: WonderState): RegionId[] {
   return [...open.slice(start), ...open.slice(0, start)];
 }
 
+/** The printed end of a tea party: the war gets harder for everybody, and most of all for who has the most shards. */
+function endTeaParty(state: WonderState) {
+  const madder = (player: Player) => player.bag.push(makeMadness(state, 1));
+  state.players.forEach(madder);
+  log(state, 'The tea party was over: 1 more Madness chip for every bag.');
+  const most = Math.max(...state.players.map((player) => player.shards));
+  const mostly = most > 0 ? state.players.filter((player) => player.shards === most) : [];
+  state.mostShards = mostly.map((player) => player.id);
+  for (const player of mostly) {
+    madder(player);
+    const off = Math.ceil(player.shards / 2);
+    player.shards -= off;
+    log(state, `${who(player.id)} had the most shards: another Madness chip, but ${count(off, 'shard')} went away.`);
+  }
+}
+
 function startWar(state: WonderState) {
+  endTeaParty(state);
   state.regionQueue = warOrder(state);
   state.battle = null;
   state.pending = null;
   state.placeQueue = [];
-  log(state, `Round ${state.round} goes to war.`);
   beginRegion(state);
 }
 
@@ -1223,6 +1338,7 @@ function endWar(state: WonderState) {
     player.teaCards = 0;
     player.pos = -1;
     player.hatterRefilled = false;
+    delete player.hatterFree;
     player.arm = false;
     player.active = [];
     player.poisonPlacedThisTurn = false;
@@ -1250,16 +1366,16 @@ function endWar(state: WonderState) {
           a.seat - b.seat
       )
       .map(({ seat, total }) => ({ seat, total }));
-    log(state, 'The war is scored.');
+    log(state, 'The last battle was over.');
     return;
   }
   state.round += 1;
   const steps = rollDie(state);
   state.token = moveSteps(state.token, steps, state.closed);
-  log(state, `A truce. The token moves to ${regionName(state.token)}.`);
-  const round = state.round as 1 | 2 | 3;
-  dealTea(state, round);
-  state.active = 0;
+  dealTea(state, state.round as 1 | 2 | 3);
+  const lowest = Math.min(...state.players.map(publicScore));
+  state.active = state.players.findIndex((player) => publicScore(player) === lowest);
+  log(state, `Round ${state.round} began with a tea party. The first battle will be for ${REGION_TEXT[state.token]}.`);
   resumeTea(state);
 }
 
@@ -1270,12 +1386,14 @@ function grantChoice(state: WonderState, seat: number, choice: 'vp' | 'castle') 
   if (choice === 'castle') {
     if (!canPlaceCastle(state, seat, region)) throw new Error('You cannot place a castle there.');
     player.castles.push(region);
-    log(state, `${player.name} takes the castle.`);
+    rowOf(state, state.battle!, seat).castle = true;
+    log(state, `${who(seat)} built a castle there.`);
     return;
   }
   const tile = tileValue(state, region);
   player.vp += tile;
-  log(state, `${player.name} takes ${tile}.`);
+  rowOf(state, state.battle!, seat).points = tile;
+  log(state, `${who(seat)} took ${count(tile, 'point')}.`);
 }
 
 function buildForge(state: WonderState): { seat: number; source: 'track' | 'chip' }[] {
@@ -1326,30 +1444,20 @@ function cleanupBattle(state: WonderState) {
 
 function continueBattle(state: WonderState): boolean {
   const battle = state.battle;
-  if (!battle || battle.done) return false;
-  if (battle.queue.length) {
-    const item = battle.queue[0];
-    if (!item) return false;
-    if (presentChip(state, item)) return false;
-    battle.queue.shift();
-    if (!battle.queue.length) {
-      if (endIfReady(state)) return true;
-      if (!battle.opening && !battle.done) advancePulse(state);
-    }
-    return true;
-  }
-  if (battle.opening) {
-    battle.opening = false;
-    if (endIfReady(state)) return true;
-    battle.pulse = battle.participants.find((seat) => alive(battle, seat)) ?? null;
-    if (battle.pulse == null) {
-      closeBattle(state);
-      return true;
-    }
-    if (endIfReady(state)) return true;
-    return false;
-  }
+  // The next first chip waits for `next`, so that everybody can see them one after the other.
+  if (!battle || battle.done || !battle.opening || battle.queue.length) return false;
+  battle.opening = false;
+  if (endIfReady(state)) return true;
+  battle.pulse = battle.participants.find((seat) => alive(battle, seat)) ?? null;
   return false;
+}
+
+/** Everybody has to draw a first chip. */
+function dealFirstChip(state: WonderState) {
+  const item = state.battle?.queue[0];
+  if (item && presentChip(state, item)) return;
+  state.battle?.queue.shift();
+  pump(state);
 }
 
 function continueAward(state: WonderState): boolean {
@@ -1364,11 +1472,16 @@ function continueAward(state: WonderState): boolean {
     state.pending = { kind: 'award', seat: item.seat, options: [...item.options] };
     return false;
   }
+  const battle = state.battle;
+  if (!battle) return false;
   markFeats(state);
   resolveEnds(state);
-  state.phase = 'forge';
-  state.forgeQueue = buildForge(state);
-  return true;
+  resolveWagers(state);
+  state.report = { ...reportOf(state, battle), after: state.players.map(publicScore) };
+  delete battle.report;
+  // The battle stays on the table until everybody has seen what came of it.
+  state.phase = 'report';
+  return false;
 }
 
 function continueForge(state: WonderState): boolean {
@@ -1386,7 +1499,6 @@ function continueForge(state: WonderState): boolean {
     state.pending = { kind: 'forge', seat: job.seat, source: job.source };
     return false;
   }
-  resolveWagers(state);
   cleanupBattle(state);
   return true;
 }
@@ -1394,7 +1506,7 @@ function continueForge(state: WonderState): boolean {
 function pump(state: WonderState) {
   for (let i = 0; i < 200; i += 1) {
     if (state.pending || state.phase === 'game-over') return;
-    if (state.phase === 'tea' || state.phase === 'venture' || state.phase === 'wager') return;
+    if (state.phase === 'tea' || state.phase === 'venture' || state.phase === 'wager' || state.phase === 'report') return;
     if (state.phase === 'battle') {
       if (!continueBattle(state)) return;
       continue;
@@ -1420,7 +1532,6 @@ function doDraw(state: WonderState) {
   if (!alive(battle, seat)) throw new Error('You are finished in this battle.');
   const chip = pullChip(state, seat);
   if (!chip) {
-    log(state, `${state.players[seat]?.name ?? 'A player'}'s bag is empty.`);
     doHalt(state);
     return;
   }
@@ -1438,11 +1549,9 @@ function doHalt(state: WonderState) {
   const player = state.players[seat];
   if (!player || battle.busted.includes(seat)) throw new Error('You are finished in this battle.');
   if (!battle.halted.includes(seat)) battle.halted.push(seat);
-  if (player.unlocks.includes('poise') && player.shards > 0) {
-    player.shards -= 1;
-    log(state, `${player.name} discards a shard.`);
-  }
-  log(state, `${player.name} halts at ${battle.strength[seat] ?? 0}.`);
+  const less = player.unlocks.includes('poise') && player.shards > 0;
+  if (less) player.shards -= 1;
+  log(state, `${who(seat)} stopped at ${battle.strength[seat] ?? 0}${player.bag.length ? '' : ' with an empty bag'}.${less ? ' Steady hand: 1 shard went away.' : ''}`);
   if (!endIfReady(state)) advancePulse(state);
   pump(state);
 }
@@ -1456,7 +1565,7 @@ function answerShield(state: WonderState, use: boolean) {
   if (use) {
     player.shield = 'used';
     player.bag.push(pending.chip);
-    log(state, `${player.name} spends the shield.`);
+    log(state, `${who(pending.seat)} drew a ${pending.chip.kind === 'poison' ? 'Poison' : 'Madness'} chip and sent it back with the shield.`);
   } else {
     commitChip(state, pending.seat, pending.chip, { double: false, returned: false, armed: false });
   }
@@ -1470,7 +1579,7 @@ function answerSoldier(state: WonderState, mode: 'double' | 'return') {
   const battle = state.battle;
   if (pending?.kind !== 'soldier' || !battle) throw new Error('No soldier choice.');
   if (mode === 'return' && !state.players[pending.seat]?.exhausted.length) {
-    throw new Error('No exhausted chip to return.');
+    throw new Error('No used chip to put back.');
   }
   commitChip(state, pending.seat, pending.chip, {
     double: mode === 'double',
@@ -1490,38 +1599,61 @@ function doForge(state: WonderState, chipId: string, track: TrackId | 'star') {
   const index = player.active.findIndex((chip) => chip.id === chipId);
   const chip = index >= 0 ? player.active[index] : undefined;
   if (!chip || !chipCanBeForged(chip, pending.source)) throw new Error('That chip cannot be forged now.');
+  let gain = '4 points';
+  delete chip.counted;
   if (track === 'star') {
     if (player.starUsed) throw new Error('The star is already used.');
     player.starUsed = true;
     player.starred = chip;
-    player.vp += 4;
+    earn(player, 'forge', 4);
   } else {
     if (player.tracks[track].length >= 3) throw new Error('That track is full.');
     player.tracks[track].push(chip);
     if (track === 'leader') {
+      gain = player.leaderStrength >= 6 ? '1 shard less' : 'leader +1 strength';
       if (player.leaderStrength >= 6) {
         if (player.shards > 0) player.shards -= 1;
       } else player.leaderStrength += 1;
     } else if (track === 'supporters') {
+      gain = '2 more supporters';
       player.supporterSupply = Math.min(14, player.supporterSupply + 2);
     } else {
       player.castleValue = Math.min(6, player.castleValue + 1);
+      gain = `castles count ${player.castleValue} now`;
     }
     if (player.tracks[track].length === 3) {
       player.bag.push(makeArtifact(state));
-      log(state, `${player.name} finishes a forge track and gains a relic.`);
+      gain += ' and a relic for the bag';
     }
   }
   player.active.splice(index, 1);
-  if (chip.kind === 'ally' && chip.ally === 'rose') {
-    player.vp += 2;
-    log(state, `${player.name} takes 2 for forging a rose.`);
-  }
-  if (player.unlocks.includes('vault')) player.vp += 1;
-  log(state, `${player.name} forges ${chip.name}.`);
+  const more = (chip.kind === 'ally' && chip.ally === 'rose' ? 2 : 0) + (player.unlocks.includes('vault') ? 1 : 0);
+  if (more) earn(player, 'forge', more);
+  log(state, `${who(pending.seat)} forged ${chipText(chip)}: ${gain}${more ? `, and ${count(more, 'point')} more` : ''}.`);
   state.forgeQueue.shift();
   state.pending = null;
   pump(state);
+}
+
+/** Who plays a seat: a person, or the computer. Possible at any time, also in the middle of a question. */
+function changeSeat(state: WonderState, action: Extract<Action, { type: 'stand-in' | 'take-over' }>) {
+  const player = state.players[action.seat];
+  if (!player || state.phase === 'game-over') throw new Error('Nobody can change seats now.');
+  if (action.type === 'take-over') {
+    if (!player.ai) throw new Error('Somebody plays there already.');
+    const before = player.name;
+    const others = state.players.filter((other) => other !== player).map((other) => other.name);
+    player.name = distinctNames([...others, action.name.trim() || before]).pop()!;
+    player.ai = false;
+    delete player.standIn;
+    log(state, `${who(player.id)} {${player.id}:plays|play} for ${before} now.`);
+    return;
+  }
+  if (action.on ? player.ai : !player.standIn) return;
+  player.ai = action.on;
+  if (action.on) player.standIn = true;
+  else delete player.standIn;
+  log(state, action.on ? `The computer plays for ${who(player.id)} now.` : `${who(player.id)} {${player.id}:is|are} back.`);
 }
 
 function dispatch(state: WonderState, action: Action) {
@@ -1529,19 +1661,12 @@ function dispatch(state: WonderState, action: Action) {
     case 'take':
       takePlate(state, action.plate, action);
       return;
-    case 'hatter': {
-      if (state.phase !== 'tea' || state.pending) throw new Error('You cannot do that right now.');
-      const player = state.players[state.active];
-      if (!player || player.faction !== 'hatter' || player.hatterRefilled) {
-        throw new Error('The Hatter has already refilled this tea.');
-      }
-      refill(state);
-      player.hatterRefilled = true;
-      if (!state.plates[action.plate]?.card) throw new Error('That cup is empty.');
-      log(state, `${player.name} refills the empty cups and takes one without moving.`);
-      takeCard(state, action.plate, action);
+    case 'head':
+      goToHead(state);
       return;
-    }
+    case 'hatter':
+      fillAsHatter(state);
+      return;
     case 'supporters':
       placeSupporters(state, action.region, action.count);
       return;
@@ -1560,7 +1685,8 @@ function dispatch(state: WonderState, action: Action) {
       }
       player.unlocks.push(action.id);
       player.discs -= 1;
-      log(state, `${player.name} unlocks ${UNLOCKS.find((u) => u.id === action.id)?.name ?? 'an ability'}.`);
+      const skill = UNLOCKS.find((u) => u.id === action.id);
+      log(state, `${who(pending.seat)} learned “${skill?.name}”: ${skill?.detail}.`);
       finishPending(state);
       return;
     }
@@ -1577,7 +1703,7 @@ function dispatch(state: WonderState, action: Action) {
       if (card.kind === 'figure') state.placeQueue.unshift({ kind: 'figure', seat: pending.seat, wonderId: card.id });
       else if (player) {
         player.bag.push(makeWonderChip(state, card.id, card.name, card.strength), makeWonderChip(state, card.id, card.name, card.strength));
-        log(state, `${player.name} adds two ${card.name} chips to the bag.`);
+        log(state, `${who(pending.seat)} put two ${card.name} chips into the bag.`);
       }
       openPlace(state);
       pump(state);
@@ -1587,7 +1713,7 @@ function dispatch(state: WonderState, action: Action) {
       const pending = state.pending;
       if (pending?.kind !== 'quest' || !pending.options.includes(action.id)) throw new Error('That quest is not available.');
       state.players[pending.seat]?.quests.push({ id: action.id, feat: false });
-      log(state, `${state.players[pending.seat]?.name ?? 'A player'} keeps “${questById(action.id)?.title ?? action.id}”.`);
+      log(state, `${who(pending.seat)} kept one of two secret quests.`);
       finishPending(state);
       return;
     }
@@ -1598,6 +1724,7 @@ function dispatch(state: WonderState, action: Action) {
       if ((state.supply[key] ?? 0) <= 0) throw new Error('That ally is gone.');
       state.supply[key] = (state.supply[key] ?? 0) - 1;
       state.players[pending.seat]?.bag.push(makeAlly(state, action.ally, pending.tier));
+      log(state, `${who(pending.seat)} took a ${pending.tier} ${ALLY_NAME[action.ally].toLowerCase()} instead.`);
       state.pending = null;
       openPlace(state);
       pump(state);
@@ -1614,9 +1741,9 @@ function dispatch(state: WonderState, action: Action) {
         }
         player.shards -= 1;
         state.players[action.target]!.shards += 1;
-        log(state, `${player.name} gives a shard to ${state.players[action.target]?.name}.`);
+        log(state, `${who(pending.seat)} handed 1 shard to ${who(action.target)}, which costs 1 point.`);
       } else {
-        log(state, `${player.name} keeps the shards.`);
+        log(state, `${who(pending.seat)} kept all the shards.`);
       }
       finishPending(state);
       return;
@@ -1630,7 +1757,7 @@ function dispatch(state: WonderState, action: Action) {
       plate.poison = true;
       player.poisonSupply -= 1;
       player.poisonPlacedThisTurn = true;
-      log(state, `${player.name} poisons ${plate.card.label}.`);
+      log(state, `${who(pending.seat)} poisoned the cup ${plate.card.label}.`);
       finishPending(state);
       return;
     }
@@ -1638,11 +1765,12 @@ function dispatch(state: WonderState, action: Action) {
       placeLeader(state, action.region);
       return;
     case 'wager': {
-      if (state.phase !== 'wager' || !state.battle) throw new Error('No wager is open.');
+      if (state.phase !== 'wager' || !state.battle) throw new Error('Nobody can bet right now.');
       const seat = state.wagerSeats.find((id) => state.wagers[id] == null);
-      if (seat == null) throw new Error('Wagers are in.');
-      if (!state.battle.participants.includes(action.pick)) throw new Error('Wager on someone in the battle.');
-      state.wagers[seat] = action.pick;
+      if (seat == null) throw new Error('All bets are in.');
+      if (action.pick !== null && !state.battle.participants.includes(action.pick)) throw new Error('Bet on somebody who fights here.');
+      state.wagers[seat] = action.pick ?? -1;
+      log(state, action.pick === null ? `${who(seat)} did not bet.` : `${who(seat)} made a bet.`);
       if (state.wagerSeats.every((id) => state.wagers[id] != null)) {
         openDraw(state);
         pump(state);
@@ -1666,7 +1794,7 @@ function dispatch(state: WonderState, action: Action) {
       return;
     case 'forge-skip': {
       if (state.pending?.kind !== 'forge') throw new Error('No forge is open.');
-      log(state, `${state.players[state.pending.seat]?.name ?? 'A player'} skips a forge.`);
+      log(state, `${who(state.pending.seat)} forged nothing.`);
       state.forgeQueue.shift();
       state.pending = null;
       pump(state);
@@ -1681,6 +1809,19 @@ function dispatch(state: WonderState, action: Action) {
       pump(state);
       return;
     }
+    case 'next':
+      if (!goesOnAlone(state)) throw new Error('Somebody has to choose first.');
+      if (state.phase === 'battle') dealFirstChip(state);
+      else {
+        state.phase = 'forge';
+        state.forgeQueue = buildForge(state);
+        pump(state);
+      }
+      return;
+    case 'stand-in':
+    case 'take-over':
+      changeSeat(state, action);
+      return;
     default: {
       const neverAction: never = action;
       throw new Error(`Unknown action ${JSON.stringify(neverAction)}`);
@@ -1694,10 +1835,10 @@ export function apply(state: WonderState, action: Action): WonderState {
   return next;
 }
 
-function rewardScore(rewards: Reward[]): number {
+function rewardScore(rewards: Reward[], player?: Player): number {
   let score = 0;
   for (const reward of rewards) {
-    if (reward.kind === 'supporters') score += reward.n * 2;
+    if (reward.kind === 'supporters') score += Math.min(reward.n, player?.supporterSupply ?? reward.n) * 2;
     else if (reward.kind === 'castle') score += 5;
     else if (reward.kind === 'ally') score += reward.tier === 'strong' ? 4 : 2;
     else if (reward.kind === 'quest' || reward.kind === 'quest-pick') score += 3;
@@ -1742,6 +1883,22 @@ function bestRegion(state: WonderState, seat: number, castleBias: boolean): Regi
   return best;
 }
 
+/** A computer player draws on, unless its lead is good enough, or the next Madness chip too dangerous. */
+function drawsOn(battle: Battle, player: Player): boolean {
+  if (!player.bag.length) return false;
+  const strength = battle.strength[player.id] ?? 0;
+  const rivals = battle.participants.filter((seat) => seat !== player.id && !battle.busted.includes(seat)).map((seat) => battle.strength[seat] ?? 0);
+  const best = Math.max(0, ...rivals);
+  const risk = player.bag.filter((chip) => chip.kind === 'madness' || chip.kind === 'poison').length / player.bag.length;
+  const deadly = player.shield !== 'ready' && player.madnessTrack.length + 1 >= unitsInRegion(player, battle.region);
+  if (strength > best) return !FORGE_SPACES.includes(strength) && strength < 14 && risk < (deadly ? 0.25 : 0.5);
+  if (deadly) {
+    const second = rivals.filter((other) => other > strength).length < 2;
+    if ((second && risk >= 0.3) || (best - strength >= 9 && risk >= 0.25)) return false;
+  }
+  return risk < 0.65 || strength < 8;
+}
+
 function chooseAi(state: WonderState): Action {
   const pending = state.pending;
   if (pending?.kind === 'poison') {
@@ -1758,7 +1915,14 @@ function chooseAi(state: WonderState): Action {
     return { type: 'poison', plate: best };
   }
   if (pending?.kind === 'supporters') {
-    return { type: 'supporters', region: bestRegion(state, pending.seat, false), count: pending.left };
+    const region = bestRegion(state, pending.seat, false);
+    let count = pending.left;
+    if (pending.split && count > 1) {
+      // The Red Queen spreads them when the next one is better off somewhere else.
+      const players = state.players.map((player) => (player.id === pending.seat ? { ...player, supporters: { ...player.supporters, [region]: player.supporters[region] + 1 } } : player));
+      if (bestRegion({ ...state, players }, pending.seat, false) !== region) count = 1;
+    }
+    return { type: 'supporters', region, count };
   }
   if (pending?.kind === 'figure') return { type: 'figure', region: bestRegion(state, pending.seat, false) };
   if (pending?.kind === 'castle') {
@@ -1785,16 +1949,14 @@ function chooseAi(state: WonderState): Action {
   if (pending?.kind === 'ally') return { type: 'ally', ally: pending.options[0] ?? 'soldier' };
   if (pending?.kind === 'cheshire') {
     const rivals = state.players.filter((player) => player.id !== pending.seat);
-    const target = [...rivals].sort((a, b) => breakdown(state, b.id).total - breakdown(state, a.id).total)[0];
+    const target = [...rivals].sort((a, b) => publicScore(b) - publicScore(a))[0];
     return { type: 'cheshire', target: target?.id ?? null };
   }
   if (pending?.kind === 'shield') {
     const player = state.players[pending.seat];
-    const battle = state.battle;
-    const units = player && battle ? unitsInRegion(player, battle.region) : 0;
-    const space = (player?.madnessTrack.length ?? 0) + 1;
-    const loss = pending.chip.kind === 'poison' ? 1 : space + (pending.chip.madness === 2 ? 1 : 0);
-    return { type: 'shield', use: loss >= units || (pending.chip.kind === 'madness' && space >= 3) };
+    const units = player && state.battle ? unitsInRegion(player, state.battle.region) : 0;
+    const loss = player ? hazardCost(player, pending.chip) : 1;
+    return { type: 'shield', use: loss >= units || loss >= 3 };
   }
   if (pending?.kind === 'soldier') return { type: 'soldier', mode: 'double' };
   if (pending?.kind === 'award') {
@@ -1806,13 +1968,15 @@ function chooseAi(state: WonderState): Action {
     const chips = forgeChipOptions(state);
     const tracks = player ? forgeTracksOpen(state, pending.seat) : [];
     if (!player || !chips.length) return { type: 'forge-skip' };
-    let track: TrackId | 'star' | null = null;
-    if (player.leaderStrength < 4 && tracks.includes('leader')) track = 'leader';
-    else if (player.castleValue < 5 && tracks.includes('castle')) track = 'castle';
-    else if (tracks.includes('supporters')) track = 'supporters';
-    else if (!player.starUsed) track = 'star';
-    else if (tracks[0]) track = tracks[0];
-    const chip = [...chips].sort((a, b) => b.strength - a.strength)[0];
+    const star = !player.starUsed;
+    let track: TrackId | 'star' | undefined;
+    if (state.round === 3 && star) track = 'star';
+    else if (player.leaderStrength < 4 && tracks.includes('leader')) track = 'leader';
+    else if (player.castleValue < 5 && player.castles.length && tracks.includes('castle')) track = 'castle';
+    else track = star ? 'star' : tracks.includes('supporters') ? 'supporters' : tracks[0];
+    // The chip leaves the bag for good, so it is a weak one. A rose brings points.
+    const loss = (chip: Chip) => chip.strength - (chip.ally === 'rose' ? 2 : 0) + (chip.kind === 'forge' ? 1 : 0);
+    const chip = [...chips].sort((a, b) => loss(a) - loss(b))[0];
     if (!track || !chip) return { type: 'forge-skip' };
     return { type: 'forge', chipId: chip.id, track };
   }
@@ -1823,57 +1987,102 @@ function chooseAi(state: WonderState): Action {
     )[0];
     return { type: 'wager', pick: pick ?? 0 };
   }
-  if (state.phase === 'battle' && state.battle && state.battle.pulse != null) {
-    const seat = state.battle.pulse;
-    const player = state.players[seat];
-    const strength = state.battle.strength[seat] ?? 0;
-    const others = state.battle.participants.filter((other) => other !== seat && !state.battle?.busted.includes(other));
-    const bestOther = others.reduce((max, other) => Math.max(max, state.battle?.strength[other] ?? 0), 0);
-    const madness = player ? player.bag.filter((chip) => chip.kind === 'madness' || chip.kind === 'poison').length : 0;
-    const ratio = player && player.bag.length ? madness / player.bag.length : 1;
-    const ahead = strength > bestOther;
-    const onForge = FORGE_SPACES.includes(strength);
-    if (!player || player.bag.length === 0 || (ahead && (onForge || strength >= 14 || ratio >= 0.5)) || (!ahead && ratio >= 0.65 && strength >= 8)) {
-      return { type: 'halt' };
-    }
-    return { type: 'draw' };
-  }
-  const player = state.players[state.active];
-  if (!player) throw new Error('No active player.');
-  let best: { score: number; action: Action } | null = null;
-  for (let index = 0; index < state.plates.length; index += 1) {
-    const plate = state.plates[index];
-    if (!plate?.card) continue;
-    const card = plate.card;
-    const halves: Array<0 | 1 | undefined> = card.choice ? [0, 1] : [undefined];
-    const corrupts: Array<boolean | undefined> = card.corrupt ? [true, false] : [undefined];
-    for (const half of halves) {
-      for (const corrupt of corrupts) {
-        const rewards = [...card.fixed];
-        if (half != null && card.choice) rewards.push(...card.choice[half]);
-        if (corrupt && card.corrupt) rewards.push({ kind: 'shards' }, ...card.corrupt);
-        let score = rewardScore(rewards);
-        if (plate.poison && player.faction !== 'jabberwock') score -= 6;
-        if (crossesHead(player.pos, index, moveDir(player.faction), state.plates.length)) score -= 2;
-        const action: Action = { type: 'take', plate: index, half, corrupt };
-        if (!best || score > best.score) best = { score, action };
-      }
-    }
-  }
-  if (!best) return { type: 'leader', region: bestRegion(state, player.id, true) };
-  const empties = state.plates.filter((plate) => !plate.card).length;
-  if (player.faction === 'hatter' && !player.hatterRefilled && empties >= 3 && best.action.type === 'take') {
-    return { ...best.action, type: 'hatter' };
-  }
-  return best.action;
+  const fighter = state.battle?.pulse != null ? state.players[state.battle.pulse] : undefined;
+  if (state.phase === 'battle' && fighter) return { type: drawsOn(state.battle!, fighter) ? 'draw' : 'halt' };
+  return chooseCup(state);
 }
 
-export function takeAiTurn(state: WonderState): WonderState {
-  if (state.phase === 'game-over') return state;
+/** Going to the Head of the table costs about two shards. */
+const HEAD_COST = 2.5;
+/** What a cup that nobody has seen yet is worth on average. */
+const NEW_CUP = 5;
+
+function chooseCup(state: WonderState): Action {
+  const player = state.players[state.active];
+  if (!player) throw new Error('No active player.');
+  const best = (reach: (plate: number) => boolean) => {
+    let found: { score: number; action: Action } | null = null;
+    state.plates.forEach(({ card, poison }, plate) => {
+      if (!card || !reach(plate)) return;
+      for (const half of card.choice ? ([0, 1] as const) : [undefined]) {
+        for (const corrupt of card.corrupt ? [true, false] : [undefined]) {
+          const score = rewardScore(rewardsOf(card, { half, corrupt }), player) - (poison ? 6 : 0);
+          if (!found || score > found.score) found = { score, action: { type: 'take', plate, half, corrupt } };
+        }
+      }
+    });
+    return found as { score: number; action: Action } | null;
+  };
+  const ahead = best((plate) => !pastHead(state, player, plate));
+  const empty = state.plates.filter((plate) => !plate.card).length;
+  if (player.faction === 'hatter' && !player.hatterRefilled && empty >= 3) return { type: 'hatter' };
+  if (canVisitHead(state)) {
+    const there = Math.max(best(() => true)?.score ?? 0, empty && state.tray.length ? NEW_CUP : 0) - HEAD_COST;
+    if (!ahead || there > ahead.score) return { type: 'head' };
+  }
+  return ahead?.action ?? { type: 'leader', region: bestRegion(state, player.id, true) };
+}
+
+/** Simple steps that are possible now, if the first idea of a computer player was refused. */
+function simpleSteps(state: WonderState): Action[] {
+  const pending = state.pending;
+  const open = REGION_ORDER.filter((region) => region !== state.closed);
+  const cups = state.plates.flatMap((plate, i) => (plate.card ? [i] : []));
+  switch (pending?.kind) {
+    case 'poison':
+      return cups.map((plate) => ({ type: 'poison', plate }));
+    case 'supporters':
+      return open.map((region) => ({ type: 'supporters', region, count: pending.left }));
+    case 'figure':
+      return open.map((region) => ({ type: 'figure', region }));
+    case 'castle':
+      return open.map((region) => ({ type: 'castle', region }));
+    case 'unlock':
+      return UNLOCKS.map(({ id }) => ({ type: 'unlock', id }));
+    case 'wonder':
+      return state.market.map(({ id }) => ({ type: 'wonder', id }));
+    case 'quest':
+      return pending.options.map((id) => ({ type: 'quest', id }));
+    case 'ally':
+      return pending.options.map((ally) => ({ type: 'ally', ally }));
+    case 'cheshire':
+      return [{ type: 'cheshire', target: null }];
+    case 'shield':
+      return [{ type: 'shield', use: false }];
+    case 'soldier':
+      return [{ type: 'soldier', mode: 'double' }];
+    case 'award':
+      return pending.options.map((choice) => ({ type: 'award', choice }));
+    case 'forge':
+      return [{ type: 'forge-skip' }];
+    default:
+      if (state.phase === 'venture') return open.map((region) => ({ type: 'leader', region }));
+      if (state.phase === 'wager') return [{ type: 'wager', pick: null }];
+      if (state.phase === 'battle') return [{ type: 'halt' }];
+      return [...cups.map((plate): Action => ({ type: 'take', plate, half: 0, corrupt: false })), { type: 'head' }];
+  }
+}
+
+/**
+ * What the table does without a person: the next first chip, the end of a report, or one step of a computer
+ * player. The state comes back as it is when a person has to choose.
+ */
+export function computerStep(state: WonderState): WonderState {
+  if (goesOnAlone(state)) return apply(state, { type: 'next' });
   const seat = actorSeat(state);
-  if (seat == null) throw new Error(`No actor during ${state.phase}.`);
-  if (!state.players[seat]?.ai) return state;
-  return apply(state, chooseAi(state));
+  if (seat == null || !state.players[seat]?.ai) return state;
+  try {
+    return apply(state, chooseAi(state));
+  } catch {
+    for (const action of simpleSteps(state)) {
+      try {
+        return apply(state, action);
+      } catch {
+        // The next one.
+      }
+    }
+    return state;
+  }
 }
 
 export function debugBattle(state: WonderState, region: RegionId): WonderState {

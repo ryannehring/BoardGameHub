@@ -1,411 +1,166 @@
-import React from 'react';
-import {
-  ArrowLeft,
-  BookOpen,
-  Bot,
-  Check,
-  Link2,
-  Map as MapIcon,
-  Play,
-  Radio,
-  Users,
-  Wifi,
-} from 'lucide-react';
-import { generateNumericRoomCode } from '../../../hub/lanNetwork';
-import { type ActiveRoomSummary, sanitizeRoomCode } from '../../../hub/lanSync';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Play } from 'lucide-react';
+import { savedPlayerName, savePlayerName } from '../../../hub/partyCoach';
 import { SeedInputRow } from '../../../hub/SeedControls';
-import type { useLanRoom } from '../../../hub/useLanRoom';
-import { HEGEMONY_ASSETS, ROLE_META } from '../data';
+import { GuideButton } from '../../../hub/tableCoach';
+import { NameInput, WaysToPlay, type Way } from '../../../hub/waysToPlay';
+import { CLASSES_IN_PLAY, HEGEMONY_ASSETS, ROLE_META } from '../data';
+import { createHegemonyGame, type CreateHegemonyOptions } from '../engine';
+import { HEGEMONY_GUIDE } from '../guide';
+import { isComputer } from '../tell';
 import type { HegemonyState, RoleId } from '../types';
-import { ROLES_FOR_COUNT } from '../viewHelpers';
+import { colorVar, ROLE_PICTURE } from './HegParts';
 
-export interface HegLanLobbyProps {
-  lan: ReturnType<typeof useLanRoom<HegemonyState>>;
-  linkCopyState: 'copied' | 'failed' | null;
-  handleCopyInvite: () => void;
-  handleResetToSetup: () => void;
-  handleStartLan: () => void;
+type Count = CreateHegemonyOptions['playerCount'];
+
+const COUNTS: ReadonlyArray<{ n: Count; text: string }> = [
+  { n: 2, text: 'The Working Class and the Capitalists. The quickest way to learn the game.' },
+  { n: 3, text: 'The Middle Class with its small shops joins them.' },
+  { n: 4, text: 'The whole country, with the State and its events.' },
+];
+
+export interface SetupChoices {
+  way: Way;
+  name: string;
+  /** Against the computer: how many classes there are, and which one is yours. */
+  count: Count;
+  role: RoleId;
+  /** On one device: how many people, and who leads which class. */
+  sharing: Count;
+  names: Partial<Record<RoleId, string>>;
+  seed: string;
 }
 
-export const HegLanLobby: React.FC<HegLanLobbyProps> = ({
-  lan,
-  linkCopyState,
-  handleCopyInvite,
-  handleResetToSetup,
-  handleStartLan,
-}) => {
-  if (!lan.lobby) return null;
-  const isHost = lan.lobby.hostClientId === lan.clientId;
-  const canStart = lan.lobby.members.length >= 2 && lan.lobby.members.length <= 4;
-  const lobbyCount = Math.min(4, Math.max(2, lan.lobby.members.length)) as 2 | 3 | 4;
-  const assignedRoles = ROLES_FOR_COUNT[lobbyCount];
+export const firstChoices = (): SetupChoices => ({ way: 'friends', name: savedPlayerName(), count: 2, role: 'working', sharing: 2, names: {}, seed: '' });
 
-  return (
-    <div className="heg-shell heg-setup" style={{ padding: '24px 16px' }}>
-      <div style={{ maxWidth: 820, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="heg-setup-hero" style={{ backgroundImage: `url(${HEGEMONY_ASSETS.cover})` }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#fde68a', letterSpacing: '0.12em' }}>
-            LAN MULTIPLAYER LOBBY · ROOM {lan.roomId}
-          </div>
-          <h1 className="font-display" style={{ margin: '4px 0 4px', fontSize: 28 }}>
-            Hegemony: Lead Your Class to Victory
-          </h1>
-          <p style={{ margin: 0, fontSize: 13, color: '#cbd5e1' }}>
-            2–4 Players. Roles assign automatically by seat order (Working → Middle → Capitalist → State).
-          </p>
-        </div>
+export function localGame({ way, name, count, role, sharing, names }: SetupChoices, seed: number): HegemonyState {
+  const playerCount = way === 'device' ? sharing : count;
+  const seats: CreateHegemonyOptions['seats'] = Object.fromEntries(CLASSES_IN_PLAY[playerCount].map((r) => [
+    r, way === 'device' ? { name: names[r] ?? '', isAi: false } : { name: r === role ? name.trim() || 'You' : '', isAi: r !== role },
+  ]));
+  return createHegemonyGame({ playerCount, seats, seed });
+}
 
-        <div className="heg-panel" style={{ padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#86efac', fontWeight: 800 }}>
-            <Wifi size={15} /> {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
+/** For another game with the same people. The page may have been reloaded since they typed their names. */
+export function choicesOf(state: HegemonyState): Partial<SetupChoices> {
+  const people = state.turnOrder.filter((r) => !isComputer(state, r));
+  const { playerCount, players } = state;
+  return people.length === playerCount
+    ? { way: 'device', sharing: playerCount, names: Object.fromEntries(people.map((r) => [r, players[r].name === `The ${ROLE_META[r].name.replace(/^The /, '')}` ? '' : players[r].name])) }
+    : { way: 'computer', count: playerCount, role: people[0] ?? 'working' };
+}
+
+/** The four classes, with what each of them wants. */
+export const ClassCards: React.FC<{
+  /** How many classes are in the game. */
+  count: number;
+  value: RoleId | null;
+  /** Who has taken a class already. */
+  owner?: (role: RoleId) => string | undefined;
+  onPick: (role: RoleId) => void;
+}> = ({ count, value, owner, onPick }) => (
+  <div className="heg-classes" role="group" aria-label="Which class do you lead?">
+    {CLASSES_IN_PLAY[4].map((role, i) => {
+      const { name, about, color } = ROLE_META[role];
+      const taken = owner?.(role);
+      const from = COUNTS.find(({ n }) => CLASSES_IN_PLAY[n].includes(role))!.n;
+      return (
+        <button key={role} type="button" aria-pressed={role === value} disabled={Boolean(taken) || count < from} style={colorVar(color)} onClick={() => onPick(role)}>
+          <img src={ROLE_PICTURE[role]} alt="" />
+          <span>
+            <strong>{name}</strong>
+            <small>{about}</small>
+            {taken ? <em>{taken} has it</em> : count < from ? <em>Only with {from === 4 ? 'four' : 'three or four'} classes</em> : i === 0 && <em>Good for a first game</em>}
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="heg-btn heg-btn-gold" onClick={handleCopyInvite}>
-              {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
-              {linkCopyState === 'copied' ? 'Invite Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-            </button>
-            <button type="button" className="heg-btn" onClick={handleResetToSetup}>
-              Leave Lobby
-            </button>
-          </div>
-        </div>
+        </button>
+      );
+    })}
+  </div>
+);
 
-        <div className="heg-panel" style={{ padding: 16 }}>
-          <div className="heg-section-title" style={{ marginBottom: 10 }}>
-            SEATED CITIZENS
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            {lan.lobby.members.map((m, i) => {
-              const role = assignedRoles[i] ?? 'state';
-              const rm = ROLE_META[role];
-              return (
-                <div
-                  key={m.clientId}
-                  style={{
-                    padding: 10,
-                    borderRadius: 8,
-                    background: rm.bg,
-                    border: `1.5px solid ${rm.color}`,
-                  }}
-                >
-                  <div style={{ fontSize: 11, fontWeight: 800, color: rm.accent }}>{rm.name}</div>
-                  <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2 }}>{m.name}</div>
-                </div>
-              );
-            })}
-          </div>
-          {lan.error && <p style={{ color: '#fca5a5', marginTop: 10, fontSize: 12.5 }}>{lan.error}</p>}
-          <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-            {isHost ? (
-              <button type="button" className="heg-btn heg-btn-gold" disabled={!canStart} onClick={handleStartLan}>
-                <Play size={14} /> Launch {lobbyCount}-Player Match
-              </button>
-            ) : (
-              <span style={{ fontSize: 12.5, color: '#94a3b8' }}>Waiting for host to launch...</span>
-            )}
-          </div>
-        </div>
-      </div>
+const HowMany: React.FC<{ label: string; value: Count; onPick: (n: Count) => void }> = ({ label, value, onPick }) => (
+  <section className="heg-choice">
+    <h2>{label}</h2>
+    <div role="group" aria-label={label}>
+      {COUNTS.map(({ n }) => <button key={n} type="button" aria-pressed={n === value} onClick={() => onPick(n)}>{n}</button>)}
     </div>
-  );
-};
+    <p>{COUNTS.find(({ n }) => n === value)!.text}</p>
+  </section>
+);
 
-export interface HegSetupProps {
+interface HegSetupProps {
+  choices: SetupChoices;
+  onChoose: (patch: Partial<SetupChoices>) => void;
+  error: string | null;
+  /** A match on this device that can go on. */
+  unfinished: React.ReactNode;
+  onOpenRoom: () => Promise<unknown>;
+  onJoin: (code: string) => Promise<unknown>;
+  onStart: () => void;
+  onRules: () => void;
   onBackHome: () => void;
-  setGuideTab: (t: 'rules' | RoleId) => void;
-  setShowGuide: (v: boolean) => void;
-  setZoomAsset: (a: { title: string; url: string } | null) => void;
-  setupMode: 'solo' | 'local' | 'lan';
-  setSetupMode: (m: 'solo' | 'local' | 'lan') => void;
-  playerCount: 2 | 3 | 4;
-  setPlayerCount: (n: 2 | 3 | 4) => void;
-  soloRole: RoleId;
-  setSoloRole: (r: RoleId) => void;
-  soloName: string;
-  setSoloName: (s: string) => void;
-  localNames: Record<RoleId, string>;
-  setLocalNames: React.Dispatch<React.SetStateAction<Record<RoleId, string>>>;
-  seedInput: string;
-  setSeedInput: (s: string) => void;
-  handleStartSolo: () => void;
-  handleStartLocal: () => void;
-  lan: ReturnType<typeof useLanRoom<HegemonyState>>;
-  lanPlayerName: string;
-  setLanPlayerName: (s: string) => void;
-  joinCodeInput: string;
-  setJoinCodeInput: (s: string) => void;
-  activeRooms: ActiveRoomSummary[];
-  showGuide: boolean;
-  renderGuideModal: () => React.ReactNode;
-  zoomAsset: { title: string; url: string } | null;
-  renderZoomModal: () => React.ReactNode;
 }
 
-export const HegSetup: React.FC<HegSetupProps> = ({
-  onBackHome,
-  setGuideTab,
-  setShowGuide,
-  setZoomAsset,
-  setupMode,
-  setSetupMode,
-  playerCount,
-  setPlayerCount,
-  soloRole,
-  setSoloRole,
-  soloName,
-  setSoloName,
-  localNames,
-  setLocalNames,
-  seedInput,
-  setSeedInput,
-  handleStartSolo,
-  handleStartLocal,
-  lan,
-  lanPlayerName,
-  setLanPlayerName,
-  joinCodeInput,
-  setJoinCodeInput,
-  activeRooms,
-  showGuide,
-  renderGuideModal,
-  zoomAsset,
-  renderZoomModal,
-}) => {
-  const activeRoles = ROLES_FOR_COUNT[playerCount];
+/** The first page: with whom, and who leads which class. */
+export const HegSetup: React.FC<HegSetupProps> = ({ choices, onChoose, error, unfinished, onOpenRoom, onJoin, onStart, onRules, onBackHome }) => {
+  const { way, name, count, role, sharing, names } = choices;
+  // Whoever has typed a code looks at it. On a phone the top of the page is out of sight then.
+  const [typedCode, setTypedCode] = useState(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { note.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  const problem = error && <p ref={note} className="heg-err" role="alert">{error}</p>;
+  const pickCount = (n: Count) => onChoose({ count: n, ...(!CLASSES_IN_PLAY[n].includes(role) && { role: 'working' }) });
   return (
-    <div className="heg-shell heg-setup" style={{ padding: '22px 16px 36px' }}>
-      <div style={{ maxWidth: 960, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="heg-btn" onClick={onBackHome}>
-            <ArrowLeft size={14} /> Back to Board Game Hub
-          </button>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="heg-btn"
-              onClick={() => {
-                setGuideTab('rules');
-                setShowGuide(true);
-              }}
-            >
-              <BookOpen size={14} /> Official Player Aids
-            </button>
-            <button
-              type="button"
-              className="heg-btn"
-              onClick={() => setZoomAsset({ title: 'Official Hegemony Main Board', url: HEGEMONY_ASSETS.board })}
-            >
-              <MapIcon size={14} /> Preview Board
-            </button>
+    <div className="heg-setup">
+      <div>
+        <header className="heg-setup-top tc-theme">
+          <img src={HEGEMONY_ASSETS.cover} alt="" />
+          <div>
+            <h1>Hegemony</h1>
+            <p>One country, four classes. Work, trade and vote on the laws, and lead your class to victory.</p>
           </div>
-        </div>
+          <GuideButton guide={HEGEMONY_GUIDE} onRules={onRules} />
+        </header>
 
-        <div className="heg-setup-hero" style={{ backgroundImage: `url(${HEGEMONY_ASSETS.cover})` }}>
-          <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.14em', color: '#fde68a', textTransform: 'uppercase' }}>
-            Asymmetric Politico-Economic Simulation • 2–4 Players • 5 Rounds
-          </div>
-          <h1 className="font-display" style={{ margin: '6px 0 8px', fontSize: 34, color: '#fff' }}>
-            Hegemony: Lead Your Class to Victory
-          </h1>
-          <p style={{ margin: 0, maxWidth: 650, fontSize: 13.5, color: '#dbe7f4', lineHeight: 1.5 }}>
-            Command the Working Class, Middle Class, Capitalist Class, or the State across 7 interlocking national
-            policies, photographic private &amp; public companies, parliamentary voting bag elections, taxation,
-            strikes, exports, and IMF debt crises.
-          </p>
-        </div>
+        {!typedCode && problem}
+        {unfinished}
 
-        {/* Mode Selector Tabs */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          {[
-            { id: 'solo' as const, icon: <Bot size={16} />, title: 'Play vs AI', sub: 'Pick any Class vs smart asymmetric AI' },
-            { id: 'local' as const, icon: <Users size={16} />, title: 'Pass & Play', sub: '2–4 Humans on one tabletop screen' },
-            { id: 'lan' as const, icon: <Wifi size={16} />, title: 'LAN Multiplayer', sub: 'Host or join a live room across devices' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className="heg-panel"
-              onClick={() => setSetupMode(tab.id)}
-              style={{
-                padding: '12px 14px',
-                textAlign: 'left',
-                cursor: 'pointer',
-                borderColor: setupMode === tab.id ? '#fde047' : 'rgba(148,179,209,0.22)',
-                background: setupMode === tab.id ? 'rgba(42, 60, 88, 0.92)' : undefined,
-                color: '#eef4fa',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 14, color: setupMode === tab.id ? '#fde68a' : '#eef4fa' }}>
-                {tab.icon} {tab.title}
-              </div>
-              <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>{tab.sub}</div>
-            </button>
-          ))}
-        </div>
-
-        {setupMode !== 'lan' ? (
-          <div className="heg-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {/* Player count */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <div className="heg-section-title">TABLE SIZE &amp; ACTIVE CLASSES</div>
-                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  2P: Working vs Capitalist · 3P: +Middle Class · 4P: Full Experience (+The State)
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {([2, 3, 4] as const).map((cnt) => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    className={`heg-btn${playerCount === cnt ? ' heg-btn-gold' : ''}`}
-                    onClick={() => setPlayerCount(cnt)}
-                  >
-                    {cnt} Players
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 4 Asymmetric Class Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-              {activeRoles.map((role) => {
-                const rm = ROLE_META[role];
-                const isPicked = setupMode === 'solo' && soloRole === role;
-                return (
-                  <div
-                    key={role}
-                    className="heg-setup-role"
-                    onClick={() => setupMode === 'solo' && setSoloRole(role)}
-                    style={{
-                      padding: 12,
-                      borderRadius: 10,
-                      background: rm.bg,
-                      border: `2px solid ${isPicked ? '#fde047' : rm.color}`,
-                      cursor: setupMode === 'solo' ? 'pointer' : 'default',
-                      boxShadow: isPicked ? '0 0 18px rgba(250, 204, 21, 0.35)' : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <strong style={{ color: rm.accent, fontSize: 14 }}>{rm.name}</strong>
-                      {setupMode === 'solo' && (
-                        <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 99, background: isPicked ? '#fde047' : 'rgba(0,0,0,0.4)', color: isPicked ? '#1c1205' : '#cbd5e1' }}>
-                          {isPicked ? 'YOU' : 'AI'}
-                        </span>
-                      )}
+        <WaysToPlay
+          gameType="hegemony" ways={['friends', 'computer', 'device']} way={way} onWay={(next) => onChoose({ way: next })} name={name} onName={(next) => onChoose({ name: next })}
+          onOpen={onOpenRoom} onJoin={(code) => { setTypedCode(true); return onJoin(code); }} computersInRooms
+        >
+          <div className="wp-card">
+            {way === 'computer' ? (
+              <>
+                <NameInput label="Your name" value={name} onChange={(next) => { onChoose({ name: next }); savePlayerName(next); }} />
+                <HowMany label="How many classes?" value={count} onPick={pickCount} />
+                <section className="heg-choice"><h2>Which one do you lead?</h2><ClassCards count={count} value={role} onPick={(next) => onChoose({ role: next })} /></section>
+              </>
+            ) : (
+              <>
+                <HowMany label="How many of you?" value={sharing} onPick={(n) => onChoose({ sharing: n })} />
+                <section className="heg-choice">
+                  <h2>Who leads which class?</h2>
+                  {CLASSES_IN_PLAY[sharing].map((r) => (
+                    <div key={r} className="heg-who" style={colorVar(ROLE_META[r].color)}>
+                      <img src={ROLE_PICTURE[r]} alt="" />
+                      <div>
+                        <NameInput label={ROLE_META[r].name} value={names[r] ?? ''} onChange={(next) => onChoose({ names: { ...names, [r]: next } })} />
+                        <small>{ROLE_META[r].about}</small>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginBottom: 4 }}>{rm.tagline}</div>
-                    <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.35 }}>{rm.goal}</div>
-                    {setupMode === 'local' && (
-                      <input
-                        value={localNames[role]}
-                        onChange={(e) => setLocalNames((prev) => ({ ...prev, [role]: e.target.value }))}
-                        style={{
-                          marginTop: 8,
-                          width: '100%',
-                          padding: '5px 8px',
-                          borderRadius: 6,
-                          border: '1px solid rgba(255,255,255,0.22)',
-                          background: 'rgba(8,14,24,0.75)',
-                          color: '#fff',
-                          fontSize: 12,
-                        }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {setupMode === 'solo' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <label style={{ fontSize: 12, fontWeight: 800, color: '#cbd5e1' }}>YOUR NAME:</label>
-                <input
-                  value={soloName}
-                  onChange={(e) => setSoloName(e.target.value)}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: 7,
-                    border: '1px solid rgba(148,179,209,0.35)',
-                    background: 'rgba(8,14,24,0.8)',
-                    color: '#fff',
-                    fontSize: 13,
-                    width: 220,
-                  }}
-                />
-              </div>
+                  ))}
+                </section>
+              </>
             )}
-
-            <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="heg-btn heg-btn-gold"
-                style={{ padding: '10px 22px', fontSize: 14 }}
-                onClick={setupMode === 'solo' ? handleStartSolo : handleStartLocal}
-              >
-                <Play size={16} /> Start {playerCount}-Player Hegemony
-              </button>
-            </div>
+            <button type="button" className="wp-go" onClick={onStart}><Play size={19} aria-hidden="true" /> Start the game</button>
+            <SeedInputRow value={choices.seed} onChange={(seed) => onChoose({ seed })} style={{ marginTop: 0 }} />
           </div>
-        ) : (
-          <div className="heg-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="heg-section-title">HOST OR JOIN A LAN ROOM</div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input
-                value={lanPlayerName}
-                onChange={(e) => setLanPlayerName(e.target.value)}
-                placeholder="Your display name"
-                style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(148,179,209,0.35)', background: 'rgba(8,14,24,0.8)', color: '#fff', fontSize: 13 }}
-              />
-              <button
-                type="button"
-                className="heg-btn heg-btn-gold"
-                onClick={() => {
-                  const code = sanitizeRoomCode(joinCodeInput || generateNumericRoomCode('HEG', 100, 900));
-                  void lan.createLobby(code, lanPlayerName.trim() || 'Host');
-                }}
-              >
-                <Radio size={14} /> Host New Room
-              </button>
-              <input
-                value={joinCodeInput}
-                onChange={(e) => setJoinCodeInput(sanitizeRoomCode(e.target.value))}
-                placeholder="ROOM CODE"
-                style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(148,179,209,0.35)', background: 'rgba(8,14,24,0.8)', color: '#fff', fontSize: 13, width: 130, textTransform: 'uppercase' }}
-              />
-              <button
-                type="button"
-                className="heg-btn"
-                disabled={!joinCodeInput}
-                onClick={() => void lan.joinRoom(joinCodeInput, lanPlayerName.trim() || 'Player')}
-              >
-                Join Room
-              </button>
-            </div>
-            {activeRooms.length > 0 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {activeRooms.map((r) => (
-                  <button
-                    key={r.roomId}
-                    type="button"
-                    className="heg-btn"
-                    onClick={() => void lan.joinRoom(r.roomId, lanPlayerName.trim() || 'Player')}
-                  >
-                    Join {r.roomId} ({r.memberCount}/4)
-                  </button>
-                ))}
-              </div>
-            )}
-            {lan.error && <p style={{ color: '#fca5a5', margin: 0, fontSize: 12.5 }}>{lan.error}</p>}
-          </div>
-        )}
+        </WaysToPlay>
+        {typedCode && problem}
+
+        <button type="button" className="heg-btn" onClick={onBackHome}><ArrowLeft size={17} aria-hidden="true" /> All games</button>
       </div>
-
-      {/* Modals available from Setup too */}
-      {showGuide && renderGuideModal()}
-      {zoomAsset && renderZoomModal()}
     </div>
   );
 };

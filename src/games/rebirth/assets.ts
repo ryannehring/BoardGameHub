@@ -1,11 +1,7 @@
+import { REBIRTH_DELUXE_ASSETS } from './rebirthCutoutAssets';
 import type { ClanId, MapId, TileKind, TowerBonusId } from './types';
 
 const BASE = '/assets/rebirth';
-
-export const BOARD_ART: Record<MapId, string> = {
-  scotland: `${BASE}/boards/scotland.webp`,
-  ireland: `${BASE}/boards/ireland.webp`,
-};
 
 export const BOARD_ISLAND_ART: Record<MapId, string> = {
   scotland: `${BASE}/boards/scotland-island.webp`,
@@ -31,14 +27,6 @@ export function tileArt(clan: ClanId, kind: TileKind | 'back' | 'x2'): string {
   return `${BASE}/clans/tile-${clan}-${kind}.webp`;
 }
 
-export function clanBoardArt(clan: ClanId): string {
-  return `${BASE}/clans/board-${clan}.webp`;
-}
-
-export function airshipArt(clan: ClanId, milestone: 100 | 200 | 300): string {
-  return `${BASE}/clans/airship-${clan}-${milestone}.webp`;
-}
-
 export function towerBonusArt(id: TowerBonusId): string {
   return `${BASE}/towers/tower-${id}.webp`;
 }
@@ -49,3 +37,18 @@ export function missionArt(id: string): string {
 
 export const SCOTLAND_MISSION_BACK = `${BASE}/missions/scotland-back.webp`;
 export const IRELAND_MISSION_BACK = `${BASE}/missions/ireland-back.webp`;
+
+const loaded = new Map<string, HTMLImageElement>();
+
+/** Loads the pieces of these clans ahead and keeps them, so that a tile is there at once, also on a phone that just lost the connection. */
+export function loadPieces(clans: readonly ClanId[]): void {
+  for (const clan of clans) {
+    const tiles = (['back', 'x2', 'energy', 'food', 's1', 's2', 's3', 's4'] as const).map((kind) => tileArt(clan, kind));
+    for (const url of [...tiles, REBIRTH_DELUXE_ASSETS.castles[clan], REBIRTH_DELUXE_ASSETS.cathedrals[clan]]) {
+      if (loaded.has(url)) continue;
+      const img = new Image();
+      img.src = url;
+      loaded.set(url, img);
+    }
+  }
+}

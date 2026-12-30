@@ -204,7 +204,7 @@ describe('Endeavor: Deep Sea engine', () => {
     expect(state.scores[1]!.seat).toBe(0);
   });
 
-  it('plays a complete 4-player Competitive AI game cleanly with detailed Impact logs and Journal activation', () => {
+  it('plays a complete 4-player Competitive AI game and remembers what each Impact marker brought', () => {
     let state = createGame({
       scenarioId: 'mission-1',
       mode: 'competitive',
@@ -216,18 +216,16 @@ describe('Endeavor: Deep Sea engine', () => {
         { name: 'Expedition AI 3', faction: 'clearwater', ai: true },
       ],
     });
-    let sawDetailedImpactLog = false;
     let guard = 0;
     while (state.phase !== 'game-over' && guard < 3500) {
       state = takeAiStep(state);
-      if (state.log[0]?.includes('placed an Impact marker (')) {
-        sawDetailedImpactLog = true;
-      }
       guard += 1;
     }
     expect(state.phase).toBe('game-over');
     expect(state.round).toBe(6);
     expect(state.scores).toHaveLength(4);
-    expect(sawDetailedImpactLog).toBe(true);
+    const events = state.events!;
+    expect(events.some((e) => e.kind === 'impact' && e.got?.[0]?.seat === e.seat)).toBe(true);
+    expect(events.map((e) => e.id)).toEqual(events.map((_, i) => events[0]!.id + i));
   });
 });

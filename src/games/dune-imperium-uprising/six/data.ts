@@ -3,7 +3,7 @@
  * Everything here was read from the cards, boards and rulebooks of Dune: Imperium – Uprising.
  */
 import type {
-  AllyLeaderId, AgentIcon, BoardTrack, CardDef, Cond, ConflictDef, ContractDef, Cost, Eff, FactionIcon,
+  AllyLeaderId, AgentIcon, BattleIcon, BoardTrack, CardDef, Cond, ConflictDef, ContractDef, Cost, Eff, FactionIcon,
   IntrigueDef, LeaderDef, LeaderId, OrOption, PostId, SpaceDef, SpaceId, Team, Track,
 } from './types';
 
@@ -47,51 +47,52 @@ export const SPECIALS: Record<string, { text: string; optional?: boolean }> = {
   swordmaster: { text: 'Gain your Swordmaster and its bonus token' },
   assembly: { text: '+1 persuasion in your Reveal turn this round' },
   signet: { text: 'Use your Signet Ring ability' },
-  deploy: { text: 'Deploy units to the Conflict', optional: true },
+  deploy: { text: 'Send troops into the fight', optional: true },
   contractDone: { text: 'Complete a contract' },
   activatedOther: { text: 'Your activated Ally gains the other resource' },
   critical: { text: 'Water or 2 Solari; your activated Ally gains the other' },
   usul: { text: 'Water or 1 spice; your activated Ally gains the other' },
   alliesTwoTroops: { text: 'Each of your Allies gains 2 troops' },
   distribute: { text: 'Give both face-up contracts, one to each Ally, then replace them' },
-  throne: { text: 'Move a non-Fremen card from the Imperium Row to the Throne Row' },
-  demandAttention: { text: 'Pay 4 spice: gain two Influence instead of one and trash this card', optional: true },
-  subversive: { text: 'Faction board space: gain two Influence instead of one and trash this card' },
-  treacherous: { text: 'Trash this card and an Emperor card from your hand: gain two Influence instead of one', optional: true },
-  overthrow: { text: 'Gain two Influence instead of one' },
-  threatenSpice: { text: 'Pay 7 spice: 1 Victory Point and trash this card. Your Allies may contribute spice', optional: true },
-  returnToHand: { text: 'Return this card from play to your hand' },
-  bondMove: { text: 'You may deploy or retreat one of your troops', optional: true },
+  throne: { text: 'Move a non-Fremen card from the Market to the Throne Row' },
+  demandAttention: { text: 'Pay 4 spice: gain 2 Influence instead of 1 and trash this card', optional: true },
+  subversive: { text: 'At a Faction space: gain 2 Influence instead of 1 and trash this card' },
+  treacherous: { text: 'Trash this card and an Emperor card from your hand: gain 2 Influence instead of 1', optional: true },
+  overthrow: { text: 'Gain 2 Influence instead of 1' },
+  threatenSpice: { text: 'Pay 7 spice: gain 1 point and trash this card. Your Allies may help with spice', optional: true },
+  returnToHand: { text: 'Take this card back into your hand' },
+  bondMove: { text: 'You may send 1 troop into the fight or pull 1 back', optional: true },
   discardAll: { text: 'Each opponent discards a card' },
   discardOne: { text: 'Discard a card' },
-  deployRecruits: { text: 'You may deploy any troops you recruit this turn' },
-  perEmperor: { text: '+1 sword for each Emperor card you revealed' },
-  perWorm: { text: 'Draw a card for each sandworm you have in the Conflict' },
-  perSwordCard: { text: '+1 sword for each other revealed card that provides swords' },
+  deployRecruits: { text: 'You may send the troops you recruit this turn into the fight' },
+  perEmperor: { text: '1 sword for each Emperor card you revealed' },
+  perWorm: { text: 'Draw a card for each sandworm you have in the fight' },
+  perSwordCard: { text: '1 sword for each other card you revealed that has swords' },
   perFremen: { text: '2 persuasion for each Fremen card you have in play' },
   perContract: { text: '1 persuasion for each contract you have completed' },
-  guildSpy: { text: 'If you acquire The Spice Must Flow this turn, gain one Influence with each Faction you are spying on' },
+  guildSpy: { text: 'If you get The Spice Must Flow this turn, gain 1 Influence with each Faction your Spies watch' },
   topThree: { text: 'Look at your top three cards: draw one, discard one and trash one' },
-  acquireSolari: { text: 'You may acquire a card to your hand using Solari instead of persuasion', optional: true },
+  acquireSolari: { text: 'You may buy a card with Solari instead of persuasion. It goes into your hand', optional: true },
   takeCouncil: { text: 'Take your seat on the High Council' },
-  acquire3: { text: 'Acquire a card that costs 3 or less' },
-  acquire3hand: { text: 'Acquire a card that costs 3 or less (to your hand if you have a sandworm in the Conflict)' },
-  acquire1hand: { text: 'Acquire a card that costs 1 to your hand' },
-  irulanTrash: { text: 'Trash a card from your hand; if it costs 1 or more, gain 2 spice' },
-  manipulate: { text: 'Remove and replace a card in the Imperium Row. You may acquire it for 1 less in your Reveal turn this round' },
-  callToArms: { text: 'During your Reveal turn this round, recruit a troop whenever you acquire a card' },
-  garrison4: { text: 'Deploy up to four troops from your garrison to the Conflict' },
-  retreatAny: { text: 'Retreat any number of your troops' },
-  retreatOne: { text: 'You may retreat one of your troops', optional: true },
-  flipMouse: { text: 'Flip a face-up Desert Mouse or wild card: 1 Victory Point' },
-  flipOrnithopter: { text: 'Flip a face-up Ornithopter or wild card: 1 Victory Point' },
-  flipCrysknife: { text: 'Flip a face-up Crysknife or wild card: 1 Victory Point' },
-  shadowAlliance: { text: '1 Victory Point if you have four Influence on a track where an opponent has the Alliance' },
-  spiceTrade: { text: 'With two The Spice Must Flow cards: 1 Victory Point and 2 spice' },
-  shaddamSignet: { text: "Units can't be deployed this turn. Gain 1 Solari and a troop, or pay 3 Solari for one Influence" },
-  feydSignet: { text: 'Move one space right on your Training track' },
+  acquire3: { text: 'Get a card that costs 3 or less for free' },
+  acquire3hand: { text: 'Get a card that costs 3 or less for free (into your hand if you have a sandworm in the fight)' },
+  acquire1hand: { text: 'Get a card that costs 1 for free, into your hand' },
+  irulanTrash: { text: 'Trash a card from your hand. If it costs 1 or more, gain 2 spice' },
+  manipulate: { text: 'Set a card from the Market aside. Only you can buy it, for 1 less, when you reveal this round' },
+  callToArms: { text: 'When you reveal this round, recruit a troop for each card you get' },
+  garrison4: { text: 'Send up to 4 troops from your garrison into the fight' },
+  retreatAny: { text: 'Pull any number of your troops back from the fight' },
+  retreatOne: { text: 'You may pull 1 of your troops back from the fight', optional: true },
+  flipMouse: { text: 'Turn a card with a mouse, or the wild card, face down: gain 1 point' },
+  flipOrnithopter: { text: 'Turn a card with a flyer, or the wild card, face down: gain 1 point' },
+  flipCrysknife: { text: 'Turn a card with a knife, or the wild card, face down: gain 1 point' },
+  shadowAlliance: { text: 'Gain 1 point if you have 4 Influence on a track where an opponent has the Alliance' },
+  spiceTrade: { text: 'With two The Spice Must Flow cards: gain 1 point and 2 spice' },
+  shaddamSignet: { text: "No troops go into the fight this turn. Gain 1 Solari and a troop, or pay 3 Solari for 1 Influence" },
+  feydSignet: { text: 'Move one step on your Training track' },
   jessicaSignet: { text: 'Pay 1 spice: draw an Intrigue card and turn a troop into a memory', optional: true },
-  jessicaFlip: { text: 'Return all memories to your supply, draw a card for each, then flip your Leader', optional: true },
+  memory: { text: 'Turn a troop from your supply into a memory' },
+  jessicaFlip: { text: 'Draw a card for each memory, then turn your leader over', optional: true },
   repeatSpace: { text: 'Pay 1 water: repeat the effects printed on the space', optional: true },
   stabanSignet: { text: 'Place a Spy; its Faction or Landsraad post offers a further trade', optional: true },
   intrigueSwap: { text: 'You may trash an Intrigue card to draw an Intrigue card', optional: true },
@@ -117,7 +118,7 @@ export const SPACES: Record<SpaceId, SpaceDef> = {
   controversialTechnology: S({ id: 'controversialTechnology', name: 'Controversial Technology', icon: 'F', track: 'fringe', cost: { spice: 2 }, posts: ['fringe'], eff: [intrigue(), draw(1), trash], text: 'Draw an Intrigue card, draw a card and you may trash a card.' }),
   expedition: S({ id: 'expedition', name: 'Expedition', icon: 'F', track: 'fringe', posts: ['fringe'], eff: [contract], text: 'Take a contract.' }),
   highCouncil: S({ id: 'highCouncil', name: 'High Council', icon: 'L', cost: { solari: 5 }, posts: ['landsraad1'], eff: [sp('council')], text: 'First visit: take a seat, worth 2 persuasion every Reveal turn. Later visits: 2 spice, an Intrigue card and three troops.' }),
-  imperialPrivilege: S({ id: 'imperialPrivilege', name: 'Imperial Privilege', icon: 'L', cost: { solari: 3 }, need: ['E', 2], posts: ['landsraad1'], eff: [sp('intrigueSwap'), { k: 'recallAgent' }, draw(1)], text: 'You may trash an Intrigue card to draw one. Recall one of your other Agents and draw a card.' }),
+  imperialPrivilege: S({ id: 'imperialPrivilege', name: 'Imperial Privilege', icon: 'L', cost: { solari: 3 }, need: ['E', 2], posts: ['landsraad1'], eff: [sp('intrigueSwap'), { k: 'recallAgent' }, draw(1)], text: 'You may trash an Intrigue card to draw one. Take back one of your other Agents and draw a card.' }),
   swordmaster: S({ id: 'swordmaster', name: 'Swordmaster', icon: 'L', cost: { solari: 8 }, posts: ['landsraad1'], eff: [sp('swordmaster')], text: 'Once per game: gain your Swordmaster, which you can send one time, and a bonus token worth 2 swords every Reveal turn. Costs 6 Solari once any player has one.' }),
   assemblyHall: S({ id: 'assemblyHall', name: 'Assembly Hall', icon: 'L', posts: ['landsraad2'], eff: [intrigue(), sp('assembly')], text: 'Draw an Intrigue card. Your Reveal turn this round has +1 persuasion.' }),
   gatherSupport: S({ id: 'gatherSupport', name: 'Gather Support', icon: 'L', posts: ['landsraad2'], eff: [or({ e: [troops(2)] }, { cost: { solari: 2 }, e: [troops(2), water(1)] })], text: 'Recruit two troops. Pay 2 Solari to also gain 1 water.' }),
@@ -330,7 +331,8 @@ export const OBJECTIVES: Record<string, { name: string; icon: 'mouse' | 'cryskni
   crysknife: { name: 'Crysknife', icon: 'crysknife' },
   crysknife4to6p: { name: 'Crysknife (4/6P)', icon: 'crysknife' },
 };
-export const BATTLE_ICON_NAMES = { crysknife: 'Crysknife', mouse: 'Desert Mouse', ornithopter: 'Ornithopter', wild: 'Wild' } as const;
+/** The pictures in the corner of prize cards. Two of a kind make a pair. */
+export const BATTLE_ICON_NAMES: Record<BattleIcon, string> = { crysknife: 'Knife', mouse: 'Mouse', ornithopter: 'Flyer', wild: 'Wild' };
 
 // ---- Contracts ----------------------------------------------------------------------
 const con = (id: string, name: string, how: Partial<ContractDef>, reward: Eff[], copies = 1): ContractDef => ({ id, name, image: id, copies, reward, ...how });
@@ -348,7 +350,7 @@ const CONTRACT_LIST: ContractDef[] = [
   con('heighlinerTroop', 'Heighliner', { space: 'heighliner' }, [troops(2)]),
   con('heighlinerWater', 'Heighliner', { space: 'heighliner' }, [water(2)]),
   con('deliverSupplies', 'Deliver Supplies', { space: 'deliverSupplies' }, [solari(3)]),
-  con('acquire', 'Acquire The Spice Must Flow', { acquire: true }, [inf('G'), solari(3)]),
+  con('acquire', 'Buy The Spice Must Flow', { acquire: true }, [inf('G'), solari(3)]),
   con('harvest', 'Harvest 3 or more spice', { harvest: 3 }, [solari(3)], 2),
   con('harvestMore', 'Harvest 4 or more spice', { harvest: 4 }, [solari(4)]),
   con('sardaukarRecall', 'Sardaukar', { space: 'sardaukar' }, [{ k: 'recallAgent' }]),
@@ -361,20 +363,20 @@ export const CONTRACT_DECK: string[] = CONTRACT_LIST.filter((c) => c.space !== '
 const leader = (id: LeaderId, name: string, house: string, side: Team | 'either', abilityName: string, ability: string, signetName: string, signetText: string): LeaderDef =>
   ({ id, name, house, side, abilityName, ability, signetName, signetText });
 export const LEADERS: Record<LeaderId, LeaderDef> = {
-  muaddib: leader('muaddib', "Muad'Dib", 'House Atreides', 'muaddib', 'Unpredictable Foe', 'Reveal turn: if you have one or more sandworms in the Conflict, draw an Intrigue card.', 'Lead the Way', 'Draw a card.'),
-  shaddam: leader('shaddam', 'Shaddam Corrino IV', 'House Corrino', 'shaddam', 'Sardaukar Commander', 'Set aside both Sardaukar contracts. Only you can acquire them during the game.', 'Emperor of the Known Universe', "Units can't be deployed to the Conflict this turn. Gain 1 Solari and a troop, or pay 3 Solari for one Influence with any Faction."),
-  staban: leader('staban', 'Staban Tuek', '', 'muaddib', 'Limited Allies · Smuggle Spice', 'You start the game without Diplomacy in your deck. Whenever another player sends an Agent to a Maker board space you are spying on, gain 1 spice.', 'Unseen Network', 'Place a Spy. On a Landsraad post you may pay 1 spice for 3 Solari; on a Faction post you may pay 2 Solari for an Intrigue card.'),
-  amber: leader('amber', 'Lady Amber Metulli', 'House Metulli', 'either', 'Desert Scouts', 'Reveal turn: you may retreat one of your troops.', 'Fill Coffers', 'Gain 1 Solari and, if you have an Alliance, 1 spice.'),
-  gurney: leader('gurney', 'Gurney Halleck', 'House Atreides', 'muaddib', 'Always Smiling', 'Reveal turn: if you have 10 or more strength in the Conflict, +1 persuasion.', 'Warmaster', 'Recruit a troop.'),
+  muaddib: leader('muaddib', "Muad'Dib", 'House Atreides', 'muaddib', 'Unpredictable Foe', 'When you reveal with a sandworm in the fight, draw an Intrigue card.', 'Lead the Way', 'Draw a card.'),
+  shaddam: leader('shaddam', 'Shaddam Corrino IV', 'House Corrino', 'shaddam', 'Sardaukar Commander', 'Two Sardaukar contracts are set aside. Only you can take them.', 'Emperor of the Known Universe', 'No troops go into the fight this turn. Gain 1 Solari and a troop, or pay 3 Solari for 1 Influence with any Faction.'),
+  staban: leader('staban', 'Staban Tuek', '', 'muaddib', 'Limited Allies · Smuggle Spice', 'You start without the card Diplomacy. When somebody else sends an Agent to a Maker space that your Spy watches, gain 1 spice.', 'Unseen Network', 'Place a Spy. On a Landsraad post you may pay 1 spice for 3 Solari; on a Faction post you may pay 2 Solari for an Intrigue card.'),
+  amber: leader('amber', 'Lady Amber Metulli', 'House Metulli', 'either', 'Desert Scouts', 'When you reveal, you may pull one of your troops back from the fight.', 'Fill Coffers', 'Gain 1 Solari. With an Alliance also 1 spice.'),
+  gurney: leader('gurney', 'Gurney Halleck', 'House Atreides', 'muaddib', 'Always Smiling', 'When you reveal with 10 or more strength in the fight, you get 1 more persuasion.', 'Warmaster', 'Recruit a troop.'),
   margot: leader('margot', 'Lady Margot Fenring', 'House Fenring', 'shaddam', 'Loyalty', 'When you reach 2 Influence with the Bene Gesserit, gain 2 spice.', 'Arrakis Informant', 'Place a Spy on a City post.'),
-  irulan: leader('irulan', 'Princess Irulan', 'House Corrino', 'shaddam', 'Imperial Birthright', 'When you reach 2 Influence with the Great Houses, draw an Intrigue card.', "Chronicler's Insight", 'You may choose: acquire a card that costs 1 to your hand, or trash a card from your hand and, if it costs 1 or more, gain 2 spice.'),
-  feyd: leader('feyd', 'Feyd-Rautha Harkonnen', 'House Harkonnen', 'shaddam', 'Devious Strength', 'Reveal turn: you may recall a Spy for 2 swords.', 'Personal Training', 'Move your token one space right on your Training track and gain the reward on the new space.'),
-  jessica: leader('jessica', 'Lady Jessica', 'House Atreides', 'muaddib', 'Other Memories', 'When you send an Agent to a Bene Gesserit board space, you may return all your memories to your supply, drawing a card for each one. Then flip this Leader over.', 'Spice Agony', 'Pay 1 spice: draw an Intrigue card and move a troop from your supply to the Bene Gesserit area. It is now a memory.'),
+  irulan: leader('irulan', 'Princess Irulan', 'House Corrino', 'shaddam', 'Imperial Birthright', 'When you reach 2 Influence with the Great Houses, draw an Intrigue card.', "Chronicler's Insight", 'Get a card that costs 1 into your hand, or trash a card from your hand (gain 2 spice if it costs 1 or more).'),
+  feyd: leader('feyd', 'Feyd-Rautha Harkonnen', 'House Harkonnen', 'shaddam', 'Devious Strength', 'When you reveal, you may take back a Spy for 2 swords.', 'Personal Training', 'Move one step on your Training track and gain what it shows.'),
+  jessica: leader('jessica', 'Lady Jessica', 'House Atreides', 'muaddib', 'Other Memories', 'When you send an Agent to a Bene Gesserit space, you may draw a card for each of your memories. Then this leader turns over.', 'Spice Agony', 'Pay 1 spice: draw an Intrigue card, and a troop from your supply becomes a memory.'),
 };
 export const REVEREND_MOTHER = {
   name: 'Reverend Mother Jessica',
   abilityName: 'Reverend Mother',
-  ability: 'Once each turn, when you send an Agent to a Bene Gesserit or Fremen board space, you may spend 1 water to repeat the effects printed on that space.',
+  ability: 'When you send an Agent to a Bene Gesserit or Fremen space, you may pay 1 water to get what the space gives once more.',
   signetName: 'Water of Life',
   signetText: 'Pay 1 spice: gain 1 water.',
 };
@@ -402,13 +404,17 @@ export function costText(c: Cost): string {
   if (c.discard) out.push(`discard ${plural(c.discard, 'card')}`);
   if (c.trashIntrigue) out.push('trash an Intrigue card');
   if (c.loseInfluence) out.push(`lose ${c.loseInfluence} Influence`);
-  if (c.recallSpies) out.push(`recall ${plural(c.recallSpies, 'Spy', 'Spies')}`);
-  if (c.retreat) out.push(`retreat ${plural(c.retreat, 'troop')}`);
-  if (c.retreatUpTo) out.push('retreat one or two troops');
+  if (c.recallSpies) out.push(`take back ${plural(c.recallSpies, 'Spy', 'Spies')}`);
+  if (c.retreat) out.push(`pull back ${plural(c.retreat, 'troop')}`);
+  if (c.retreatUpTo) out.push('pull back 1 or 2 troops');
   if (c.trashEmperorInPlay) out.push('trash another Emperor card you have in play');
   if (c.trashEmperorFromHand) out.push('trash an Emperor card from your hand');
   return out.join(' and ');
 }
+const small = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+const big = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** Only money is paid: "Pay 2 Solari", but "Take back 1 Spy". */
+export const payText = (c: Cost): string => (c.solari || c.spice || c.water ? `Pay ${costText(c)}` : big(costText(c)));
 export function condText(c: Cond): string {
   const out: string[] = [];
   if (c.inf) out.push(`${c.inf[1]} ${ICON_NAMES[c.inf[0]]} Influence`);
@@ -418,20 +424,20 @@ export function condText(c: Cond): string {
   if (c.otherInPlay) out.push(`another ${ICON_NAMES[c.otherInPlay]} card in play`);
   if (c.maker) out.push('an Agent sent to a Maker space this turn');
   if (c.factionSpace) out.push('an Agent sent to a Faction space');
-  if (c.recalledSpy) out.push('a Spy recalled this turn');
+  if (c.recalledSpy) out.push('a Spy taken back this turn');
   if (c.spiesOut) out.push(`${c.spiesOut} Spies on the board`);
   if (c.council) out.push('a High Council seat');
   if (c.noCouncil) out.push('no High Council seat yet');
   if (c.swordmaster) out.push('a Swordmaster Bonus token');
   if (c.contracts) out.push(`${c.contracts} completed contracts`);
-  if (c.units) out.push(`${c.units} units in the Conflict`);
-  if (c.worm) out.push('a sandworm in the Conflict');
+  if (c.units) out.push(`${c.units} troops or sandworms in the fight`);
+  if (c.worm) out.push('a sandworm in the fight');
   if (c.makerSpied) out.push('a Spy on a Maker space');
   if (c.spiceGained) out.push('spice gained this turn');
   if (c.guildDiscarded) out.push('a Spacing Guild card discarded');
-  if (c.strength) out.push(`${c.strength} strength in the Conflict`);
+  if (c.strength) out.push(`${c.strength} strength in the fight`);
   if (c.hooks) out.push('Maker Hooks');
-  if (c.wormAllowed) out.push('a Conflict not protected by the Shield Wall');
+  if (c.wormAllowed) out.push('a fight that the Shield Wall does not protect');
   return out.join(' and ');
 }
 export function effText(e: Eff): string {
@@ -443,7 +449,7 @@ export function effText(e: Eff): string {
     case 'troops': return `Recruit ${plural(e.n, 'troop')}`;
     case 'draw': return `Draw ${plural(e.n, 'card')}`;
     case 'intrigue': return `Draw ${plural(e.n, 'Intrigue card')}`;
-    case 'vp': return `Gain ${plural(e.n, 'Victory Point')}`;
+    case 'vp': return `Gain ${plural(e.n, 'point')}`;
     case 'persuasion': return `${e.n} persuasion`;
     case 'swords': return plural(e.n, 'sword');
     case 'influence': return `Gain ${e.n ?? 1} Influence with ${e.f === 'any' ? 'any Faction' : `the ${TRACK_NAMES[TRACK_OF[e.f]]}`}`;
@@ -456,37 +462,79 @@ export function effText(e: Eff): string {
     case 'contract': return 'Take a contract';
     case 'reinforce': return 'Reinforce: three troops between your team’s Allies';
     case 'trade': return 'Trade with a teammate';
-    case 'recallAgent': return 'Recall one of your other Agents';
+    case 'recallAgent': return 'Take back one of your other Agents';
     case 'worm': return `Summon ${plural(e.n, 'sandworm')}`;
     case 'wall': return 'You may remove the Shield Wall';
     case 'control': return `Take control of ${SPACES[e.at].name}`;
-    case 'if': return `With ${condText(e.c)}: ${effsText(e.e)}`;
-    case 'pay': return `Pay ${costText(e.cost)}: ${effsText(e.e)}`;
-    case 'or': return e.o.map((o) => `${o.c ? `With ${condText(o.c)}: ` : ''}${o.cost ? `Pay ${costText(o.cost)}: ` : ''}${effsText(o.e)}`).join(' — or — ');
+    case 'if': return `With ${condText(e.c)}: ${small(effsText(e.e))}`;
+    case 'pay': return `${payText(e.cost)}: ${small(effsText(e.e))}`;
+    case 'or': return big(e.o.map((o) => [o.c && `with ${condText(o.c)}`, o.cost && small(payText(o.cost)), small(effsText(o.e))].filter(Boolean).join(': ')).join(', or '));
     case 'sp': return SPECIALS[e.id]?.text ?? e.id;
   }
 }
-export const effsText = (list: Eff[]): string => list.map(effText).join('; ');
-export function cardText(id: string): string {
-  const c = CARDS[id];
-  if (!c) return '';
-  const out = [
-    c.icons.length ? `Agent icons: ${c.icons.map((i) => ICON_NAMES[i]).join(', ')}.` : 'No Agent icons.',
-    c.ignoreInfluence ? 'Agent turn: ignore Influence requirements on board spaces.' : '',
-    c.agent.length ? `Agent turn: ${effsText(c.agent)}.` : '',
-    c.reveal.length ? `Reveal turn: ${effsText(c.reveal)}.` : '',
-    c.acquire ? `When acquired: ${effsText(c.acquire)}.` : '',
-    c.whenDiscarded ? `When discarded: ${effsText(c.whenDiscarded)}.` : '',
-    c.whenTrashed ? `When trashed: ${effsText(c.whenTrashed)}.` : '',
-  ];
-  return out.filter(Boolean).join(' ');
+/** "Gain 2 spice and recruit 1 troop". Parts with a condition, a price or a choice stay sentences of their own. */
+export function effsText(list: Eff[]): string {
+  const out: string[] = [];
+  let easy: string[] = [];
+  const flush = () => {
+    if (easy.length) out.push(easy.slice(0, -1).join(', ') + (easy.length < 2 ? '' : easy.some((t) => t.includes(' and ')) ? ', and ' : ' and ') + easy[easy.length - 1]);
+    easy = [];
+  };
+  const together = list.reduce<Eff[]>((all, e) => {
+    const last = all[all.length - 1];
+    if (e.k === 'gain' && last?.k === 'gain') {
+      all[all.length - 1] = { k: 'gain', solari: (last.solari ?? 0) + (e.solari ?? 0), spice: (last.spice ?? 0) + (e.spice ?? 0), water: (last.water ?? 0) + (e.water ?? 0) };
+    } else all.push(e);
+    return all;
+  }, []);
+  for (const e of together) {
+    let t = effText(e);
+    // What comes with a condition, and without a price, is a bonus on top of what the line gives anyway.
+    if (e.k === 'if' && (out.length || easy.length) && t.split(': ').length === 2) t = t.replace(/: (?!you may)/, ': also ');
+    if (/[:.]|, or /.test(t)) {
+      flush();
+      out.push(t);
+    } else easy.push(easy.length ? small(t) : t);
+  }
+  flush();
+  return out.join('. ');
 }
-export function intrigueText(id: string): string {
-  const c = INTRIGUES[id];
-  if (!c) return '';
+export interface TextLine { when: string; text: string }
+const asText = (lines: TextLine[]) => lines.map((l) => `${l.when}: ${small(l.text)}.`).join(' ');
+
+/** What a card does, one line for each moment it matters. */
+export function cardLines(id: string): TextLine[] {
+  const c = CARDS[id];
+  if (!c) return [];
+  const spaces = c.icons.filter((i) => i !== 'Y').map((i) => ICON_NAMES[i]);
+  const where = [spaces.length ? `${spaces.join(', ')} spaces` : '', c.icons.includes('Y') ? 'any space your Spy watches' : ''].filter(Boolean).join(', or ');
+  const line = (when: string, list?: Eff[]) => (list?.length ? [{ when, text: effsText(list) }] : []);
   return [
-    c.plot ? `Plot: ${effsText(c.plot)}.` : '',
-    c.combat ? `Combat: ${effsText(c.combat)}.` : '',
-    c.endgame ? `Endgame: ${effsText(c.endgame)}.` : '',
-  ].filter(Boolean).join(' ');
+    { when: 'Sends an Agent to', text: where || 'no space. Keep it for the reveal' },
+    ...(c.ignoreInfluence ? [{ when: 'When you send it', text: 'You need no Influence to enter a space' }] : []),
+    ...line('When you send it', c.agent),
+    ...line('When you reveal it', c.reveal),
+    ...line('When you get it', c.acquire),
+    ...line('When you discard it', c.whenDiscarded),
+    ...line('When you trash it', c.whenTrashed),
+  ];
+}
+export const cardText = (id: string): string => asText(cardLines(id));
+
+/** An Intrigue card. With `how` only the part that counts at that moment. */
+export function intrigueLines(id: string, how?: 'plot' | 'combat' | 'endgame'): TextLine[] {
+  const c = INTRIGUES[id];
+  const all = [['plot', 'Plot, in your turn'], ['combat', 'Combat, in the fight'], ['endgame', 'Endgame, after the last round']] as const;
+  return all.flatMap(([k, when]) => (c?.[k] && (!how || how === k) ? [{ when, text: effsText(c[k]!) }] : []));
+}
+export const intrigueText = (id: string, how?: 'plot' | 'combat' | 'endgame'): string =>
+  (how ? intrigueLines(id, how).map((l) => `${l.text}.`).join(' ') : asText(intrigueLines(id)));
+
+/** What a contract asks for, and what it gives. */
+export function contractText(id: string): string {
+  const c = CONTRACTS[id];
+  if (!c) return '';
+  if (c.immediate) return `${effsText(c.reward)} at once.`;
+  const task = c.space ? `Send an Agent to ${SPACES[c.space].name}` : c.harvest ? `Harvest ${c.harvest} or more spice in one turn` : 'Get the card The Spice Must Flow';
+  return `${task}, then ${small(effsText(c.reward))}.`;
 }

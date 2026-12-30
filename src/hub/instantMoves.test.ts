@@ -71,6 +71,15 @@ describe('instant moves', () => {
     expect(t.errors).toEqual(['changed']);
   });
 
+  it('tells a player whose tap was lost together with a computer player’s move', async () => {
+    const t = table();
+    t.moves.move(add(5), undefined, true);
+    t.moves.move(add(1));
+    await t.reply({ snapshot: board(2, 40), error: 'changed' });
+    expect(t.errors).toEqual(['changed']);
+    expect(t.shown).toEqual([5, 6, 40]);
+  });
+
   it('does not save a queued move onto a board someone else has changed', async () => {
     const t = table();
     t.moves.move(add(5));

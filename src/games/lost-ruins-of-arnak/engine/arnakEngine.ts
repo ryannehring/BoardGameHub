@@ -1,4 +1,5 @@
 import { generateCryptoSeed, resolveGameSeed } from '../../../hub/random';
+import { distinctNames, listNames } from '../../../hub/words';
 import { ARTIFACTS, BASIC_CARDS, ITEMS, cardDef } from '../data/cards';
 import {
   ASSISTANTS,
@@ -31,6 +32,7 @@ import type {
   ResBag,
   ResearchSpaceId,
   ResearchToken,
+  RoundNote,
   SiteLevel,
   SiteState,
   TravelIcon,
@@ -59,12 +61,14 @@ import {
   itemSlots,
   artifactSlots,
   makeCard,
+  newArchaeologist,
   otherOnSite,
   placedArchaeologists,
   playerOnSite,
   refillCardRow,
   removeFrom,
   researchOptions,
+  researchPoints,
   researchRow,
   scorePlayer,
   scoreRival,
@@ -76,6 +80,7 @@ import {
   spend,
 } from './core';
 import { rivalSetupRound, rivalTakeTurn } from './rival';
+import { describeEffects, describeTravel, theCard, theSite } from './words';
 
 export * from './core';
 
@@ -138,6 +143,7 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
     rivalScore: null,
     winners: [],
     lastEvent: null,
+    turnNo: 1,
   };
 
   const side = boardSide(state);
@@ -245,7 +251,7 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
     state.rivalTurn = true;
   }
 
-  addLog(state, null, `Round I begins (Seed #${seed}). ${state.players[0].name} has the starting player marker.`);
+  addLog(state, null, `Round 1 began. ${solo ? 'The rival' : state.players[0].name} starts.`);
   return state;
 }
 
@@ -266,6 +272,8 @@ export function runQueue(state: ArnakState): void {
     applyEffect(state, e);
   }
 }
+
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function hasExileTargets(p: PlayerState): boolean {
   return p.hand.length + p.play.length > 0 || p.fearTiles > 0;
@@ -306,36 +314,51 @@ function applyEffect(state: ArnakState, e: Effect): void {
   switch (e.k) {
     case 'gain':
       gain(p, e.r);
-      addLog(state, pi, `${p.name} gains ${describeBag(e.r)}.`);
+      addLog(state, pi, `${p.name} got ${describeBag(e.r)}.`, e.r);
       return;
     case 'spend':
       spend(p, e.r);
       return;
     case 'fear':
       gainFear(state, p);
-      addLog(state, pi, `${p.name} gains a Fear card.`);
+      addLog(state, pi, `${p.name} got a Fear card.`);
       return;
     case 'draw': {
       const d = drawCards(p, e.n);
-      if (d) addLog(state, pi, `${p.name} draws ${d} card${d === 1 ? '' : 's'}.`);
+      if (d) addLog(state, pi, `${p.name} drew ${plural(d, 'card')}.`);
       return;
     }
     case 'drawBottom': {
+      let d = 0;
       for (let i = 0; i < e.n; i++) {
         const c = p.deck.pop();
-        if (c) p.hand.push(c);
+        if (!c) break;
+        p.hand.push(c);
+        d++;
       }
+      if (d) addLog(state, pi, `${p.name} drew ${plural(d, 'card')}.`);
       return;
     }
-    case 'exile':
+    case 'exile': {
       if (!hasExileTargets(p)) return;
-      setPending(state, { type: 'selectCard', prompt: 'Exile a card from your hand or play area (optional).', purpose: 'exile', from: ['hand', 'play'], optional: true, allowFearTile: p.fearTiles > 0 });
+      const fear = p.fearTiles > 0 || [...p.hand, ...p.play].some((c) => cardDef(c.id).kind === 'fear');
+      setPending(state, {
+        type: 'selectCard',
+        prompt: `Pick a card that leaves the game for good, or skip. ${fear ? 'Fear is a good choice.' : 'Without a weak card you draw the better ones more often.'}`,
+        purpose: 'exile',
+        from: ['hand', 'play'],
+        optional: true,
+        allowFearTile: p.fearTiles > 0,
+      });
       return;
+    }
     case 'useUp':
       if (p.hand.length === 0) return;
       setPending(state, {
         type: 'selectCard',
-        prompt: e.required ? 'Use up a card: put a card from your hand into your play area.' : 'Use up a card from your hand to gain the benefit (optional).',
+        prompt: e.required
+          ? 'Pick one card from your hand to use up. You get it back in a later round.'
+          : `Use up one card from your hand to ${describeEffects(e.then)}, or skip.`,
         purpose: 'useUp',
         from: ['hand'],
         optional: !e.required,
@@ -346,7 +369,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       if (!canAfford(p, e.r)) return;
       setPending(state, {
         type: 'option',
-        prompt: `Pay ${describeBag(e.r)}?`,
+        prompt: `Pay ${describeBag(e.r)} to ${describeEffects(e.then)}?`,
         options: [{ label: `Pay ${describeBag(e.r)}`, effects: [{ k: 'spend', r: e.r }, ...e.then] }],
         pick: 1,
         skippable: true,
@@ -357,12 +380,12 @@ function applyEffect(state: ArnakState, e: Effect): void {
       return;
     case 'travel':
       state.turn.pool.push(...e.icons);
-      addLog(state, pi, `${p.name} gains ${e.icons.join(' + ')} travel for this turn.`);
+      addLog(state, pi, `${p.name} got ${describeTravel(e.icons)} for this turn.`);
       return;
     case 'choose':
       setPending(state, {
         type: 'option',
-        prompt: e.pick && e.pick > 1 ? `Choose ${e.pick} different options.` : 'Choose one option.',
+        prompt: e.pick && e.pick > 1 ? `Choose ${e.pick} different things.` : 'Choose what you want to get.',
         options: e.options.map((effects, i) => ({ label: e.labels?.[i] ?? `Option ${i + 1}`, effects })),
         pick: e.pick ?? 1,
         skippable: false,
@@ -371,11 +394,11 @@ function applyEffect(state: ArnakState, e: Effect): void {
       return;
     case 'trade': {
       const opts = [
-        { label: 'Trade a tablet for an arrowhead', effects: [{ k: 'spend', r: { tablet: 1 } }, { k: 'gain', r: { arrowhead: 1 } }] as Effect[], disabled: p.res.tablet < 1 },
-        { label: 'Trade an arrowhead for a jewel', effects: [{ k: 'spend', r: { arrowhead: 1 } }, { k: 'gain', r: { jewel: 1 } }] as Effect[], disabled: p.res.arrowhead < 1 },
+        { label: 'A tablet for an arrowhead', effects: [{ k: 'spend', r: { tablet: 1 } }, { k: 'gain', r: { arrowhead: 1 } }] as Effect[], disabled: p.res.tablet < 1 },
+        { label: 'An arrowhead for a jewel', effects: [{ k: 'spend', r: { arrowhead: 1 } }, { k: 'gain', r: { jewel: 1 } }] as Effect[], disabled: p.res.arrowhead < 1 },
       ];
       if (opts.every((o) => o.disabled)) return;
-      setPending(state, { type: 'option', prompt: 'Make a trade (optional).', options: opts, pick: 1, skippable: true });
+      setPending(state, { type: 'option', prompt: 'Swap a tablet for an arrowhead, or an arrowhead for a jewel, or skip.', options: opts, pick: 1, skippable: true });
       return;
     }
     case 'refresh':
@@ -384,9 +407,13 @@ function applyEffect(state: ArnakState, e: Effect): void {
       return;
     case 'arch': {
       if (availableArchaeologists(state, pi) <= 0) return;
+      const paid = [
+        e.travelDiscount?.length ? describeTravel(e.travelDiscount) : '',
+        e.compassDiscount ? `${e.compassDiscount} compasses if you discover` : '',
+      ].filter(Boolean);
       setPending(state, {
         type: 'arch',
-        prompt: 'Dig at a site or discover a new site' + (e.travelDiscount?.length ? ` with a discount of ${e.travelDiscount.join(' + ')}` : '') + (e.compassDiscount ? ` (discovering: −${e.compassDiscount} compasses)` : '') + '.',
+        prompt: `Send an archaeologist to a site or discover a new one, or skip.${paid.length ? ` Already paid: ${listNames(paid)}.` : ''}`,
         travelDiscount: e.travelDiscount ?? [],
         compassDiscount: e.compassDiscount ?? 0,
         skippable: true,
@@ -414,7 +441,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
     }
     case 'activateSite': {
       const site = state.board.sites[e.site];
-      addLog(state, pi, `${p.name} activates ${siteName(site)}.`);
+      addLog(state, pi, `${p.name} used ${theSite(site)}.`);
       enqueueFront(state, siteEffect(site));
       return;
     }
@@ -449,7 +476,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       if (silver.length === 1) {
         silver[0].gold = true;
         silver[0].exhausted = false;
-        addLog(state, pi, `${p.name} upgrades the ${assistantDef(silver[0].id).name} to gold.`);
+        addLog(state, pi, `${p.name} turned the ${assistantDef(silver[0].id).name} to gold.`);
         return;
       }
       setPending(state, { type: 'pickOwnAssistant', purpose: 'upgrade' });
@@ -478,8 +505,8 @@ function applyEffect(state: ArnakState, e: Effect): void {
       const bottom = e.k === 'bottomKeep';
       setPending(state, {
         type: 'option',
-        prompt: `How many cards will you draw${bottom ? ' from the bottom of your deck' : ''}?`,
-        options: Array.from({ length: max }, (_, i) => ({ label: `Draw ${i + 1}`, effects: [{ k: 'drawKeepCount', n: i + 1, bottom }] as Effect[] })),
+        prompt: `How many cards do you want to look at${bottom ? ', from the bottom of your deck' : ''}? You keep one, the others are used up.`,
+        options: Array.from({ length: max }, (_, i) => ({ label: plural(i + 1, 'card'), effects: [{ k: 'drawKeepCount', n: i + 1, bottom }] as Effect[] })),
         pick: 1,
         skippable: false,
       });
@@ -493,9 +520,10 @@ function applyEffect(state: ArnakState, e: Effect): void {
       }
       if (drawn.length <= 1) {
         p.hand.push(...drawn);
+        if (drawn.length) addLog(state, pi, `${p.name} drew 1 card.`);
         return;
       }
-      setPending(state, { type: 'selectCard', prompt: 'Choose 1 card to keep in your hand.', purpose: 'keep', from: ['drawn'], optional: false, drawn, keepCount: 1, allowTopReturn: !e.bottom });
+      setPending(state, { type: 'selectCard', prompt: 'Keep one of these cards.', purpose: 'keep', from: ['drawn'], optional: false, drawn, keepCount: 1, allowTopReturn: !e.bottom });
       return;
     }
     case 'assistantSide':
@@ -515,12 +543,12 @@ function applyEffect(state: ArnakState, e: Effect): void {
     }
     case 'ocarina': {
       p.allPlanes = true;
-      addLog(state, pi, `${p.name}'s travel icons count as planes this round.`);
+      addLog(state, pi, `${p.name} turned every travel symbol into a plane for this round.`);
       const placed = placedArchaeologists(state, pi);
       if (!placed.length) return;
       setPending(state, {
         type: 'option',
-        prompt: 'Return a placed archaeologist to your board.',
+        prompt: 'Which archaeologist comes back to you? You can send them out again this round. Or skip.',
         options: placed.map((pl) => ({ label: `From ${siteName(state.board.sites[pl.site])}`, effects: [{ k: 'returnArch', site: pl.site, space: pl.space }] as Effect[] })),
         pick: 1,
         skippable: true,
@@ -530,7 +558,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
     case 'returnArch': {
       const site = state.board.sites[e.site];
       if (site.spaces[e.space]?.player === pi) site.spaces[e.space] = null;
-      addLog(state, pi, `${p.name} returns an archaeologist from ${siteName(site)}.`);
+      addLog(state, pi, `${p.name} took an archaeologist back from ${theSite(site)}.`);
       return;
     }
     case 'revealSite': {
@@ -540,7 +568,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       stack.push(tileId);
       const tile = SITE_TILES.find((t) => t.id === tileId)!;
       state.lastEvent = `reveal:${tileId}`;
-      addLog(state, pi, `${p.name} reveals a level-${e.level} site tile: ${tile.text}`);
+      addLog(state, pi, `${p.name} used a hidden level-${e.level} site.`);
       enqueueFront(state, tile.effect);
       return;
     }
@@ -551,13 +579,13 @@ function applyEffect(state: ArnakState, e: Effect): void {
         const id = state.board.cardRow[i]!;
         state.board.cardRow[i] = null;
         state.board.itemExile.push(id);
-        addLog(state, pi, `${p.name} exiles ${cardDef(id).name} from the card row.`);
+        addLog(state, pi, `${p.name} exiled ${theCard(id)} from the row.`);
       }
       const ex = [...new Set(state.board.itemExile)];
       if (!ex.length) return;
       setPending(state, {
         type: 'option',
-        prompt: 'Gain any item from exile to the bottom of your deck.',
+        prompt: 'Pick an item from the exiled cards, or skip. It goes to the bottom of your deck.',
         options: ex.map((id) => ({ label: cardDef(id).name, effects: [{ k: 'takeFromExile', id }] as Effect[] })),
         pick: 1,
         skippable: true,
@@ -569,7 +597,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       if (i < 0) return;
       state.board.itemExile.splice(i, 1);
       p.deck.push(makeCard(state, e.id));
-      addLog(state, pi, `${p.name} takes ${cardDef(e.id).name} from exile.`);
+      addLog(state, pi, `${p.name} took ${theCard(e.id)} from the exiled cards.`);
       return;
     }
     case 'relocate': {
@@ -583,7 +611,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       if (!used.length) return;
       setPending(state, {
         type: 'option',
-        prompt: 'Move an idol from a slot back to your supply crates.',
+        prompt: 'Which idol do you take back out of its slot, so that you can use it again? Or skip.',
         options: used.map((i) => ({ label: `Idol slot ${i + 1}`, effects: [{ k: 'freeSlot', slot: i }] as Effect[] })),
         pick: 1,
         skippable: true,
@@ -594,7 +622,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
       if (p.idolSlots[e.slot]) {
         p.idolSlots[e.slot] = false;
         p.idols += 1;
-        addLog(state, pi, `${p.name} returns an idol from slot ${e.slot + 1} to the supply crates.`);
+        addLog(state, pi, `${p.name} took an idol back out of its slot.`);
       }
       return;
     case 'rescueAssistant':
@@ -609,6 +637,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
     }
     case 'noGuardianFear':
       p.noGuardianFear = true;
+      addLog(state, pi, `${p.name} got protection from guardians for this round.`);
       return;
   }
 }
@@ -616,7 +645,7 @@ function applyEffect(state: ArnakState, e: Effect): void {
 // ---------------------------------------------------------------- core moves
 
 function placeArchaeologist(state: ArnakState, pi: number, siteIdx: number, space: number): void {
-  state.board.sites[siteIdx].spaces[space] = { player: pi };
+  state.board.sites[siteIdx].spaces[space] = newArchaeologist(state, pi);
 }
 
 function doDig(state: ArnakState, pi: number, siteIdx: number, space: number, pay: PaymentSpec | null, discount: TravelIcon[]): string | null {
@@ -631,7 +660,7 @@ function doDig(state: ArnakState, pi: number, siteIdx: number, space: number, pa
     applyPayment(state, p, pay);
   }
   placeArchaeologist(state, pi, siteIdx, space);
-  addLog(state, pi, `${p.name} digs at ${siteName(site)}.`);
+  addLog(state, pi, `${p.name} went to ${theSite(site)}.`);
   state.lastEvent = `dig:${siteIdx}`;
   enqueueFront(state, siteEffect(site));
   return null;
@@ -658,18 +687,17 @@ function doDiscover(state: ArnakState, pi: number, siteIdx: number, pay: Payment
   site.tile = tileId;
   site.guardian = state.board.guardianStack.shift() ?? null;
   const tile = SITE_TILES.find((t) => t.id === tileId)!;
-  const summary = site.guardian
-    ? `${p.name} discovers a new level-${level} site and awakens ${guardianDef(site.guardian).name}.`
-    : `${p.name} discovers a new level-${level} site and finds ${idols.length === 1 ? 'an idol' : `${idols.length} idols`}.`;
-  addLog(state, pi, `${p.name} discovers a new level-${level} site and finds ${idols.length === 1 ? 'an idol' : `${idols.length} idols`}.`);
-  if (site.guardian) addLog(state, pi, `A guardian awakens: ${guardianDef(site.guardian).name}.`);
+  addLog(state, pi, `${p.name} discovered a level-${level} site.`);
+  addLog(state, pi, `${p.name} got ${plural(idols.length, 'idol')}.`);
+  if (site.guardian) addLog(state, pi, `The ${guardianDef(site.guardian).name} woke up.`);
   emitCutscene(state, {
     kind: site.guardian ? 'guardian_awaken' : 'discover',
     player: pi,
     siteIdx,
     level,
+    tile: tileId,
+    idols,
     ...(site.guardian ? { guardianId: site.guardian } : {}),
-    summary,
   });
   state.lastEvent = `discover:${siteIdx}`;
   const reward = idols[0] ? IDOL_REWARD[idols[0]].effect : [];
@@ -682,17 +710,9 @@ function overcomeGuardian(state: ArnakState, pi: number, siteIdx: number): void 
   const site = state.board.sites[siteIdx];
   if (!site.guardian) return;
   const guardianId = site.guardian;
-  const gName = guardianDef(guardianId).name;
   p.guardians.push({ id: guardianId, boonUsed: false });
-  const summary = `${p.name} overcomes the ${gName}.`;
-  addLog(state, pi, summary);
-  emitCutscene(state, {
-    kind: 'guardian_defeat',
-    player: pi,
-    siteIdx,
-    guardianId,
-    summary,
-  });
+  addLog(state, pi, `${p.name} overcame the ${guardianDef(guardianId).name}.`);
+  emitCutscene(state, { kind: 'guardian_defeat', player: pi, siteIdx, guardianId });
   state.lastEvent = `overcome:${siteIdx}`;
   site.guardian = null;
 }
@@ -702,7 +722,7 @@ function takeRowBonus(state: ArnakState, pi: number, slot: number): string | nul
   const b = state.board.rowBonus?.[slot];
   if (!b) return 'Choose one of the bonus tiles left in this row.';
   state.board.rowBonus![slot] = null;
-  addLog(state, pi, `${state.players[pi].name} takes the research bonus: ${BONUS_EFFECT[b].text}.`);
+  addLog(state, pi, `${state.players[pi].name} took a bonus tile.`);
   enqueueFront(state, BONUS_EFFECT[b].effect);
   return null;
 }
@@ -721,24 +741,26 @@ function doResearch(state: ArnakState, pi: number, token: ResearchToken, dest: R
   p[token] = dest;
   const row = researchRow(dest);
   const effects: Effect[] = [];
-  addLog(state, pi, `${p.name} researches with the ${token === 'glass' ? 'magnifying glass' : 'notebook'}${idolPaid ? ' (paying an idol)' : Object.keys(cost).length ? ` (paying ${describeBag(cost)})` : ''}.`);
+  const paid = idolPaid ? ' for an idol' : Object.keys(cost).length ? ` for ${describeBag(cost)}` : '';
   state.lastEvent = `research:${token}:${dest}`;
   if (dest === 'temple') {
     p.templeOrder = state.board.templeArrivals++;
-    addLog(state, pi, `${p.name} discovers the Lost Temple!`);
-    enqueueFront(state, []);
+    const templePoints = researchPoints(dest, token, p.templeOrder, boardSide(state));
+    addLog(state, pi, `${p.name} reached the Lost Temple${paid}.`);
+    emitCutscene(state, { kind: 'lost_temple', player: pi, place: p.templeOrder, templePoints });
     if (state.board.lostTempleBonus.length) {
       setPending(state, { type: 'lostTempleBonus' });
     }
     return null;
   }
+  addLog(state, pi, `${p.name} moved the ${token === 'glass' ? 'magnifying glass' : 'notebook'} up to row ${row}${paid}.`);
   const side = boardSide(state);
   const rowDef = side.rows[row];
   effects.push(...(token === 'glass' ? rowDef.glass : rowDef.book));
   const bonus = state.board.researchBonus[dest];
   if (bonus) {
     delete state.board.researchBonus[dest];
-    addLog(state, pi, `${p.name} takes the research bonus: ${BONUS_EFFECT[bonus].text}.`);
+    addLog(state, pi, `${p.name} took a bonus tile.`);
     // Resolving either first is allowed. A drawn card can also be exiled, so it comes before the row's exile.
     if (bonus === 'draw' && effects.some((e) => e.k === 'exile')) effects.unshift(...BONUS_EFFECT[bonus].effect);
     else effects.push(...BONUS_EFFECT[bonus].effect);
@@ -763,14 +785,8 @@ function doTempleTile(state: ArnakState, pi: number, stack: number, discount: Re
   state.board.templeStacks[stack] -= 1;
   const pts = TEMPLE_STACKS[stack].points;
   p.templeTiles.push(pts);
-  const summary = `${p.name} takes a ${pts}-point temple tile.`;
-  addLog(state, pi, summary);
-  emitCutscene(state, {
-    kind: 'temple',
-    player: pi,
-    templePoints: pts,
-    summary,
-  });
+  addLog(state, pi, `${p.name} took a temple tile worth ${pts} points.`);
+  emitCutscene(state, { kind: 'temple', player: pi, templePoints: pts });
   state.lastEvent = `temple:${stack}`;
   return null;
 }
@@ -818,16 +834,15 @@ function doBuy(
     state.board.cardRow[slot] = null;
   }
   const card = makeCard(state, id);
+  addLog(state, pi, `${p.name} ${opts.free ? 'took' : 'bought'} ${theCard(id)} ${Object.keys(price).length ? `for ${describeBag(price)}` : 'for free'}.`);
   state.lastEvent = `buy:${id}`;
   if (def.kind === 'item') {
     const dest = opts.dest ?? 'bottom';
     if (dest === 'hand') p.hand.push(card);
     else if (dest === 'top') p.deck.unshift(card);
     else p.deck.push(card);
-    addLog(state, pi, `${p.name} ${opts.free ? 'gains' : 'buys'} the ${def.name}${Object.keys(price).length ? ` for ${describeBag(price)}` : ''}.`);
   } else {
     p.play.push(card);
-    addLog(state, pi, `${p.name} ${opts.free ? 'gains' : 'buys'} the ${def.name}${Object.keys(price).length ? ` for ${describeBag(price)}` : ''}.`);
     setPending(state, { type: 'artifactEffect', card });
   }
   return null;
@@ -845,6 +860,7 @@ function nextActivePlayer(state: ArnakState, from: number): number | null {
 }
 
 function beginTurn(state: ArnakState, player: number): void {
+  state.turnNo = (state.turnNo ?? 0) + 1;
   state.turn = { player, mainDone: false, pool: [] };
 }
 
@@ -891,20 +907,26 @@ export function afterRivalTurn(state: ArnakState): void {
 }
 
 function endRound(state: ArnakState): void {
+  state.turnNo = (state.turnNo ?? 0) + 1;
+  const note: RoundNote = { round: state.round + 1, fear: [], gone: [], start: null };
+  state.roundNote = note;
   // Return archaeologists, gain fear from guardians
   for (const site of state.board.sites) {
     site.spaces.forEach((o, i) => {
       if (!o) return;
-      if (o.player >= 0) {
-        const p = state.players[o.player];
-        if (site.guardian && !p.noGuardianFear) {
-          gainFear(state, p);
-          addLog(state, o.player, `${p.name} returns from a guarded site and gains a Fear card.`);
-        }
+      if (o.player >= 0 && site.guardian && !state.players[o.player].noGuardianFear) {
+        gainFear(state, state.players[o.player]);
+        note.fear.push({ player: o.player, guardian: site.guardian });
       }
       site.spaces[i] = null;
     });
   }
+  state.players.forEach((p, i) => {
+    const beside = note.fear.filter((f) => f.player === i).map((f) => `the ${guardianDef(f.guardian).name}`);
+    if (!beside.length) return;
+    addLog(state, i, `${p.name} stood beside ${listNames(beside)} at the end of the round and got ${beside.length === 1 ? 'a Fear card' : `${beside.length} Fear cards`}.`);
+    state.log[state.log.length - 1].roundEnd = true;
+  });
   if (state.round >= 5) {
     finishGame(state);
     return;
@@ -922,10 +944,12 @@ function endRound(state: ArnakState): void {
   const left = state.round - 1;
   const right = state.round;
   if (row[left]) {
+    note.gone.push(row[left]!);
     state.board.artifactExile.push(row[left]!);
     row[left] = null;
   }
   if (right < 6 && row[right]) {
+    note.gone.push(row[right]!);
     state.board.itemExile.push(row[right]!);
     row[right] = null;
   }
@@ -938,9 +962,10 @@ function endRound(state: ArnakState): void {
     state.turn = { player: 0, mainDone: true, pool: [] };
   } else {
     state.startPlayer = (state.startPlayer + 1) % state.players.length;
+    note.start = state.startPlayer;
     beginTurn(state, state.startPlayer);
   }
-  addLog(state, null, `Round ${['I', 'II', 'III', 'IV', 'V'][state.round - 1]} begins.`);
+  addLog(state, null, `Round ${state.round} began. ${state.rival ? 'The rival' : state.players[state.startPlayer].name} starts.`);
   state.lastEvent = `round:${state.round}`;
 }
 
@@ -972,7 +997,7 @@ function finishGame(state: ArnakState): void {
     );
     state.winners = outcome === 'lost' ? [] : [0];
   }
-  addLog(state, null, 'The moon is full — the expedition is over!');
+  addLog(state, null, 'The last round is over.');
   state.lastEvent = 'gameOver';
 }
 
@@ -1019,7 +1044,27 @@ export interface ActionResult {
   error?: string;
 }
 
+/** A phone that is asleep must not stop the table: the computer plays for its person until they are back. */
+function changeSeat(input: ArnakState, action: Extract<ArnakAction, { t: 'standIn' | 'takeOver' }>): ActionResult {
+  const before = input.players[action.player];
+  const toComputer = action.t === 'standIn' && action.on;
+  if (!before || input.gameOver) return { state: input, error: 'Nobody can take over now.' };
+  if (toComputer === before.isAi) return { state: input, error: toComputer ? 'The computer plays this seat already.' : 'Somebody plays this seat already.' };
+  if (action.t === 'standIn' && !action.on && !before.standIn) return { state: input, error: 'Nobody was away here.' };
+  const state = clone(input);
+  const p = state.players[action.player];
+  p.isAi = toComputer;
+  if (toComputer) p.standIn = true;
+  else delete p.standIn;
+  if (action.t === 'takeOver') {
+    p.name = distinctNames([...state.players.filter((o) => o !== p).map((o) => o.name), action.name.trim() || before.name]).pop()!;
+    addLog(state, null, `${p.name} came in and goes on for ${before.name}.`);
+  } else addLog(state, null, toComputer ? `${p.name} was away, so the computer took over.` : `${p.name} came back.`);
+  return { state };
+}
+
 export function applyArnakAction(input: ArnakState, pi: number, action: ArnakAction): ActionResult {
+  if (action.t === 'standIn' || action.t === 'takeOver') return changeSeat(input, action);
   if (input.gameOver) return { state: input, error: 'The game is over.' };
   if (input.rivalTurn) return { state: input, error: 'Wait for the rival expedition.' };
   if (input.turn.player !== pi) return { state: input, error: 'It is not your turn.' };
@@ -1092,7 +1137,8 @@ export function applyArnakAction(input: ArnakState, pi: number, action: ArnakAct
       if (def.kind === 'artifact') spend(p, { tablet: 1 });
       if (def.exileSelf) exileCardId(state, card.id);
       else p.play.push(card);
-      addLog(state, pi, `${p.name} plays ${def.name}${action.alt ? ' and passes' : ''}.`);
+      addLog(state, pi, `${p.name} played ${theCard(card.id)}.`);
+      if (action.alt) addLog(state, pi, `${p.name} passed.`);
       state.lastEvent = `play:${card.id}`;
       if (action.alt) {
         state.turn.mainDone = true;
@@ -1129,10 +1175,10 @@ export function applyArnakAction(input: ArnakState, pi: number, action: ArnakAct
       if (!side.options[opt]) return err('Choose one of the assistant options.');
       a.exhausted = true;
       if (!side.free) state.turn.mainDone = true;
-      addLog(state, pi, `${p.name} uses the ${def.name}: ${side.labels[opt]}.`);
-      if (side.options[opt].every((e) => e.k === 'travel')) {
-        for (const e of side.options[opt]) if (e.k === 'travel') state.turn.pool.push(...e.icons);
-      } else enqueueFront(state, side.options[opt]);
+      addLog(state, pi, `${p.name} used the ${def.name}.`);
+      // Travel must be there at once, also while a choice is open that it pays for.
+      if (side.options[opt].every((e) => e.k === 'travel')) side.options[opt].forEach((e) => applyEffect(state, e));
+      else enqueueFront(state, side.options[opt]);
       break;
     }
     case 'idol': {
@@ -1143,7 +1189,7 @@ export function applyArnakAction(input: ArnakState, pi: number, action: ArnakAct
       if (!opt) return err('Choose an idol slot effect.');
       p.idols -= 1;
       p.idolSlots[slot] = true;
-      addLog(state, pi, `${p.name} places an idol in slot ${slot + 1}: ${opt.label}.`);
+      addLog(state, pi, `${p.name} put an idol in a slot.`);
       enqueueFront(state, opt.effect);
       break;
     }
@@ -1152,20 +1198,16 @@ export function applyArnakAction(input: ArnakState, pi: number, action: ArnakAct
       if (!gInst || gInst.boonUsed) return err('That boon is not available.');
       const g = guardianDef(gInst.id);
       gInst.boonUsed = true;
-      if (g.boonTravel) {
-        state.turn.pool.push(g.boonTravel);
-        addLog(state, pi, `${p.name} uses the ${g.name}'s boon (${g.boonTravel} travel).`);
-      } else {
-        addLog(state, pi, `${p.name} uses the ${g.name}'s boon: ${g.boonText}.`);
-        enqueueFront(state, g.boon ?? []);
-      }
+      addLog(state, pi, `${p.name} used the bonus of the ${g.name}.`);
+      if (g.boonTravel) applyEffect(state, { k: 'travel', icons: [g.boonTravel] });
+      else enqueueFront(state, g.boon ?? []);
       break;
     }
     case 'pass': {
       if (state.turn.mainDone) return err('You already took your main action — end your turn instead.');
       p.passed = true;
       state.turn.mainDone = true;
-      addLog(state, pi, `${p.name} passes.`);
+      addLog(state, pi, `${p.name} passed.`);
       state.lastEvent = 'pass';
       break;
     }
@@ -1222,7 +1264,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       }
       if (v.kind === 'fearTile' && pend.purpose === 'exile' && p.fearTiles > 0) {
         p.fearTiles -= 1;
-        addLog(state, pi, `${p.name} exiles a fear tile.`);
+        addLog(state, pi, `${p.name} exiled a Fear tile.`);
         done();
         return null;
       }
@@ -1231,7 +1273,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
         const c = (pend.from.includes('hand') ? removeFrom(p.hand, v.uid) : null) ?? (pend.from.includes('play') ? removeFrom(p.play, v.uid) : null);
         if (!c) return 'Choose a card from your hand or play area.';
         exileCardId(state, c.id);
-        addLog(state, pi, `${p.name} exiles ${cardDef(c.id).name}.`);
+        addLog(state, pi, `${p.name} exiled ${theCard(c.id)}.`);
         done();
         return null;
       }
@@ -1248,10 +1290,11 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
         const i = drawn.findIndex((c) => c.uid === v.uid);
         if (i < 0) return 'Choose one of the drawn cards.';
         p.hand.push(drawn[i]);
+        addLog(state, pi, `${p.name} kept 1 of ${drawn.length} cards.`);
         const rest = drawn.filter((_, j) => j !== i);
         if (rest.length >= 1 && pend.allowTopReturn) {
           // Crystal Earring: may return one to the top of the deck
-          state.pending = { type: 'selectCard', prompt: 'You may return 1 card to the top of your deck. The rest are used up.', purpose: 'topReturn', from: ['drawn'], optional: true, drawn: rest };
+          state.pending = { type: 'selectCard', prompt: 'Put one of these back on top of your deck, or skip. The others are used up.', purpose: 'topReturn', from: ['drawn'], optional: true, drawn: rest };
           return null;
         }
         finishKeep(state, p, rest);
@@ -1296,16 +1339,16 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       const space = v.space ?? freeSpaces(site)[0];
       if (space === undefined || !freeSpaces(site).includes(space)) return 'That space is not available.';
       placeArchaeologist(state, pi, v.site, space);
-      addLog(state, pi, `${p.name} sends an archaeologist to ${siteName(site)}.`);
+      addLog(state, pi, `${p.name} went to ${theSite(site)}.`);
       done();
       const eff = siteEffect(site);
       if (pend.times === 2) {
         state.pending = {
           type: 'option',
-          prompt: 'Activate the site once or twice?',
+          prompt: 'Do you want the reward of this site once or twice?',
           options: [
-            { label: 'Activate once', effects: eff },
-            { label: 'Activate twice', effects: [...eff, ...eff] },
+            { label: 'Once', effects: eff },
+            { label: 'Twice', effects: [...eff, ...eff] },
           ],
           pick: 1,
           skippable: false,
@@ -1329,11 +1372,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
     }
     case 'artifactEffect': {
       done();
-      if (v.kind === 'option' && v.index === 0) {
-        const def = cardDef(pend.card.id);
-        addLog(state, pi, `${p.name} uses the ${def.name}'s effect.`);
-        enqueueFront(state, def.effect);
-      }
+      if (v.kind === 'option' && v.index === 0) enqueueFront(state, cardDef(pend.card.id).effect);
       return null;
     }
     case 'research': {
@@ -1368,7 +1407,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       if (!b) return 'Choose a bonus tile.';
       state.board.lostTempleBonus.splice(v.index, 1);
       done();
-      addLog(state, pi, `${p.name} takes the Lost Temple bonus: ${BONUS_EFFECT[b].text}.`);
+      addLog(state, pi, `${p.name} took a bonus tile.`);
       enqueueFront(state, BONUS_EFFECT[b].effect);
       return null;
     }
@@ -1385,7 +1424,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       const [id] = stack[v.index] ? stack.splice(v.index, 1) : [];
       if (!id) return 'Choose an assistant to rescue.';
       p.assistants.push({ id, gold: false, exhausted: true });
-      addLog(state, pi, `${p.name} rescues the ${assistantDef(id).name}, exhausted until refreshed.`);
+      addLog(state, pi, `${p.name} rescued the ${assistantDef(id).name}.`);
       done();
       return null;
     }
@@ -1440,7 +1479,7 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       if (pend.purpose === 'gain') {
         stack.shift();
         p.assistants.push({ id, gold: false, exhausted: false });
-        addLog(state, pi, `${p.name} recruits the ${def.name}.`);
+        addLog(state, pi, `${p.name} got the ${def.name} as an assistant.`);
         done();
         return null;
       }
@@ -1450,15 +1489,15 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
         stack.shift();
         stack.unshift(out.id);
         p.assistants[pend.swapOut!] = { id, gold: out.gold, exhausted: false };
-        addLog(state, pi, `${p.name} exchanges the ${assistantDef(out.id).name} for the ${def.name}.`);
+        addLog(state, pi, `${p.name} swapped the ${assistantDef(out.id).name} for the ${def.name}.`);
         done();
         return null;
       }
       const side = pend.purpose === 'goldEffect' ? def.gold : def.silver;
       done();
-      addLog(state, pi, `${p.name} borrows the ${def.name}'s ${pend.purpose === 'goldEffect' ? 'gold' : 'silver'} effect.`);
+      addLog(state, pi, `${p.name} used the ${def.name} from the offer.`);
       if (side.options.length === 1) enqueueFront(state, side.options[0]);
-      else state.pending = { type: 'option', prompt: `Choose the ${def.name}'s effect.`, options: side.options.map((o, i) => ({ label: side.labels[i], effects: o })), pick: 1, skippable: false };
+      else state.pending = { type: 'option', prompt: `Choose what the ${def.name} does for you.`, options: side.options.map((o, i) => ({ label: side.labels[i], effects: o })), pick: 1, skippable: false };
       return null;
     }
     case 'pickOwnAssistant': {
@@ -1473,14 +1512,14 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
         if (a.gold) return 'That assistant is already gold.';
         a.gold = true;
         a.exhausted = false;
-        addLog(state, pi, `${p.name} upgrades the ${assistantDef(a.id).name} to gold.`);
+        addLog(state, pi, `${p.name} turned the ${assistantDef(a.id).name} to gold.`);
         done();
         return null;
       }
       if (pend.purpose === 'refresh') {
         if (!a.exhausted) return 'That assistant is already ready.';
         a.exhausted = false;
-        addLog(state, pi, `${p.name} refreshes the ${assistantDef(a.id).name}.`);
+        addLog(state, pi, `${p.name} made the ${assistantDef(a.id).name} ready again.`);
         const remaining = (pend.remaining ?? 1) - 1;
         if (remaining > 0 && p.assistants.some((x) => x.exhausted)) {
           state.pending = { type: 'pickOwnAssistant', purpose: 'refresh', remaining };
@@ -1522,9 +1561,9 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       const to = state.board.sites[v.toSite];
       if (!from?.guardian || !playerOnSite(from, pi)) return 'Choose a guardian on a site you occupy.';
       if (!to || to.level > 1 || !isDiscovered(to) || to.guardian || siteOccupied(to)) return 'Choose an unoccupied level-0 or level-1 site without a guardian.';
+      addLog(state, pi, `${p.name} sent the ${guardianDef(from.guardian).name} to ${theSite(to)}.`);
       to.guardian = from.guardian;
       from.guardian = null;
-      addLog(state, pi, `${p.name} moves a guardian to ${siteName(to)}.`);
       done();
       enqueueFront(state, [{ k: 'activateSite', site: to.index }]);
       return null;
@@ -1540,9 +1579,9 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       if (!from || from.spaces[v.fromSpace]?.player !== pi) return 'Choose one of your placed archaeologists.';
       if (!to || v.toSite === v.fromSite || !pend.levels.includes(to.level) || !isDiscovered(to)) return 'Choose a discovered site of the right level.';
       if (!freeSpaces(to).includes(v.toSpace)) return 'That space is not available.';
+      to.spaces[v.toSpace] = from.spaces[v.fromSpace];
       from.spaces[v.fromSpace] = null;
-      to.spaces[v.toSpace] = { player: pi };
-      addLog(state, pi, `${p.name} relocates an archaeologist to ${siteName(to)}.`);
+      addLog(state, pi, `${p.name} moved an archaeologist to ${theSite(to)}.`);
       done();
       enqueueFront(state, [{ k: 'activateSite', site: to.index }]);
       return null;
@@ -1564,52 +1603,67 @@ export function runRivalTurn(input: ArnakState): ArnakState {
   if (!input.rival || !input.rivalTurn || input.gameOver) return input;
   const state = clone(input);
   state.lastEvent = null;
+  state.turnNo = (state.turnNo ?? 0) + 1;
   rivalTakeTurn(state);
+  if (state.log[state.log.length - 1]?.turn !== state.turnNo) addLog(state, -1, 'The rival rested.');
   afterRivalTurn(state);
   return state;
 }
 
+/** What the player has to decide, in one or two sentences. */
 export function pendingSummary(p: Pending | null): string {
   if (!p) return '';
   switch (p.type) {
     case 'option':
-      return p.prompt;
+      return p.pick > 1 && p.picked?.length ? `${p.prompt} ${p.picked.length} of ${p.pick} chosen.` : p.prompt;
     case 'selectCard':
-      return p.prompt;
     case 'arch':
       return p.prompt;
     case 'freeDigL0':
-      return 'Send an archaeologist to a level-0 site for free.';
-    case 'buy':
-      return p.free ? `Gain ${p.kind === 'item' ? 'an item' : 'an artifact'} for free.` : `Buy ${p.kind === 'either' ? 'an item or artifact' : p.kind === 'item' ? 'an item' : 'an artifact'} with a discount of ${p.discount}.`;
+      return 'Send an archaeologist to one of the five sites in the bottom row for free, or skip.';
+    case 'buy': {
+      const what = p.kind === 'either' ? 'a card' : p.kind === 'item' ? 'an item' : 'an artifact';
+      if (!p.free) return `Buy ${what} from the row, ${p.discount} cheaper than printed, or skip.`;
+      return `Take ${what} from the row for free, or skip.${p.dest === 'hand' ? ' It goes to your hand.' : p.dest === 'top' ? ' It goes on top of your deck.' : ''}`;
+    }
     case 'artifactEffect':
-      return `Use the ${cardDef(p.card.id).name}'s effect now (free)?`;
+      return `Use the effect of the ${cardDef(p.card.id).name} now, for free?`;
     case 'research':
-      return p.free ? 'Research with your notebook for free.' : 'Research with a discount.';
+      return p.free
+        ? 'Move your notebook one row up for free, or skip.'
+        : `Move one row up the research track, ${p.discounts.map(describeBag).join(' or ')} cheaper, or skip.`;
     case 'researchBonusChoice':
-      return 'Choose one research bonus tile. The others stay for later arrivals.';
+      return 'Pick one of these bonus tiles. The others stay for whoever comes later.';
     case 'lostTempleBonus':
-      return 'Choose a Lost Temple bonus tile.';
+      return 'You reached the Lost Temple! Pick one bonus tile.';
     case 'rescueAssistant':
-      return 'Rescue one assistant from the research track. They arrive exhausted.';
+      return 'Pick one assistant to rescue. They are tired, and can help you from the next round on.';
     case 'overcome':
-      return 'Overcome a guardian for free.';
+      return 'Tap a glowing guardian to overcome it without paying its price, or skip.';
     case 'activate':
-      return `Activate a site${p.remaining > 1 ? ` (${p.remaining} different sites)` : ''}.`;
+      return `${p.remaining > 1 ? 'Tap two different sites, one after the other. You get both rewards' : 'Tap a site to get its reward'} without sending an archaeologist, or skip.${p.l2Surcharge ? ` A level-2 site costs ${describeBag(p.l2Surcharge)} first.` : ''}`;
     case 'pickAssistant':
-      return p.purpose === 'gain' ? 'Recruit an assistant from the supply board.' : p.purpose === 'swapIn' ? 'Choose the new assistant.' : `Use the ${p.purpose === 'goldEffect' ? 'gold' : 'silver'} effect of an assistant on the supply board.`;
+      return p.purpose === 'gain'
+        ? 'Pick an assistant. They help you once in every round.'
+        : p.purpose === 'swapIn'
+        ? 'Pick the assistant you want instead.'
+        : `Pick an assistant from the offer and use the ${p.purpose === 'goldEffect' ? 'gold' : 'silver'} side once.`;
     case 'pickOwnAssistant':
-      return p.purpose === 'upgrade' ? 'Upgrade one of your assistants to gold.' : p.purpose === 'refresh' ? 'Refresh one of your assistants.' : 'Choose an assistant to exchange.';
+      return p.purpose === 'upgrade'
+        ? 'Pick the assistant who turns to gold: stronger, and ready again.'
+        : p.purpose === 'refresh'
+        ? 'Pick a used assistant. They can help you once more this round.'
+        : 'Pick the assistant you give away, or skip.';
     case 'idolSlotEffect':
-      return 'Use one idol slot effect.';
+      return 'Pick one of the five idol rewards.';
     case 'payTravel':
-      return `Pay ${p.icons.join(' + ')} travel.`;
+      return `Pay ${describeTravel(p.icons)} to ${describeEffects(p.then)}, or skip. A card pays, or a plane hired for 2 coins.`;
     case 'moveGuardian':
-      return 'Move a guardian from a site you occupy.';
+      return 'Tap the guardian beside your archaeologist that you want to send away, or skip.';
     case 'relocate':
-      return 'Relocate one of your archaeologists.';
+      return 'Tap the archaeologist you want to move, or skip.';
     case 'stoneKey':
-      return 'Return an idol from a slot.';
+      return 'Which idol do you take back out of its slot?';
   }
 }
 

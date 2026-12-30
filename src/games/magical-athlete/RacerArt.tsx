@@ -1,13 +1,16 @@
 import React from 'react';
 import { getRacerStandeeUrl, MA_ASSETS } from './assets';
-import { getRacerDef } from './data';
 import type { RacerId } from './types';
 
 interface RacerArtProps {
   racerId: RacerId;
-  className?: string;
   isWeremouth?: boolean;
-  size?: number;
+  /** The racer whose power this one has right now, shown as a small round badge. */
+  borrowed?: RacerId | null;
+  /** Pixels, or a length that grows with the text around it. */
+  size?: number | string;
+  /** Most figures are tall and thin, so that a row of text needs less room beside them. */
+  width?: number | string;
 }
 
 /**
@@ -16,23 +19,17 @@ interface RacerArtProps {
  */
 export const RacerArt: React.FC<RacerArtProps> = ({
   racerId,
-  className,
   isWeremouth = false,
+  borrowed = null,
   size = 64,
+  width = size,
 }) => {
-  const def = getRacerDef(racerId);
-  const src = isWeremouth ? MA_ASSETS.tokens.weremouth : getRacerStandeeUrl(racerId);
-  const alt = isWeremouth ? 'W.E.R.E.M.O.U.T.H.' : `${def.name} standee`;
-
-  return (
+  const img = (
     <img
-      src={src}
-      alt={alt}
-      className={className}
-      width={size}
-      height={size}
+      src={isWeremouth ? MA_ASSETS.tokens.weremouth : getRacerStandeeUrl(racerId)}
+      alt=""
       style={{
-        width: size,
+        width,
         height: size,
         objectFit: 'contain',
         display: 'block',
@@ -40,5 +37,14 @@ export const RacerArt: React.FC<RacerArtProps> = ({
       }}
       draggable={false}
     />
+  );
+  if (!borrowed) return img;
+  return (
+    <span className="ma-art" style={{ ['--art' as string]: typeof size === 'number' ? `${size}px` : size }}>
+      {img}
+      <span className="ma-power-badge" aria-hidden="true">
+        <img src={getRacerStandeeUrl(borrowed)} alt="" draggable={false} />
+      </span>
+    </span>
   );
 };

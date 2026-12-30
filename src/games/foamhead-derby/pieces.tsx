@@ -1,84 +1,50 @@
 import React from 'react';
-import { BrickWall, Camera, Footprints, Hourglass, Layers, Rocket, Snail, Sparkles, Tornado, Zap, createLucideIcon, type LucideIcon } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { badgeFit } from '../../hub/words';
-import { DERBY_ART, mascotArt } from './assets';
-import { LONG_SHOTS, MASCOTS, cardFootnote, cardText, cardTitle } from './data';
-import type { DerbyPlayer, LongShotId, MascotId, MoveKind, RaceCard, Slip } from './types';
+import { DERBY_ART, cardArt, mascotArt } from './assets';
+import {
+  MASCOTS,
+  MASCOT_PAYOUTS,
+  SIDE_BETS,
+  SIDE_BET_PAYOUTS,
+  TIER_NAMES,
+  cardTitle,
+} from './data';
+import { money } from './payout';
+import type { DerbyPlayer, MascotId, RaceCard, SideBetId, Ticket, TicketRisk, TicketStack, TicketTier } from './types';
 
-const CROWD_ART: Partial<Record<MoveKind, string>> = {
-  wave: '/assets/foamhead-derby/foamhand.webp',
-  spill: '/assets/foamhead-derby/nachos.webp',
-  pep: '/assets/foamhead-derby/whistle.webp',
-  swap: '/assets/foamhead-derby/arrows.webp',
+export { money, signedMoney } from './payout';
+
+/** Small icon/avatar for a betting stack (mascot portrait or YES/NO badge). */
+export const StackPic: React.FC<{ stack: TicketStack; alt?: string }> = ({ stack, alt = '' }) => {
+  if (stack === 'yes') {
+    return (
+      <i className="fd-pic is-yes" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
+        <Check strokeWidth={3} aria-hidden="true" />
+      </i>
+    );
+  }
+  if (stack === 'no') {
+    return (
+      <i className="fd-pic is-no" role={alt ? 'img' : undefined} aria-label={alt || undefined}>
+        <X strokeWidth={3} aria-hidden="true" />
+      </i>
+    );
+  }
+  return <img className="fd-pic" src={mascotArt(stack)} alt={alt} draggable={false} />;
 };
 
-export const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n)}`;
-export const signedMoney = (n: number) => `${n > 0 ? '+' : ''}${money(n)}`;
-
-/** Three dominoes, the first two on their way down. */
-const DominoIcon: LucideIcon = createLucideIcon('dominoes', [
-  ['rect', { x: '18.2', y: '6', width: '3.2', height: '14', rx: '0.8', key: 'a' }],
-  ['rect', { x: '10.2', y: '6', width: '3.2', height: '14', rx: '0.8', transform: 'rotate(20 13.4 20)', key: 'b' }],
-  ['rect', { x: '2.2', y: '6', width: '3.2', height: '14', rx: '0.8', transform: 'rotate(38 5.4 20)', key: 'c' }],
-]);
-const SHOT_LOOK: Record<LongShotId, readonly [icon: LucideIcon, color: string]> = {
-  bonk: [BrickWall, '#ffb48f'], photo: [Camera, '#a9d4ff'], muddy: [Footprints, '#e2bd8a'], clean: [Sparkles, '#fff0a3'],
-  pileup: [Layers, '#ffb3c7'], domino: [DominoIcon, '#ffd84d'], blowout: [Rocket, '#ff9f9f'], stuck: [Snail, '#c5e8a0'],
-  alldown: [Tornado, '#c9d3e8'], quick: [Zap, '#9ff0e0'], marathon: [Hourglass, '#e3c6ff'],
-};
-
-/** What a slip bets on, as a small picture: the mascot, or the sign of the long shot. */
-export const SlipPic: React.FC<{ slip: Pick<Slip, 'mascot' | 'longShot'>; alt?: string }> = ({ slip, alt = '' }) => {
-  if (slip.mascot) return <img className="fd-pic" src={mascotArt(slip.mascot)} alt={alt} />;
-  const [Icon, color] = SHOT_LOOK[slip.longShot!];
-  return <i className="fd-pic is-shot" style={{ background: color }} role={alt ? 'img' : undefined} aria-label={alt || undefined}><Icon aria-hidden="true" strokeWidth={2.4} /></i>;
-};
-
-type CardLook = Pick<RaceCard, 'move' | 'who' | 'steps'>;
-
-/** The front of a race card. Sizes with its font size, from a phone's hand up to the TV. `does` replaces the general text, on a board where it does something else. */
-export const RaceCardFace: React.FC<{ card: CardLook; className?: string; brief?: boolean; does?: string }> = ({ card, className = '', brief, does }) => {
-  const mascot = card.who ? MASCOTS[card.who] : null;
-  const art = card.who
-    ? mascotArt(card.who, card.move === 'slip' ? 'fall' : card.move === 'run' ? 'runa' : card.move === 'shove' ? 'runb' : 'stand')
-    : CROWD_ART[card.move];
-  const counts = card.move === 'run' || card.move === 'shove';
-  const footnote = does ? null : cardFootnote(card);
+/** Official Hot Streak racing card scan. */
+export const RaceCardFace: React.FC<{
+  card: Pick<RaceCard, 'artKey' | 'kind' | 'who' | 'steps' | 'swerve'>;
+  className?: string;
+  brief?: boolean;
+}> = ({ card, className = '', brief }) => {
+  const title = card.who ? `${MASCOTS[card.who].name}: ${cardTitle(card)}` : cardTitle(card);
   return (
-    <div
-      className={`fd-card ${className}`}
-      data-move={card.move}
-      style={{ '--card': mascot?.color ?? '#7c3aed', '--card-ink': mascot?.ink ?? '#fff' } as React.CSSProperties}
-    >
-      <header>{mascot?.name ?? 'Everyone'}</header>
-      <div className="fd-card-art">
-        <img src={art} alt="" />
-        {counts && <b>{card.steps}</b>}
-      </div>
-      <strong>{counts ? (card.move === 'run' ? 'Run' : 'Barge') : cardTitle(card)}</strong>
-      {!brief && <p>{does ?? cardText(card)}</p>}
-      {!brief && footnote && <small>{footnote}</small>}
+    <div className={`fd-card-img ${className}`} data-brief={brief || undefined} title={title}>
+      <img src={cardArt(card.artKey)} alt={title} draggable={false} />
     </div>
-  );
-};
-
-export const Confetti: React.FC = () => (
-  <span className="fd-confetti" aria-hidden="true">
-    {Array.from({ length: 34 }, (_, i) => (
-      <i key={i} style={{ left: `${(i * 37) % 100}%`, '--turn': `${(i * 83) % 360}deg`, '--late': `${((i * 29) % 12) / 10}s`, '--fall': `${2.2 + ((i * 17) % 14) / 10}s`, '--hue': (i * 67) % 360 } as React.CSSProperties} />
-    ))}
-  </span>
-);
-
-/** A secret card in one line, for lists where the full card would push everything else off the screen. */
-export const TrickChip: React.FC<{ card: CardLook }> = ({ card }) => {
-  const mascot = card.who ? MASCOTS[card.who] : null;
-  const counts = card.move === 'run' || card.move === 'shove';
-  return (
-    <span className="fd-trick" style={{ '--card': mascot?.color ?? '#7c3aed' } as React.CSSProperties}>
-      <img src={card.who ? mascotArt(card.who, card.move === 'slip' ? 'fall' : 'stand') : CROWD_ART[card.move]} alt="" />
-      <span><small>{mascot?.name ?? 'Everyone'}</small><b>{counts ? `${card.move === 'run' ? 'Run' : 'Barge'} ${card.steps}` : cardTitle(card)}</b></span>
-    </span>
   );
 };
 
@@ -86,47 +52,124 @@ export const CardBack: React.FC<{ className?: string }> = ({ className = '' }) =
   <img className={`fd-cardback ${className}`} src={DERBY_ART.cardBack} alt="" draggable={false} />
 );
 
-export const slipTitle = (slip: Pick<Slip, 'mascot' | 'longShot'>) =>
-  slip.mascot ? MASCOTS[slip.mascot].name : LONG_SHOTS[slip.longShot!].name;
+/** Crisp upright YES/NO Side Bet card matching the exact official wording. */
+export const SideBetCard: React.FC<{
+  id: SideBetId;
+  yes: boolean;
+  compact?: boolean;
+  className?: string;
+}> = ({ id, yes, compact, className = '' }) => {
+  const def = SIDE_BETS[id];
+  return (
+    <div className={`fd-sidebet ${className}`} data-yes={yes || undefined} data-compact={compact || undefined}>
+      <span className="fd-sidebet-tag">{yes ? 'SIDE BET · YES!' : 'SIDE BET'}</span>
+      <strong>{compact ? def.short : def.question}</strong>
+      {!compact && def.note && <small>{def.note}</small>}
+      <span className="fd-sidebet-state">{yes ? '✓ YES — CONDITION MET' : 'NO (flips to YES if met)'}</span>
+    </div>
+  );
+};
 
-export const slipColor = (slip: Pick<Slip, 'mascot'>) => (slip.mascot ? MASCOTS[slip.mascot].color : '#a855f7');
+export const Confetti: React.FC = () => (
+  <span className="fd-confetti" aria-hidden="true">
+    {Array.from({ length: 34 }, (_, i) => (
+      <i
+        key={i}
+        style={
+          {
+            left: `${(i * 37) % 100}%`,
+            '--turn': `${(i * 83) % 360}deg`,
+            '--late': `${((i * 29) % 12) / 10}s`,
+            '--fall': `${2.2 + ((i * 17) % 14) / 10}s`,
+            '--hue': (i * 67) % 360,
+          } as React.CSSProperties
+        }
+      />
+    ))}
+  </span>
+);
 
-/** A betting slip: what it backs and what it pays. `times` is 2 in the Final. `plain` leaves out the name and picture, `brief` what it costs. */
-export const SlipTicket: React.FC<{ slip: Slip; times: number; plain?: boolean; brief?: boolean; children?: React.ReactNode }> = ({
-  slip, times, plain, brief, children,
-}) => (
-  <div className="fd-slip" data-plain={plain || undefined} style={{ '--slip': slipColor(slip) } as React.CSSProperties}>
-    <span className="fd-slip-stub">
-      {!plain && <SlipPic slip={slip} />}
-    </span>
-    <span className="fd-slip-main">
-      {!plain && <strong>{slipTitle(slip)}</strong>}
-      {slip.longShot && <em>Pays if {LONG_SHOTS[slip.longShot].when}</em>}
-      <span className="fd-slip-pays">
-        {slip.longShot
-          ? <span><b>{money(slip.first * times)}</b></span>
-          : (
+/** Compact betting ticket chip displaying exact Safe/Risky payouts and Final double badge. */
+export const TicketBadge: React.FC<{
+  ticket: Pick<Ticket, 'stack' | 'tier' | 'risk' | 'doubled'>;
+  partyMode?: boolean;
+  children?: React.ReactNode;
+}> = ({ ticket, partyMode, children }) => {
+  const mult = ticket.doubled ? 2 : 1;
+  const isSide = ticket.stack === 'yes' || ticket.stack === 'no';
+  const accent = isSide ? (ticket.stack === 'yes' ? '#16a34a' : '#dc2626') : MASCOTS[ticket.stack as MascotId].color;
+  const label = isSide ? ticket.stack.toUpperCase() : MASCOTS[ticket.stack as MascotId].name;
+
+  return (
+    <div
+      className="fd-ticket"
+      data-risk={partyMode ? 'party' : ticket.risk}
+      data-doubled={ticket.doubled || undefined}
+      style={{ '--slip': accent } as React.CSSProperties}
+    >
+      <StackPic stack={ticket.stack} />
+      <div className="fd-ticket-info">
+        <div className="fd-ticket-top">
+          <strong>{label}</strong>
+          <em>{partyMode ? 'Party Bet' : TIER_NAMES[ticket.tier].replace(' Bet', '')}</em>
+          {!partyMode && (
+            <span className="fd-risk-pill" data-risk={ticket.risk}>
+              {ticket.risk === 'risky' ? 'RISKY' : 'SAFE'}
+            </span>
+          )}
+          {ticket.doubled && <span className="fd-double-pill">×2</span>}
+        </div>
+        <div className="fd-ticket-pays">
+          {partyMode ? (
+            isSide ? (
+              <span>Split <b>$18</b> pot{ticket.doubled ? ' (your share ×2)' : ''}</span>
+            ) : (
+              <span>Split <b>$18</b> / <b>$12</b> / <b>$6</b>{ticket.doubled ? ' (your share ×2)' : ''}</span>
+            )
+          ) : isSide ? (
             <>
-              <span><i>1st</i> <b>{money(slip.first * times)}</b></span>
-              <span><i>2nd</i> <b>{money(slip.second * times)}</b></span>
+              <span>✓ <b>{money(SIDE_BET_PAYOUTS[ticket.tier][ticket.risk][0] * mult)}</b></span>
+              <span>✗ <b>{money(SIDE_BET_PAYOUTS[ticket.tier][ticket.risk][1] * mult)}</b></span>
+            </>
+          ) : (
+            <>
+              <span>1st <b>{money(MASCOT_PAYOUTS[ticket.tier][ticket.risk][0] * mult)}</b></span>
+              <span>2nd <b>{money(MASCOT_PAYOUTS[ticket.tier][ticket.risk][1] * mult)}</b></span>
+              <span>3rd <b>{money(MASCOT_PAYOUTS[ticket.tier][ticket.risk][2] * mult)}</b></span>
             </>
           )}
-        {!brief && <span className="is-loss"><i>{slip.longShot ? 'miss' : 'else'}</i> <b>{money(-slip.lose * times)}</b></span>}
-      </span>
-      {children}
-    </span>
-  </div>
-);
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+};
+
+export function payoutLine(stack: TicketStack, tier: TicketTier, risk: TicketRisk): string {
+  if (stack === 'yes' || stack === 'no') {
+    const [ok, bad] = SIDE_BET_PAYOUTS[tier][risk];
+    return `${money(ok)} if right · ${money(bad)} if wrong`;
+  }
+  const [p1, p2, p3] = MASCOT_PAYOUTS[tier][risk];
+  return `1st ${money(p1)} · 2nd ${money(p2)} · 3rd ${money(p3)}`;
+}
 
 export const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : parts[0]?.[1] ?? '')).toUpperCase();
 };
 
-export const PlayerDot: React.FC<{ player: Pick<DerbyPlayer, 'name' | 'color'>; className?: string }> = ({ player, className = '' }) => (
-  <i className={`fd-dot ${className}`} style={{ background: player.color }} title={player.name}><span style={badgeFit(initials(player.name))}>{initials(player.name)}</span></i>
+export const PlayerDot: React.FC<{ player: Pick<DerbyPlayer, 'name' | 'color'>; className?: string }> = ({
+  player,
+  className = '',
+}) => (
+  <i className={`fd-dot ${className}`} style={{ background: player.color }} title={player.name}>
+    <span style={badgeFit(initials(player.name))}>{initials(player.name)}</span>
+  </i>
 );
 
 export const MascotName: React.FC<{ id: MascotId }> = ({ id }) => (
-  <b className="fd-mname" style={{ '--slip': MASCOTS[id].color } as React.CSSProperties}>{MASCOTS[id].name}</b>
+  <b className="fd-mname" style={{ '--slip': MASCOTS[id].color } as React.CSSProperties}>
+    {MASCOTS[id].name}
+  </b>
 );

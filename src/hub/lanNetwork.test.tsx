@@ -93,5 +93,5 @@ it('leaves the view out of an invite for any device', () => {
   expect(buildJackboxJoinUrl({ gameType: 'magical-athlete', roomId: 'RACE', view: null })).toBe(invite);
   const card = renderToStaticMarkup(<JackboxJoinCard gameType="magical-athlete" roomId="RACE" view={null} />);
   expect(card).toContain(`title="${invite.replaceAll('&', '&amp;')}"`);
-  expect(card).toContain('Copy Invite Link');
+  expect(card).toContain('Copy the link');
 });

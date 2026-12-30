@@ -1,984 +1,372 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { X } from 'lucide-react';
+import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShell';
+import { TableDialog } from '../../hub/TableDialog';
+import { personOf } from '../../hub/words';
 import {
-  BookOpen,
-  Castle,
-  Crown,
-  Eye,
-  Keyboard,
-  Lightbulb,
-  MapPin,
-  Sparkles,
-  Swords,
-  Trophy,
-  X,
-} from 'lucide-react';
-import { AutoCloseSwitch, useAutoCloseCutscene } from '../../hub/autoCloseCutscenes';
-import { useIsPhone, useIsTouch } from '../../hub/useViewport';
-import {
-  AID_TIES_ART,
-  AID_TOWERS_ART,
-  BOARD_ART,
-  CLAN_META,
-  IRELAND_MISSION_BACK,
-  SCOTLAND_MISSION_BACK,
-  missionArt,
-  tileArt,
-  towerBonusArt,
+  AID_TIES_ART, AID_TOWERS_ART, BOARD_ISLAND_ART, CLAN_META, missionArt, SCOTLAND_MISSION_BACK, tileArt, towerBonusArt,
 } from './assets';
-import { TOWER_BONUS_META } from './engine';
+import { isMove, TOWER_BONUS_META } from './engine';
 import { mapById } from './maps';
-import { irelandMissionById, scotlandMissionById, tileLabel } from './missions';
+import { irelandMissionById, tileInfluence, tileLabel } from './missions';
 import { REBIRTH_DELUXE_ASSETS } from './rebirthCutoutAssets';
-import type { HexDef, MapId, RebirthState, TileKind, TowerBonusId } from './types';
+import { housesText, missionsDrawn, missionStatus, pointsText, sceneKind, sceneTitle, settlementOf, tellMove } from './story';
+import type { HexDef, MapDef, MapId, MoveRecord, RebirthState, SettlementSize, TileKind, TowerBonusId } from './types';
 
-export interface RebirthCutsceneEvent {
-  id: number;
-  kind: 'castle-seized' | 'castle-claimed' | 'settlement' | 'cathedral' | 'tower' | 'public-mission';
-  title: string;
-  subtitle: string;
-  actorSeat: number;
-  rivalSeat?: number;
-  highlightHexIds: string[];
-  vpDelta: number;
-  towerBonus?: TowerBonusId;
-  missionId?: string;
-  missionIsPrivate?: boolean;
-  details: string[];
+/* ==================== WHAT LIES ON THE MAP ==================== */
+
+const SIGN_PX = 46;
+/** A space as it is printed on the board. */
+const Sign: React.FC<{ map: MapDef; hex: HexDef }> = ({ map, hex }) => {
+  const width = SIGN_PX / (map.hexRadiusPct / 100) / 1.08;
+  const height = (width * 2240) / 1500;
+  return (
+    <i
+      className="rb-sign" aria-hidden="true"
+      style={{
+        backgroundImage: `url(${BOARD_ISLAND_ART[map.id]})`, backgroundSize: `${width}px ${height}px`,
+        backgroundPosition: `${SIGN_PX / 2 - (hex.xPct / 100) * width}px ${SIGN_PX / 2 - (hex.yPct / 100) * height}px`,
+      }}
+    />
+  );
+};
+
+/** For the most houses in a full settlement. A single space pays its houses. */
+const PRIZES: Record<Exclude<SettlementSize, 'small'>, string> = {
+  medium: 'The most houses win 5 points, the second most 3. Alone in it: 8.',
+  large: 'The most houses win 8 points, the second most 5. Alone in it: 13.',
+  sprawling: 'The most houses win 12 points, then 8 and 5. Alone in it: 25.',
+};
+
+const tilesText = (n: number) => `${n} tile${n === 1 ? '' : 's'}`;
+
+/** How many tiles everybody has next to a castle, and how many of them are Food or Energy: now, or right after an earlier move. */
+function tilesAround(game: RebirthState, hexId: string, after = Infinity) {
+  const later = game.log.filter(isMove).filter((m) => m.n > after).map((m) => m.hexId);
+  const near = (mapById(game.mapId).neighbors[hexId] ?? []).filter((id) => !later.includes(id));
+  return game.players.map((p) => {
+    const mine = near.map((id) => game.board[id]).filter((tile) => tile?.owner === p.id);
+    return { seat: p.id, tiles: mine.length, farms: mine.filter((tile) => !tileInfluence(tile!.kind)).length };
+  });
 }
 
-export function detectRebirthSpotlight(
-  prev: RebirthState,
-  next: RebirthState,
-  seqId: number
-): RebirthCutsceneEvent | null {
-  if (prev.lastPlacedHex === next.lastPlacedHex && prev.log.length === next.log.length) {
-    return null;
-  }
-
-  const actorSeat = prev.activePlayer;
-  const actor = next.players[actorSeat];
-  if (!actor) return null;
-
-  const map = mapById(next.mapId);
-  const hexById = new Map(map.hexes.map((h) => [h.id, h]));
-  const vpDelta = Math.max(0, actor.score - (prev.players[actorSeat]?.score ?? 0));
-  const placedHex = next.lastPlacedHex;
-
-  // 1. Castle Seized (highest drama — head-to-head majority clash!)
-  for (const [castleId, newOwner] of Object.entries(next.castleOwners)) {
-    const oldOwner = prev.castleOwners[castleId];
-    if (oldOwner !== undefined && oldOwner !== newOwner) {
-      const cHex = hexById.get(castleId);
-      const rival = next.players[oldOwner];
-      const details: string[] = [];
-      for (const p of next.players) {
-        let total = 0;
-        let farms = 0;
-        for (const n of map.neighbors[castleId] ?? []) {
-          const pt = next.board[n];
-          if (pt && pt.owner === p.id) {
-            total += 1;
-            if (pt.kind === 'energy' || pt.kind === 'food') farms += 1;
-          }
-        }
-        if (total > 0) {
-          details.push(
-            `${p.name}: ${total} adjacent tile${total === 1 ? '' : 's'} (${farms} farm${farms === 1 ? '' : 's'})`
-          );
-        }
-      }
-      return {
-        id: seqId,
-        kind: 'castle-seized',
-        title: `${actor.name} Seized ${cHex?.name ?? 'Castle'}!`,
-        subtitle: `Wrested control (+5 VP) from ${rival?.name ?? 'rival clan'}`,
-        actorSeat: newOwner,
-        rivalSeat: oldOwner,
-        highlightHexIds: placedHex ? [castleId, placedHex] : [castleId],
-        vpDelta,
-        details,
-      };
-    }
-  }
-
-  // 2. Medium / Large / Sprawling Settlement Completed
-  const newSettId = next.scoredSettlements.find((sid) => !prev.scoredSettlements.includes(sid));
-  if (newSettId) {
-    const sett = map.settlements.find((s) => s.id === newSettId);
-    if (sett && sett.size !== 'small') {
-      const standingLines: string[] = [];
-      for (const p of next.players) {
-        const diff = p.score - (prev.players[p.id]?.score ?? 0);
-        if (diff > 0) {
-          standingLines.push(`${p.name} earned +${diff} VP`);
-        }
-      }
-      const label = sett.size.charAt(0).toUpperCase() + sett.size.slice(1);
-      return {
-        id: seqId,
-        kind: 'settlement',
-        title: `${label} Settlement Completed!`,
-        subtitle: `${actor.name} placed the final tile (${sett.hexIds.length} hexes)`,
-        actorSeat,
-        highlightHexIds: [...sett.hexIds],
-        vpDelta,
-        details: standingLines.length > 0 ? standingLines : [next.log[0] ?? 'Settlement scored!'],
-      };
-    }
-  }
-
-  // 3. Ireland Public Mission Claimed
-  for (let i = 0; i < next.publicMissions.length; i++) {
-    const pmPrev = prev.publicMissions[i];
-    const pmNext = next.publicMissions[i];
-    if (!pmPrev || !pmNext) continue;
-    const claimedFirst = pmPrev.firstWinner === null && pmNext.firstWinner !== null;
-    const claimedLater = pmNext.laterWinners.length > pmPrev.laterWinners.length;
-    if (claimedFirst || claimedLater) {
-      const def = irelandMissionById(pmNext.missionId);
-      return {
-        id: seqId,
-        kind: 'public-mission',
-        title: `Public Mission Completed: ${def.title}!`,
-        subtitle: `${actor.name} ${claimedFirst ? 'claimed 1st place' : 'completed the mission'}`,
-        actorSeat,
-        highlightHexIds: placedHex ? [placedHex] : [],
-        vpDelta,
-        missionId: pmNext.missionId,
-        missionIsPrivate: false,
-        details: [def.description, next.log[0] ?? ''],
-      };
-    }
-  }
-
-  // 4. Castle Claimed (first time claimed!)
-  for (const [castleId, newOwner] of Object.entries(next.castleOwners)) {
-    if (prev.castleOwners[castleId] === undefined) {
-      const cHex = hexById.get(castleId);
-      return {
-        id: seqId,
-        kind: 'castle-claimed',
-        title: `${actor.name} Claimed ${cHex?.name ?? 'Castle'}!`,
-        subtitle: 'Controls this Castle (+5 VP at Final Scoring unless seized)',
-        actorSeat: newOwner,
-        highlightHexIds: placedHex ? [castleId, placedHex] : [castleId],
-        vpDelta,
-        details: [next.log[0] ?? `${actor.name} placed adjacent to ${cHex?.name}.`],
-      };
-    }
-  }
-
-  // 5. Scotland Cathedral Visited
-  const newCath = actor.visitedCathedrals.find(
-    (cid) => !(prev.players[actorSeat]?.visitedCathedrals.includes(cid))
+/** A closer look at one space, beside the map and not over it. */
+export const SpaceCard: React.FC<{ game: RebirthState; hex: HexDef; me: number | null; onClose: () => void }> = ({ game, hex, me, onClose }) => {
+  const map = mapById(game.mapId);
+  const tile = game.board[hex.id];
+  const settlement = map.settlements.find((s) => s.id === hex.settlementId);
+  const who = (seat: number) => personOf(game.players[seat]!.name, seat === me);
+  const rows = (list: { seat: number; text: string }[]) => list.length > 0 && (
+    <ul>
+      {list.map(({ seat, text }) => <li key={seat} style={{ '--cc': CLAN_META[game.players[seat]!.clan].color } as React.CSSProperties}><b>{who(seat).name}</b><span>{text}</span></li>)}
+    </ul>
   );
-  if (newCath) {
-    const cHex = hexById.get(newCath);
-    const drawnMission =
-      actor.privateMissions.length > (prev.players[actorSeat]?.privateMissions.length ?? 0)
-        ? actor.privateMissions[actor.privateMissions.length - 1]
-        : undefined;
-    return {
-      id: seqId,
-      kind: 'cathedral',
-      title: `${actor.name} Visited ${cHex?.name ?? 'Cathedral'}!`,
-      subtitle: 'Drew a secret Cathedral Mission card',
-      actorSeat,
-      highlightHexIds: placedHex ? [newCath, placedHex] : [newCath],
-      vpDelta,
-      missionId: drawnMission,
-      missionIsPrivate: true,
-      details: [next.log[0] ?? 'Secret mission added to Clan hand.'],
-    };
-  }
 
-  // 6. Ireland Round Tower Triggered
-  const newTower = actor.visitedTowers.find(
-    (tid) => !(prev.players[actorSeat]?.visitedTowers.includes(tid))
+  let title = '';
+  let image: string | null = null;
+  let body: React.ReactNode = null;
+  if (hex.terrain === 'castle' && !tile) {
+    const owner = game.castleOwners[hex.id];
+    title = hex.name!;
+    image = owner === undefined ? null : REBIRTH_DELUXE_ASSETS.castles[game.players[owner]!.clan];
+    body = (
+      <>
+        <p>{owner === undefined ? 'Nobody holds it yet. The first tile next to it takes it.' : `${who(owner).name} ${who(owner).me ? 'hold' : 'holds'} it. You need more tiles around it to take it, or as many with more Food and Energy.`} 5 points at the end.</p>
+        {rows(tilesAround(game, hex.id).filter((s) => s.tiles > 0).sort((a, b) => Number(b.seat === owner) - Number(a.seat === owner) || b.tiles - a.tiles)
+          .map(({ seat, tiles, farms }) => ({ seat, text: `${tilesText(tiles)}, ${farms || 'none'} with Food or Energy` })))}
+        {hex.tiebreaker && <p>With the same points at the end, this castle decides {hex.tiebreaker === 1 ? 'who wins' : 'if Edinburgh Castle does not'}.</p>}
+      </>
+    );
+  } else if (hex.terrain === 'cathedral') {
+    const been = game.cathedralStacks[hex.id] ?? [];
+    title = hex.name!;
+    image = been.length > 0 ? REBIRTH_DELUXE_ASSETS.cathedrals[game.players[been[0]!]!.clan] : null;
+    body = (
+      <>
+        <p>Your first tile next to it brings you a secret mission.</p>
+        {rows(been.map((seat) => ({ seat, text: 'has been here' })).map((r) => (r.seat === me ? { ...r, text: 'have been here' } : r)))}
+      </>
+    );
+  } else if (hex.terrain === 'tower') {
+    const bonus = game.towerBonuses[hex.id];
+    title = hex.tiebreaker ? 'The Hill of Tara' : 'Round tower';
+    image = bonus ? towerBonusArt(bonus) : null;
+    body = (
+      <>
+        {bonus && <p><b>{TOWER_BONUS_META[bonus].name}.</b> {TOWER_BONUS_META[bonus].detail} It counts with your first tile next to this tower.</p>}
+        {rows(game.players.filter((p) => p.visitedTowers.includes(hex.id)).map((p) => ({ seat: p.id, text: p.id === me ? 'have been here' : 'has been here' })))}
+        {hex.tiebreaker && <p>With the same points at the end, the most tiles next to this tower can decide.</p>}
+      </>
+    );
+  } else {
+    const placed = tile && tile.kind !== 'blocked' ? (tile.kind as TileKind) : null;
+    title = tile?.kind === 'blocked' ? 'A covered space' : placed ? `${who(tile!.owner).me ? 'Your' : who(tile!.owner).whose} ${tileLabel(placed).replace(/^Tile/, 'tile')}` : settlement ? 'A settlement'
+      : hex.terrain === 'food' ? 'A space for Food' : hex.terrain === 'energy' ? 'A space for Energy' : 'A green space';
+    image = tile ? tileArt(tile.clan, tile.kind === 'blocked' ? 'back' : tile.kind) : null;
+    const filled = settlement?.hexIds.filter((id) => game.board[id]).length ?? 0;
+    const size = settlement?.hexIds.length ?? 0;
+    const houses = settlement ? game.players.map((p) => ({ seat: p.id, n: settlement.hexIds.reduce((sum, id) => sum + (game.board[id]?.owner === p.id ? tileInfluence(game.board[id]!.kind) : 0), 0) })) : [];
+    body = (
+      <>
+        {tile?.kind === 'blocked' && <p>With two players it is out of play{settlement ? ', and counts as full' : ''}.</p>}
+        {!tile && !settlement && <p>{hex.terrain === 'food' ? 'Food tiles go on a leaf.' : hex.terrain === 'energy' ? 'Energy tiles go on a lightning bolt.' : 'Food or Energy goes here, as you like.'}</p>}
+        {settlement && settlement.size === 'small' && !tile && <p>A tile with houses pays them at once here (for example, 3 houses pay 3 points).</p>}
+        {settlement && settlement.size !== 'small' && (
+          <>
+            <p>{filled === size ? 'This settlement is full and has paid.' : `A settlement with ${size} spaces, ${filled} filled so far. It pays when it is full.`} {PRIZES[settlement.size]}</p>
+            {rows(houses.filter((h) => h.n > 0).sort((a, b) => b.n - a.n).map(({ seat, n }) => ({ seat, text: housesText(n) })))}
+          </>
+        )}
+        {hex.port && !tile && <p>{game.mapId === 'ireland' ? 'An offshore farm' : 'A port'}: 1 extra point for the tile that goes here.</p>}
+      </>
+    );
+  }
+  return (
+    <section className="rb-space" role="dialog" aria-label={title}>
+      <header>
+        {image ? <img src={image} alt="" /> : <Sign map={map} hex={hex} />}
+        <h2>{title}</h2>
+        <button type="button" className="rb-icon-btn" onClick={onClose} aria-label={`Close: ${title}`}><X size={20} /></button>
+      </header>
+      {body}
+    </section>
   );
-  if (newTower) {
-    const tHex = hexById.get(newTower);
-    const bonus = next.towerBonuses[newTower];
-    const meta = bonus ? TOWER_BONUS_META[bonus] : null;
-    return {
-      id: seqId,
-      kind: 'tower',
-      title: `${actor.name} Activated ${tHex?.name ?? 'Round Tower'}!`,
-      subtitle: meta ? meta.name : 'Round Tower Bonus',
-      actorSeat,
-      highlightHexIds: placedHex ? [newTower, placedHex] : [newTower],
-      vpDelta,
-      towerBonus: bonus,
-      details: [meta?.detail ?? 'Special Round Tower bonus triggered.', next.log[0] ?? ''],
-    };
-  }
+};
 
-  return null;
+/* ==================== THE POP-UP ABOUT A TILE ==================== */
+
+/** The cards a tile brought, as they lie in their owner's hand. */
+function drawnMissions(game: RebirthState, move: MoveRecord): string[] {
+  const later = game.log.filter(isMove).filter((m) => m.seat === move.seat && m.n > move.n).reduce((sum, m) => sum + missionsDrawn(game, m), 0);
+  const all = game.players[move.seat]!.privateMissions;
+  return all.slice(Math.max(0, all.length - later - missionsDrawn(game, move)), all.length - later);
 }
 
-/* ==================== CUTSCENE POP-UP WITH PEEK BOARD ==================== */
+/** The spaces a pop-up is about, to show them while somebody looks at the map. */
+export function sceneSpots(game: RebirthState, move: MoveRecord): string[] {
+  return [move.hexId, ...(settlementOf(game, move)?.hexIds ?? []), ...(move.castles ?? []).map((c) => c.hexId), ...(move.cathedrals ?? []), ...(move.towers ?? []).map((t) => t.hexId)];
+}
 
-export const RebirthCutsceneModal: React.FC<{
-  event: RebirthCutsceneEvent;
+export const RebirthScene: React.FC<{
   game: RebirthState;
-  viewerSeat: number;
-  peekBoard: boolean;
-  onTogglePeek: () => void;
-  onDisableCutscenes: () => void;
+  move: MoveRecord;
+  /** The seat that is called "you", or null. */
+  me: number | null;
+  /** The seat whose secret missions may be on this screen. */
+  secretOf: number | null;
+  /** The TV tells the same, without the secret. */
+  beside: boolean;
+  ms: number;
+  peeking: boolean;
+  onPeek: () => void;
+  onDisable: () => void;
   onClose: () => void;
-}> = ({
-  event,
-  game,
-  viewerSeat,
-  peekBoard,
-  onTogglePeek,
-  onDisableCutscenes,
-  onClose,
-}) => {
-  const isPhone = useIsPhone();
-  const actor = game.players[event.actorSeat]!;
-  const sceneKey = `${event.kind}|${event.title}`;
-  useAutoCloseCutscene(peekBoard ? null : sceneKey, onClose);
-  const rival = event.rivalSeat !== undefined ? game.players[event.rivalSeat] : null;
+}> = ({ game, move, me, secretOf, beside, ms, peeking, onPeek, onDisable, onClose }) => {
+  const kind = sceneKind(game, move);
+  if (!kind) return null;
+  const { clan } = game.players[move.seat]!;
+  const { color } = CLAN_META[clan];
+  const { kicker, title } = sceneTitle(game, move, kind, me);
+  const nameOf = (seat: number) => (seat === me ? 'You' : game.players[seat]!.name);
+  const own = secretOf === move.seat;
+  const cards = drawnMissions(game, move);
 
-  if (peekBoard) {
-    return (
-      <div className="rb-peek-bar" role="status" aria-live="polite">
-        <span className="rb-peek-label">
-          <Sparkles size={14} color="#f0be4a" />
-          <strong>{event.title}</strong>
-        </span>
-        <button type="button" className="rb-btn rb-btn-sm is-on" onClick={onTogglePeek}>
-          <Eye size={13} /> Return to Event <kbd className="rb-kbd">P</kbd>
-        </button>
-        <button type="button" className="rb-btn rb-btn-sm" onClick={onClose}>
-          Continue <kbd className="rb-kbd">Enter</kbd>
-        </button>
+  let art: React.ReactNode = null;
+  if (kind === 'castle-taken') {
+    const { hexId, from } = move.castles!.find((c) => c.from !== null)!;
+    const around = tilesAround(game, hexId, move.n);
+    const lost = around[from!]!;
+    const won = around[move.seat]!;
+    const castle = ({ seat, tiles, farms }: typeof won) => (
+      <figure data-lost={seat === from || undefined}>
+        <img src={REBIRTH_DELUXE_ASSETS.castles[game.players[seat]!.clan]} alt="" />
+        {/* Food and Energy only decide between equals. */}
+        <figcaption><b>{nameOf(seat)}</b>{tilesText(tiles)} around it{lost.tiles === won.tiles && `, ${farms || 'none'} with Food or Energy`}</figcaption>
+      </figure>
+    );
+    art = <div className="rb-scene-art">{castle(lost)}<span aria-hidden="true">→</span>{castle(won)}</div>;
+  } else if (kind === 'settlement') {
+    art = (
+      <ol className="rb-shares">
+        {move.settlement!.shares.map(({ seat, houses, points }) => (
+          <li key={seat} style={{ '--cc': CLAN_META[game.players[seat]!.clan].color } as React.CSSProperties}>
+            <img src={tileArt(game.players[seat]!.clan, houses > 4 ? 'back' : `s${Math.max(1, houses)}` as TileKind)} alt="" />
+            <b>{nameOf(seat)}</b><span>{housesText(houses)}</span><em>{points > 0 ? `+${points}` : '0'}</em>
+          </li>
+        ))}
+      </ol>
+    );
+  } else if (kind === 'mission') {
+    art = <div className="rb-scene-art">{move.missions!.map((m) => <img key={m.id} className="is-card" src={missionArt(m.id)} alt={irelandMissionById(m.id).description} />)}</div>;
+  } else {
+    art = (
+      <div className="rb-scene-art">
+        {(move.castles ?? []).map((c) => <img key={c.hexId} src={REBIRTH_DELUXE_ASSETS.castles[clan]} alt="" />)}
+        {kind === 'cathedral' && <img src={REBIRTH_DELUXE_ASSETS.cathedrals[clan]} alt="" />}
+        {(move.towers ?? []).map((t) => {
+          const bonus = game.towerBonuses[t.hexId];
+          if (!bonus) return null;
+          return (
+            <figure key={t.hexId}>
+              <img src={towerBonusArt(bonus)} alt="" />
+              {!(own && bonus === 'private-mission') && (
+                <figcaption><b>{TOWER_BONUS_META[bonus].name}</b>{TOWER_BONUS_META[bonus].detail}</figcaption>
+              )}
+            </figure>
+          );
+        })}
+        {/* On Ireland the sign of the tower shows it already. */}
+        {!own && game.mapId === 'scotland' && cards.map((_, i) => <img key={i} className="is-card" src={SCOTLAND_MISSION_BACK} alt="A secret mission" />)}
       </div>
     );
   }
-
-  const canRevealPrivateMission =
-    !event.missionIsPrivate || (!actor.ai && actor.id === viewerSeat);
-
   return (
-    <div className="rb-modal-backdrop" role="dialog" aria-modal="true" aria-label={event.title}>
-      <div className={`rb-cutscene-card kind-${event.kind}`}>
-        <div className="rb-cutscene-head">
-          <div>
-            <span className="rb-kicker">
-              {event.kind === 'castle-seized' && <><Swords size={12} /> CASTLE MAJORITY CLASH</>}
-              {event.kind === 'castle-claimed' && <><Castle size={12} /> CASTLE CLAIMED</>}
-              {event.kind === 'settlement' && <><Trophy size={12} /> SETTLEMENT SCORED</>}
-              {event.kind === 'cathedral' && <><Sparkles size={12} /> CATHEDRAL PILGRIMAGE</>}
-              {event.kind === 'tower' && <><Crown size={12} /> ROUND TOWER ACTIVATED</>}
-              {event.kind === 'public-mission' && <><Trophy size={12} /> PUBLIC MISSION</>}
-            </span>
-            <h2 className="rb-cutscene-title">{event.title}</h2>
-            <p className="rb-cutscene-sub">{event.subtitle}</p>
-          </div>
-
-          <div className="rb-cutscene-head-actions">
-            <button
-              type="button"
-              className="rb-btn rb-btn-sm"
-              onClick={onTogglePeek}
-              title="Temporarily hide popup to inspect the board (P)"
-            >
-              <Eye size={13} /> Peek Board <kbd className="rb-kbd">P</kbd>
-            </button>
-            <button
-              type="button"
-              className="rb-modal-close"
-              onClick={onClose}
-              aria-label="Continue"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* Visual Pieces / Cards Stage */}
-        <div className="rb-cutscene-stage">
-          {event.kind === 'castle-seized' && rival ? (
-            <div className="rb-cutscene-clash">
-              <div
-                className="rb-clash-clan is-winner"
-                style={{ '--cc': CLAN_META[actor.clan].color } as React.CSSProperties}
-              >
-                <img
-                  src={REBIRTH_DELUXE_ASSETS.castles[actor.clan]}
-                  alt={`${CLAN_META[actor.clan].name} Castle`}
-                  className="rb-cutscene-piece"
-                />
-                <strong>{actor.name}</strong>
-                <span>New Controller (+5 VP)</span>
-              </div>
-              <div className="rb-clash-vs">
-                <Swords size={22} color="#f0be4a" />
-              </div>
-              <div
-                className="rb-clash-clan is-ousted"
-                style={{ '--cc': CLAN_META[rival.clan].color } as React.CSSProperties}
-              >
-                <img
-                  src={REBIRTH_DELUXE_ASSETS.castles[rival.clan]}
-                  alt={`${CLAN_META[rival.clan].name} Castle`}
-                  className="rb-cutscene-piece"
-                />
-                <strong>{rival.name}</strong>
-                <span>Ousted</span>
-              </div>
-            </div>
-          ) : event.kind === 'castle-claimed' ? (
-            <div className="rb-cutscene-hero">
-              <img
-                src={REBIRTH_DELUXE_ASSETS.castles[actor.clan]}
-                alt={`${CLAN_META[actor.clan].name} Castle`}
-                className="rb-cutscene-piece is-lg"
-              />
-              <img
-                src={tileArt(actor.clan, 'back')}
-                alt={CLAN_META[actor.clan].name}
-                className="rb-cutscene-tok"
-              />
-            </div>
-          ) : event.kind === 'cathedral' ? (
-            <div className="rb-cutscene-hero">
-              <img
-                src={REBIRTH_DELUXE_ASSETS.cathedrals[actor.clan]}
-                alt={`${CLAN_META[actor.clan].name} Cathedral`}
-                className="rb-cutscene-piece is-lg"
-              />
-              {event.missionId ? (
-                <img
-                  src={
-                    canRevealPrivateMission
-                      ? missionArt(event.missionId)
-                      : game.mapId === 'scotland'
-                      ? SCOTLAND_MISSION_BACK
-                      : IRELAND_MISSION_BACK
-                  }
-                  alt={canRevealPrivateMission ? scotlandMissionById(event.missionId).title : 'Secret Mission'}
-                  className="rb-cutscene-mission-img"
-                />
-              ) : null}
-            </div>
-          ) : event.kind === 'tower' && event.towerBonus ? (
-            <div className="rb-cutscene-hero">
-              <img
-                src={towerBonusArt(event.towerBonus)}
-                alt={TOWER_BONUS_META[event.towerBonus].name}
-                className="rb-cutscene-piece is-lg"
-              />
-              <img
-                src={tileArt(actor.clan, 'back')}
-                alt={CLAN_META[actor.clan].name}
-                className="rb-cutscene-tok"
-              />
-            </div>
-          ) : event.kind === 'public-mission' && event.missionId ? (
-            <div className="rb-cutscene-hero">
-              <img
-                src={missionArt(event.missionId)}
-                alt={irelandMissionById(event.missionId).title}
-                className="rb-cutscene-mission-img"
-              />
-              <img
-                src={tileArt(actor.clan, 'back')}
-                alt={CLAN_META[actor.clan].name}
-                className="rb-cutscene-tok"
-              />
-            </div>
-          ) : (
-            <div className="rb-cutscene-hero">
-              {game.players.map((p) => (
-                <div key={p.id} className="rb-cutscene-mini-clan">
-                  <img
-                    src={tileArt(p.clan, 's3')}
-                    alt={CLAN_META[p.clan].name}
-                    className="rb-cutscene-tok"
-                  />
-                  <span style={{ color: CLAN_META[p.clan].color }}>{p.name}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {event.vpDelta > 0 && (
-            <div className="rb-cutscene-vp-pill">
-              +{event.vpDelta} VP to {actor.name}
-            </div>
-          )}
-        </div>
-
-        {/* Details */}
-        {event.details.filter(Boolean).length > 0 && (
-          <div className="rb-cutscene-details">
-            {event.details.filter(Boolean).map((line, i) => (
-              <div key={i}>• {line}</div>
-            ))}
-          </div>
-        )}
-
-        <div className="rb-cutscene-foot">
-          <button
-            type="button"
-            className="rb-link"
-            onClick={() => {
-              onDisableCutscenes();
-              onClose();
-            }}
-            title="Turn off event cutscenes for streamlined direct-on-board play (can re-enable in Menu anytime)"
-          >
-            Prefer faster play? Turn Cutscenes Off
-          </button>
-          <AutoCloseSwitch sceneKey={sceneKey} />
-          {isPhone ? (
-            <button type="button" className="rb-btn" onClick={onTogglePeek}>
-              <Eye size={15} /> Peek Board
-            </button>
-          ) : null}
-          <button type="button" className="rb-go" onClick={onClose}>
-            Continue <kbd className="rb-kbd is-dark">Enter</kbd>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ==================== HEX / LANDMARK INSPECTOR POP-UP ==================== */
-
-export const RebirthSpaceInspector: React.FC<{
-  game: RebirthState;
-  hex: HexDef;
-  isLegal: boolean;
-  activeTileKind: TileKind | null;
-  onPlaceHere: () => void;
-  onClose: () => void;
-}> = ({ game, hex, isLegal, activeTileKind, onPlaceHere, onClose }) => {
-  const map = mapById(game.mapId);
-  const placed = game.board[hex.id];
-  const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
-  const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] ?? [] : [];
-  const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
-  const settlement = hex.settlementId
-    ? map.settlements.find((s) => s.id === hex.settlementId)
-    : undefined;
-
-  const castleStandings =
-    hex.terrain === 'castle'
-      ? game.players.map((p) => {
-          let total = 0;
-          let farms = 0;
-          for (const n of map.neighbors[hex.id] ?? []) {
-            const pt = game.board[n];
-            if (pt && pt.owner === p.id) {
-              total += 1;
-              if (pt.kind === 'energy' || pt.kind === 'food') farms += 1;
-            }
-          }
-          return { player: p, total, farms, isOwner: castleOwner === p.id };
-        })
-      : [];
-
-  const settlementStandings = settlement
-    ? game.players.map((p) => {
-        let inf = 0;
-        for (const hid of settlement.hexIds) {
-          const pt = game.board[hid];
-          if (pt && pt.owner === p.id) {
-            const val = pt.kind === 's4' ? 4 : pt.kind === 's3' ? 3 : pt.kind === 's2' ? 2 : 1;
-            inf += val;
-          }
-        }
-        return { player: p, inf };
-      })
-    : [];
-
-  const filledSettHexes = settlement
-    ? settlement.hexIds.filter((id) => Boolean(game.board[id])).length
-    : 0;
-
-  return (
-    <div className="rb-space-popup" role="dialog" aria-label={`Inspect ${hex.name ?? hex.terrain}`}>
-      <div className="rb-space-popup-head">
-        <div className="rb-space-title-wrap">
-          <MapPin size={16} color="#f0be4a" />
-          <div>
-            <strong>{hex.name ?? `${hex.terrain.toUpperCase()} HEX`}</strong>
-            <small>
-              {hex.terrain.toUpperCase()}
-              {hex.port ? ' • +1 Port / Offshore Farm' : ''}
-              {hex.englishBorder ? ' • English Border' : ''}
-              {hex.coastline ? ' • Coastline' : ''}
-            </small>
-          </div>
-        </div>
-        <button type="button" className="rb-modal-close" onClick={onClose} aria-label="Close inspector">
-          <X size={15} />
-        </button>
-      </div>
-
-      {/* Sculpted Pieces on This Space */}
-      <div className="rb-space-pieces">
-        {placed ? (
-          <div className="rb-space-piece-row">
-            <img
-              src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
-              alt={placed.kind}
-              className="rb-space-piece-img"
-            />
-            <div>
-              <strong>
-                {placed.kind === 'blocked'
-                  ? 'Neutral 2P Blocker Tile'
-                  : `${game.players[placed.owner]?.name} — ${tileLabel(placed.kind)}`}
-              </strong>
-              <small>
-                {placed.kind === 'blocked'
-                  ? 'Occupies this space in 2-player games (0 influence)'
-                  : CLAN_META[placed.clan].name}
-              </small>
-            </div>
-          </div>
-        ) : hex.terrain === 'castle' ? (
-          <div className="rb-space-piece-row">
-            {castleOwner !== undefined ? (
-              <img
-                src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
-                alt="Castle"
-                className="rb-space-piece-img"
-              />
-            ) : (
-              <Castle size={34} color="#f0be4a" />
-            )}
-            <div>
-              <strong>
-                {castleOwner !== undefined
-                  ? `Controlled by ${game.players[castleOwner]!.name} (+5 VP)`
-                  : 'Unclaimed Castle (+5 VP)'}
-              </strong>
-              <small>
-                {hex.tiebreaker === 1
-                  ? 'Primary Tiebreaker Castle (#1)'
-                  : hex.tiebreaker === 2
-                  ? 'Secondary Tiebreaker Castle (#2)'
-                  : 'Majority of adjacent tiles (tie-broken by adjacent Farms)'}
-              </small>
-            </div>
-          </div>
-        ) : hex.terrain === 'cathedral' ? (
-          <div className="rb-space-piece-row">
-            {cathStack.length > 0 ? (
-              <div className="rb-space-piece-stack">
-                {cathStack.map((seat) => (
-                  <img
-                    key={seat}
-                    src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[seat]!.clan]}
-                    alt={game.players[seat]!.name}
-                    className="rb-space-piece-img is-sm"
-                  />
-                ))}
-              </div>
-            ) : (
-              <Sparkles size={32} color="#76c87a" />
-            )}
-            <div>
-              <strong>Cathedral ({cathStack.length} clan{cathStack.length === 1 ? '' : 's'} visited)</strong>
-              <small>Place adjacent to place your Cathedral piece and draw 1 secret Mission Card.</small>
-            </div>
-          </div>
-        ) : hex.terrain === 'tower' && towerBonus ? (
-          <div className="rb-space-piece-row">
-            <img
-              src={towerBonusArt(towerBonus)}
-              alt={TOWER_BONUS_META[towerBonus].name}
-              className="rb-space-piece-img"
-            />
-            <div>
-              <strong>{TOWER_BONUS_META[towerBonus].name}</strong>
-              <small>{TOWER_BONUS_META[towerBonus].detail}</small>
-            </div>
-          </div>
-        ) : (
-          <div className="rb-muted">
-            Empty {hex.terrain} space{isLegal && activeTileKind ? ` — Legal target for ${tileLabel(activeTileKind)}!` : '.'}
-          </div>
-        )}
-      </div>
-
-      {/* Live Castle Majority Breakdown */}
-      {hex.terrain === 'castle' && (
-        <div className="rb-space-standings">
-          <span className="rb-kicker">Adjacent Majority Standings</span>
-          {castleStandings.map(({ player, total, farms, isOwner }) => (
-            <div key={player.id} className={`rb-standing-row ${isOwner ? 'is-lead' : ''}`}>
-              <span style={{ color: CLAN_META[player.clan].color }}>
-                {isOwner ? '👑 ' : ''}
-                {player.name}
-              </span>
-              <span>
-                <b>{total}</b> tiles ({farms} farms)
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Live Settlement Breakdown */}
-      {settlement && (
-        <div className="rb-space-standings">
-          <span className="rb-kicker">
-            {settlement.size.toUpperCase()} SETTLEMENT ({filledSettHexes}/{settlement.hexIds.length} FILLED)
-          </span>
-          <small className="rb-muted">
-            {settlement.size === 'small'
-              ? 'Scores tile influence immediately.'
-              : settlement.size === 'medium'
-              ? 'Payout: 5 / 3 VP (8 VP solo sweep)'
-              : settlement.size === 'large'
-              ? 'Payout: 8 / 5 VP (13 VP solo sweep)'
-              : 'Payout: 12 / 8 / 5 VP (25 VP solo sweep)'}
-          </small>
-          {settlementStandings
-            .filter((s) => s.inf > 0)
-            .map(({ player, inf }) => (
-              <div key={player.id} className="rb-standing-row">
-                <span style={{ color: CLAN_META[player.clan].color }}>{player.name}</span>
-                <span>
-                  <b>{inf}</b> influence
-                </span>
-              </div>
-            ))}
-        </div>
-      )}
-
-      {isLegal && activeTileKind && (
-        <button type="button" className="rb-go" style={{ width: '100%' }} onClick={onPlaceHere}>
-          Place {tileLabel(activeTileKind)} Here <kbd className="rb-kbd is-dark">Enter</kbd>
-        </button>
-      )}
-    </div>
-  );
-};
-
-/* ==================== KEYBOARD HOTKEYS CHEAT SHEET ==================== */
-
-export const RebirthHotkeysModal: React.FC<{
-  /** The TV has its own few keys; moves happen on the phones. */
-  tv?: boolean;
-  onClose: () => void;
-}> = ({ tv, onClose }) => {
-  const groups: { title: string; items: [string, string][] }[] = tv ? [
-    {
-      title: 'TV keys',
-      items: [
-        ['Q', 'Show the join code'],
-        ['F', 'Full screen'],
-        ['V', 'Cutscenes on or off'],
-        ['P', 'Look at the map during a cutscene'],
-        ['G', 'Scoring and tips'],
-        ['?', 'This list'],
-        ['Esc', 'Close a pop-up'],
-      ],
-    },
-  ] : [
-    {
-      title: 'Board Navigation & Placement',
-      items: [
-        ['↑ ↓ ← →', 'Move keyboard hex cursor to nearest legal hex in that direction'],
-        ['Tab / Shift+Tab', 'Cycle through all legal hexes'],
-        ['Enter / Space', 'Place active tile on the focused hex (or confirm popup)'],
-        ['1 – 3', 'Select tile in hand (Draw-3 Tower) or pick Public Mission'],
-      ],
-    },
-    {
-      title: 'Inspect, Panels, Cutscenes & Helpers',
-      items: [
-        ['I', 'Inspect focused hex / landmark details'],
-        ['H', 'Tuck / expand floating bottom Tile Hand tray'],
-        ['M', 'Toggle Missions drawer (Private & Ireland Public Missions)'],
-        ['L', 'Toggle Chronicle log drawer'],
-        ['R', 'Peek / hide your private Clan Board reserve tiles'],
-        ['P', 'Toggle Peek Board during scoring / castle cutscenes'],
-        ['C', 'Toggle Event Cutscenes ON / OFF'],
-        ['Esc', 'Close inspector, drawer, cutscene, or return from Peek Board'],
-      ],
-    },
-    {
-      title: 'Camera Zoom & Reference',
-      items: [
-        ['+ / - / 0', 'Zoom board in, out, or reset to 100%'],
-        ['Ctrl + Scroll', 'Smooth focal-point zoom on the map'],
-        ['Right-Drag', 'Pan around when zoomed in'],
-        ['?', 'Toggle this Keyboard Hotkeys guide'],
-        ['G', 'Toggle Scoring, Tips & Player Aids pop-up'],
-      ],
-    },
-  ];
-
-  return (
-    <div className="rb-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Keyboard Hotkeys">
-      <div className="rb-hotkeys-card" onClick={(e) => e.stopPropagation()}>
-        <header className="rb-modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Keyboard size={18} color="#f0be4a" />
-            <div>
-              <h3>Rebirth Keyboard Hotkeys</h3>
-              <p>{tv ? 'Players move from their phones' : 'Play Scotland & Ireland with minimal mouse movement'}</p>
-            </div>
-          </div>
-          <button type="button" className="rb-modal-close" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="rb-hotkeys-body">
-          {groups.map((g) => (
-            <div key={g.title} className="rb-hotkeys-group">
-              <span className="rb-kicker">{g.title}</span>
-              <div className="rb-hotkeys-list">
-                {g.items.map(([keys, desc]) => (
-                  <div key={keys} className="rb-hotkey-row">
-                    <kbd className="rb-kbd is-lg">{keys}</kbd>
-                    <span>{desc}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ==================== TOGGLEABLE SCORING, TIPS & AIDS POP-UP ==================== */
-
-export const RebirthGuideModal: React.FC<{
-  mapId: MapId;
-  onClose: () => void;
-}> = ({ mapId, onClose }) => {
-  const [tab, setTab] = useState<'scoring' | 'tips' | 'aids'>('scoring');
-  const isTouch = useIsTouch();
-  const [aidImg, setAidImg] = useState<'ties' | 'towers' | 'board'>('ties');
-
-  return (
-    <div
-      className="rb-modal-backdrop"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Rebirth Scoring & Tips Guide"
+    <CombatCutsceneModal
+      className={`rb-scene${beside ? ' is-beside' : ''}`} kicker={kicker} title={title} subtitle={tellMove(game, move, me)} accentColor={color} autoCloseMs={ms} returnLabel="Back to the pop-up"
+      peekBoard={peeking} onTogglePeek={onPeek} onDisableCutscenes={onDisable} onClose={onClose}
     >
-      <div className="rb-guide-card" onClick={(e) => e.stopPropagation()}>
-        <header className="rb-modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <BookOpen size={18} color="#f0be4a" />
-            <div>
-              <h3>Rebirth Scoring, Tips &amp; Rules</h3>
-              <p>
-                {mapId === 'scotland' ? 'Scotland (Classic)' : 'Ireland (Advanced)'}
-                {isTouch ? null : (
-                  <>
-                    {' '}
-                    · Toggle anytime with <kbd className="rb-kbd">G</kbd>
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-          <button type="button" className="rb-modal-close" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="rb-modal-tabs">
-          <button
-            type="button"
-            className={tab === 'scoring' ? 'rb-btn rb-btn-sm is-on' : 'rb-btn rb-btn-sm'}
-            onClick={() => setTab('scoring')}
-          >
-            <Trophy size={13} /> Scoring Metrics
-          </button>
-          <button
-            type="button"
-            className={tab === 'tips' ? 'rb-btn rb-btn-sm is-on' : 'rb-btn rb-btn-sm'}
-            onClick={() => setTab('tips')}
-          >
-            <Lightbulb size={13} /> Tips &amp; Controls
-          </button>
-          <button
-            type="button"
-            className={tab === 'aids' ? 'rb-btn rb-btn-sm is-on' : 'rb-btn rb-btn-sm'}
-            onClick={() => setTab('aids')}
-          >
-            <BookOpen size={13} /> Official Aids
-          </button>
-        </div>
-
-        {tab === 'scoring' && (
-          <div className="rb-guide-grid">
-            <div className="rb-guide-tile">
-              <div className="rb-guide-icons">
-                <img src={tileArt('orange', 'food')} alt="Food Farm" />
-                <img src={tileArt('blue', 'energy')} alt="Energy Farm" />
-              </div>
-              <div>
-                <strong>Food &amp; Energy Farm Chains</strong>
-                <p>
-                  Place on matching terrain or blank meadows. Score <b>1 VP per tile</b> in your entire
-                  connected cluster of the same Farm type, plus <b>+1 VP</b> on Port / Offshore Farm hexes!
-                </p>
-              </div>
-            </div>
-
-            <div className="rb-guide-tile">
-              <div className="rb-guide-icons">
-                <img src={tileArt('orange', 's2')} alt="Settlement" />
-                <img src={tileArt('beige', 's4')} alt="Settlement" />
-              </div>
-              <div>
-                <strong>Settlement Majority Payouts</strong>
-                <div className="rb-payout-pills">
-                  <span>Small (1): Tile Value</span>
-                  <span>Medium (2): <b>5 / 3</b> (8 solo)</span>
-                  <span>Large (3): <b>8 / 5</b> (13 solo)</span>
-                  {mapId === 'ireland' && (
-                    <span>Sprawling (4+): <b>12 / 8 / 5</b> (25 solo)</span>
-                  )}
-                </div>
-                <p style={{ marginTop: 4 }}>
-                  Incomplete settlements score <b>1 VP per tile</b> at game end. On ties, the{' '}
-                  <b>completing player loses</b>; other ties go clockwise.
-                </p>
-              </div>
-            </div>
-
-            <div className="rb-guide-tile">
-              <div className="rb-guide-icons">
-                <img src={REBIRTH_DELUXE_ASSETS.castles.orange} alt="Castle" />
-              </div>
-              <div>
-                <strong>Castle Control (+5 VP Each)</strong>
-                <p>
-                  Hold the most tiles adjacent to a Castle (ties broken by adjacent <b>Farms</b>).
-                  Control shifts immediately whenever another clan beats your count!{' '}
-                  {mapId === 'scotland'
-                    ? 'Edinburgh (#1) and Stirling (#2) break Final Score ties.'
-                    : 'Blarney (#1) and Hill of Tara (#2) break Final Score ties.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="rb-guide-tile">
-              <div className="rb-guide-icons">
-                {mapId === 'scotland' ? (
-                  <img src={REBIRTH_DELUXE_ASSETS.cathedrals.blue} alt="Cathedral" />
-                ) : (
-                  <img src={towerBonusArt('extra-tile')} alt="Round Tower" />
-                )}
-              </div>
-              <div>
-                <strong>
-                  {mapId === 'scotland'
-                    ? 'Cathedrals & Secret Missions'
-                    : 'Round Towers & Public Missions'}
-                </strong>
-                <p>
-                  {mapId === 'scotland'
-                    ? 'Place adjacent to any Cathedral to place your Cathedral piece and draw a secret Mission card scored at game end.'
-                    : 'Place adjacent to Round Towers to trigger bonus tiles (Draw-3, Place 2nd Tile, x2 Doubling Marker, +3 VP, Private Mission, or 13-VP 3-Tower set).'}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'tips' && (
-          <div className="rb-guide-tips">
-            <div className="rb-tip-row">
-              <Lightbulb size={15} color="#f0be4a" />
-              <span>
-                <b>{isTouch ? 'Tap' : 'Click'} any Castle, Cathedral, Tower, or occupied hex</b> to pop up live majority
-                standings and piece breakdowns without cluttering the map.
-              </span>
-            </div>
-            <div className="rb-tip-row">
-              <Lightbulb size={15} color="#f0be4a" />
-              <span>
-                <b>Chain farms early</b> — each additional connected Food or Energy Farm scores the
-                entire chain again, snowballing into 4–8 VP per turn!
-              </span>
-            </div>
-            <div className="rb-tip-row">
-              <Lightbulb size={15} color="#f0be4a" />
-              <span>
-                <b>Beware completing tied settlements</b> — the player who places the final tile loses
-                all ties, so force rivals to finish contested Medium/Large settlements.
-              </span>
-            </div>
-            <div className="rb-tip-row">
-              <Lightbulb size={15} color="#f0be4a" />
-              {isTouch ? (
-                <span>
-                  <b>Map</b>: drag with one finger to move, pinch to zoom. Use{' '}
-                  <b>Menu → Event Cutscenes</b> to turn cutscenes ON/OFF.
-                </span>
-              ) : (
-                <span>
-                  <b>Camera &amp; Keyboard</b>: Use <b>Ctrl+Scroll</b> (or <b>+ / - / 0</b>) to zoom into
-                  the island, <b>Right-Drag</b> to pan, <b>Arrows / Tab + Enter</b> to place tiles from
-                  the keyboard, and <b>Menu → Event Cutscenes</b> to toggle cutscenes ON/OFF.
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {tab === 'aids' && (
-          <div className="rb-guide-aids">
-            <div className="rb-modal-tabs" style={{ marginBottom: 8 }}>
-              <button
-                type="button"
-                className={aidImg === 'ties' ? 'rb-btn rb-btn-xs is-on' : 'rb-btn rb-btn-xs'}
-                onClick={() => setAidImg('ties')}
-              >
-                Resolving Ties
-              </button>
-              <button
-                type="button"
-                className={aidImg === 'towers' ? 'rb-btn rb-btn-xs is-on' : 'rb-btn rb-btn-xs'}
-                onClick={() => setAidImg('towers')}
-              >
-                Ireland Towers
-              </button>
-              <button
-                type="button"
-                className={aidImg === 'board' ? 'rb-btn rb-btn-xs is-on' : 'rb-btn rb-btn-xs'}
-                onClick={() => setAidImg('board')}
-              >
-                Full Official Board
-              </button>
-            </div>
-            <div className="rb-modal-body">
-              <img
-                src={
-                  aidImg === 'ties'
-                    ? AID_TIES_ART
-                    : aidImg === 'towers'
-                    ? AID_TOWERS_ART
-                    : BOARD_ART[mapId]
-                }
-                alt="Rebirth Player Aid"
-                className="rb-modal-img"
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {art}
+      {own && cards.length > 0 && (
+        <ul className="rb-drawn">
+          {cards.map((id, i) => {
+            const mission = missionStatus(game, move.seat, id);
+            return (
+              <li key={i}>
+                <img src={missionArt(id)} alt="" />
+                <p><small>Only you see this mission</small><b>{mission.title}</b>{mission.description} {pointsText(mission.points)} at the end.</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </CombatCutsceneModal>
   );
 };
+
+/* ==================== ALL THE RULES ==================== */
+
+const TOWERS: TowerBonusId[] = ['extra-tile', 'draw3', 'pts3', 'private-mission', 'set13', 'double'];
+
+export const RebirthRules: React.FC<{ mapId: MapId; onClose: () => void }> = ({ mapId, onClose }) => {
+  const map = mapById(mapId);
+  const scotland = mapId === 'scotland';
+  const sign = (fits: (hex: HexDef) => unknown, text: React.ReactNode) => {
+    const hex = map.hexes.find(fits);
+    return hex && <li><Sign map={map} hex={hex} /><span>{text}</span></li>;
+  };
+  return (
+    <TableDialog label="All the rules" onDismiss={onClose} maxWidth={760} className="bgh-dialog rb-rules">
+      <header>
+        <h2>Rebirth: {map.name}</h2>
+        <button type="button" className="rb-icon-btn" onClick={onClose} aria-label="Close: All the rules"><X size={22} /></button>
+      </header>
+      <section>
+        <h3>Your turn</h3>
+        <p>Place the tile in your hand on a glowing space, and then you get your next one. The match is over when everybody has placed all tiles, and the most points win. If your tile fits nowhere any more, you sit out the rest.</p>
+      </section>
+      <section>
+        <h3>What the spaces mean</h3>
+        <ul className="rb-signs">
+          {sign((h) => h.terrain === 'food' && !h.port, 'A leaf: for Food tiles.')}
+          {sign((h) => h.terrain === 'energy' && !h.port, 'A lightning bolt: for Energy tiles.')}
+          {sign((h) => h.terrain === 'blank' && !h.port, 'Plain green: for Food or Energy. When these and their own spaces are full, Food and Energy may go on each other’s.')}
+          {sign((h) => h.terrain === 'settlement', 'A house: only for tiles with houses. The spaces inside one ring are a settlement.')}
+          {sign((h) => h.port, `+1: ${scotland ? 'a port' : 'an offshore farm'}. The tile on it brings 1 extra point.`)}
+          {sign((h) => h.terrain === 'castle', 'A castle. No tile goes here: the tiles next to it count.')}
+          {scotland
+            ? sign((h) => h.terrain === 'cathedral', 'A cathedral. Your first tile next to it brings you a secret mission.')
+            : sign((h) => h.terrain === 'tower', 'A round tower. Your first tile next to it brings what its sign shows.')}
+        </ul>
+      </section>
+      <section>
+        <h3>Food and Energy</h3>
+        <p>A new tile scores 1 point for each of your tiles of the same kind it is connected to, itself included. A sixth Food tile beside five connected ones brings 6 points.</p>
+      </section>
+      <section>
+        <h3>Settlements</h3>
+        <p>A single space pays the houses on your tile at once. A larger settlement pays as soon as all its spaces are full, no matter who fills it:</p>
+        <table>
+          <thead><tr><th scope="col">Spaces</th><th scope="col">Most houses</th><th scope="col">Second</th><th scope="col">Third</th><th scope="col">Alone in it</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">2</th><td>5</td><td>3</td><td>0</td><td>8</td></tr>
+            <tr><th scope="row">3</th><td>8</td><td>5</td><td>0</td><td>13</td></tr>
+            {!scotland && <tr><th scope="row">4 or more</th><td>12</td><td>8</td><td>5</td><td>25</td></tr>}
+          </tbody>
+        </table>
+        <p>With the same number of houses, whoever placed the last tile comes behind. Between the others, the one who is next to play is ahead.</p>
+      </section>
+      <section>
+        <h3>Castles</h3>
+        <p>The first tile next to a castle makes it yours. You take it from somebody with more tiles around it, or with as many tiles and more Food and Energy among them. Each castle pays 5 points at the end.</p>
+      </section>
+      {scotland ? (
+        <section>
+          <h3>Secret missions</h3>
+          <p>Your first tile next to each cathedral brings you one, and nobody else sees it. It pays its 3 or 5 points at the end, if you have done it by then. For “the most” it is enough to have as many as somebody else.</p>
+        </section>
+      ) : (
+        <>
+          <section>
+            <h3>Round towers</h3>
+            <ul className="rb-signs">
+              {TOWERS.map((id) => <li key={id}><img src={towerBonusArt(id)} alt="" /><span><b>{TOWER_BONUS_META[id].name}.</b> {TOWER_BONUS_META[id].detail}</span></li>)}
+            </ul>
+          </section>
+          <section>
+            <h3>Public missions</h3>
+            <p>Eight lie open for everybody. You score one as soon as you complete it. Whoever is first gets the higher number, and everybody after that the lower one.</p>
+          </section>
+        </>
+      )}
+      <section>
+        <h3>The end</h3>
+        <p>Three things are added to your points: the houses on each of your tiles in an unfinished settlement, 5 for each castle, and the secret missions you have done.</p>
+        <p>
+          The same points? {scotland
+            ? 'Whoever of them holds Edinburgh Castle wins. If none of them does, whoever holds Stirling Castle wins the match, even with fewer points.'
+            : 'Whoever of them holds Blarney Castle wins. If none of them does, the most tiles next to the Hill of Tara win the match, even with fewer points.'}
+        </p>
+      </section>
+      <section>
+        <h3>Good to know</h3>
+        <p>{scotland ? 'Two of everybody’s tiles are set aside before the game and stay out of it.' : 'Four of everybody’s tiles are set aside before the game, face down. You place one when you reach a tower with a second tile.'} With two players some spaces are covered. They are out of play, and a covered space in a settlement counts as full, without houses.</p>
+      </section>
+      <section className="rb-aids">
+        <h3>The printed cards</h3>
+        <img src={AID_TIES_ART} alt="Printed card: resolving ties" loading="lazy" />
+        {!scotland && <img src={AID_TOWERS_ART} alt="Printed card: the round towers" loading="lazy" />}
+      </section>
+    </TableDialog>
+  );
+};
+
+/* ==================== KEYS ==================== */
+
+const HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '2', '3'], label: 'Choose one of your tiles' },
+  { keys: ['↑', '↓', '←', '→'], label: 'Go to the next glowing space on that side' },
+  { keys: ['Tab'], label: 'Go through all glowing spaces' },
+  { keys: ['Enter'], label: 'Place the tile where it is shown' },
+  { keys: ['Esc'], label: 'Choose another space, or close' },
+  { keys: ['I'], label: 'About the space you have chosen' },
+  { keys: ['M', 'L'], label: 'Missions, or what happened so far' },
+  { keys: ['+', '-', '0'], label: 'Make the map larger or smaller, or show all of it' },
+  { keys: ['P'], label: 'Look at the map during a cutscene' },
+  { keys: ['C'], label: 'Cutscenes on or off' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['?'], label: 'This list' },
+];
+
+const TV_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['F'], label: 'Full screen' },
+  { keys: ['P'], label: 'Look at the map during a cutscene' },
+  { keys: ['C'], label: 'Cutscenes on or off' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['?'], label: 'This list' },
+];
+
+export const RebirthHotkeys: React.FC<{ tv: boolean; onClose: () => void }> = ({ tv, onClose }) => (
+  <HotkeysGuideModal title="Keys" subtitle={tv ? 'For the TV. Everybody plays on their phone.' : undefined} accentColor="#86d98a" shortcuts={tv ? TV_HOTKEYS : HOTKEYS} onClose={onClose} />
+);
+

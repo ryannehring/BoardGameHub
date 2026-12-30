@@ -1,4 +1,5 @@
 import React from 'react';
+import { matchIsKept } from './keptMatch';
 
 interface GameErrorBoundaryProps {
   onReset: () => void;
@@ -7,6 +8,8 @@ interface GameErrorBoundaryProps {
 
 interface GameErrorBoundaryState {
   error: Error | null;
+  /** The room still has the match, and this device its seat. A match on this device alone was kept as well. */
+  canGoBack?: boolean;
 }
 
 export class GameErrorBoundary extends React.Component<
@@ -19,11 +22,12 @@ export class GameErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): GameErrorBoundaryState {
-    return { error };
+    return { error, canGoBack: new URLSearchParams(window.location.search).has('room') || matchIsKept() };
   }
 
   render() {
     if (this.state.error) {
+      const { canGoBack } = this.state;
       return (
         <div className="setup-screen">
           <div
@@ -39,20 +43,25 @@ export class GameErrorBoundary extends React.Component<
               className="font-display"
               style={{ color: '#fda4af', margin: '0 0 8px' }}
             >
-              Something Went Wrong
+              Something went wrong
             </h2>
             <p
               style={{
-                fontSize: 13,
+                fontSize: 17,
                 color: 'var(--text-secondary)',
                 marginBottom: 16,
               }}
             >
-              {this.state.error.message}
+              {canGoBack ? 'Your game is still there. Go back to the table, and it goes on where it was.' : 'This game cannot go on. You can start a new one.'}
             </p>
+            {canGoBack && (
+              <button type="button" className="btn btn-primary" style={{ marginRight: 10 }} onClick={() => window.location.reload()}>
+                Back to the game
+              </button>
+            )}
             <button
               type="button"
-              className="btn btn-primary"
+              className={canGoBack ? 'btn' : 'btn btn-primary'}
               onClick={() => {
                 this.setState({ error: null });
                 this.props.onReset();
@@ -60,6 +69,7 @@ export class GameErrorBoundary extends React.Component<
             >
               Return to Game Hub
             </button>
+            <p style={{ margin: '18px 0 0', fontSize: 12, color: 'var(--text-secondary)', opacity: 0.75, overflowWrap: 'anywhere' }}>For a bug report: {this.state.error.message}</p>
           </div>
         </div>
       );

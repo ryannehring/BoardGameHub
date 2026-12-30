@@ -1,488 +1,162 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen, Shield, Sparkles, Swords, X, ZoomIn } from 'lucide-react';
+import React, { useState } from 'react';
+import { Crown, Sparkles, X } from 'lucide-react';
 import { TableDialog } from '../../hub/TableDialog';
-import {
-  ALLY_CARD_ART,
-  CASTLE_TOWER_ART,
-  FACTION_BOARD_ART,
-  FACTION_CARD_ART,
-  MADNESS_SHARD_ART,
-  POISON_CUP_ART,
-  QUEST_BACK_ART,
-  REFERENCE_SHEETS,
-  TEA_BACK_ART,
-  WONDER_ART,
-  WONDER_FIG_ART,
-  chipArt,
-  rewardIconArt,
-} from './assets';
-import {
-  ALLY_NAME,
-  ALLY_RULE,
-  FACTION_COLOR,
-  FACTION_NAME,
-  FACTION_RULE,
-  rewardLabel,
-} from './data';
-import type { AllyType, Chip, FactionId, Player, Reward, TeaCard, WonderCard } from './types';
+import { ALLY_CARD_ART, FACTION_BOARD_ART, POISON_CUP_ART, REFERENCE_SHEETS, chipArt, rewardArt } from './assets';
+import { ALLY_NAME, ALLY_STRENGTH, ALLY_TYPES, count, FACTION_NAME, rewardText } from './data';
+import { chipText } from './tell';
+import type { Chip, FactionId, Plate, Reward, TeaCard } from './types';
+import { FACTIONS } from './viewHelpers';
 
-export interface ZoomItem {
-  title: string;
-  subtitle?: string;
-  image: string;
-  secondaryImage?: string;
-  accent?: string;
-  rules?: string[];
-  aspect?: 'card' | 'wide' | 'square';
-  galleryId?: string;
-}
+/** A supporter. The same little figure stands for them on the cups, on the map and in the questions. */
+export const Pawn: React.FC<{ className?: string; glide?: string; from?: string }> = ({ className = '', glide, from }) => (
+  <svg className={`ww-pawn ${className}`.trim()} viewBox="0 0 16 20" aria-hidden="true" data-glide={glide} data-glide-from={from}>
+    <path d="M8 1a4.2 4.2 0 0 1 2.6 7.5c1 3 2.4 5.6 4 8.2.5.9 0 2.3-1.2 2.3H2.6c-1.2 0-1.7-1.4-1.2-2.3 1.6-2.6 3-5.2 4-8.2A4.2 4.2 0 0 1 8 1z" />
+  </svg>
+);
 
+/** What a chip shows, or what it has counted in this battle. */
 export const ChipToken: React.FC<{
   chip: Chip;
-  players: Player[];
-  fallbackFaction?: FactionId;
-  size?: 'sm' | 'md' | 'lg';
+  faction: FactionId;
+  small?: boolean;
   selected?: boolean;
   className?: string;
+  /** It travels to its place, see useGlide. */
+  from?: string;
   onClick?: () => void;
-}> = ({ chip, players, fallbackFaction, size = 'md', selected, className, onClick }) => {
-  const src = chipArt(chip, players, fallbackFaction);
-  const badgeText =
-    chip.kind === 'madness'
-      ? `M${chip.madness ?? 1}`
-      : chip.kind === 'poison'
-        ? '☠'
-        : chip.kind === 'forge'
-          ? `${chip.strength}⚒`
-          : `${chip.strength}`;
-  const isDanger = chip.kind === 'madness' || chip.kind === 'poison';
-  const title = `${chip.name}${chip.kind === 'madness' ? ` (Madness ${chip.madness ?? 1})` : chip.kind === 'poison' ? ' (Poison)' : ` · Strength ${chip.strength}`}${onClick ? ' — click to inspect' : ''}`;
-
-  const content = (
+}> = ({ chip, faction, small, selected, className = '', from, onClick }) => {
+  const bad = chip.kind === 'madness' || chip.kind === 'poison';
+  const value = chip.counted ?? chip.strength;
+  const more = value > chip.strength;
+  const label = `${chipText(chip)}${more ? `, counts ${value} here` : ''}`;
+  const look = `ww-chip ${small ? 'is-small' : ''} ${selected ? 'is-on' : ''} ${className}`.replace(/\s+/g, ' ').trim();
+  const face = (
     <>
-      <img src={src} alt={chip.name} className="ww-tok-img" loading="lazy" />
-      <span className={`ww-tok-badge ${isDanger ? 'is-danger' : ''}`}>{badgeText}</span>
+      <img src={chipArt(chip, faction)} alt="" />
+      {!bad && <b data-more={more || undefined}>{value}</b>}
     </>
   );
-
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        className={`ww-tok ww-tok-${size} ${selected ? 'is-selected' : ''} is-clickable ${className ?? ''}`.trim()}
-        onClick={onClick}
-        title={title}
-      >
-        {content}
-      </button>
-    );
-  }
-
-  return (
-    <span className={`ww-tok ww-tok-${size} ${className ?? ''}`.trim()} title={title}>
-      {content}
-    </span>
-  );
+  const glide = from ? { 'data-glide': `chip-${chip.id}`, 'data-glide-from': from } : {};
+  return onClick
+    ? <button type="button" className={look} aria-label={label} title={label} aria-pressed={selected} onClick={onClick} {...glide}>{face}</button>
+    : <span className={look} role="img" aria-label={label} title={label} {...glide}>{face}</span>;
 };
 
-export const WonderCardView: React.FC<{
-  wonder: WonderCard;
-  selectable?: boolean;
-  compact?: boolean;
-  onSelect?: () => void;
-  onInspect?: () => void;
-  onZoom: (item: ZoomItem) => void;
-}> = ({ wonder, selectable, compact, onSelect, onInspect, onZoom }) => {
-  const art = WONDER_ART[wonder.id];
-  const fig = WONDER_FIG_ART[wonder.id];
-
-  const handleZoom = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (onInspect) {
-      onInspect();
-      return;
-    }
-    onZoom({
-      title: wonder.name,
-      subtitle:
-        wonder.kind === 'figure'
-          ? `Wonderlandian Standee · Battle Strength +${wonder.strength}`
-          : `Wonderlandian Chips · 2 Chips of Strength ${wonder.strength}`,
-      image: art ?? fig,
-      secondaryImage: fig,
-      accent: '#d7b15e',
-      aspect: 'card',
-      rules: [
-        wonder.blurb,
-        wonder.kind === 'figure'
-          ? 'Place this standee in any open region; it adds its strength to battles there and triggers its ability.'
-          : 'Adds two Wonderlandian chips directly to your bag.',
-      ],
-    });
-  };
-
-  return (
-    <div
-      className={`ww-wcard ${compact ? 'is-compact' : ''} ${selectable ? 'is-pickable' : ''}`}
-      style={selectable ? { position: 'relative' } : undefined}
-    >
-      {selectable && onSelect ? (
-        // Sibling of the inspect button, so the card never nests one control in another.
-        <button
-          type="button"
-          className="ww-wcard-pick"
-          aria-label={`Recruit ${wonder.name}`}
-          onClick={onSelect}
-          style={{ position: 'absolute', inset: 0, zIndex: 2, padding: 0, border: 0, background: 'transparent' }}
-        />
-      ) : null}
-      <div className="ww-wcard-art">
-        <img src={art} alt={wonder.name} loading="lazy" />
-        <span className="ww-wcard-str" title={`Strength ${wonder.strength}`}>
-          {wonder.strength}
-        </span>
-        <span className="ww-wcard-kind">
-          {wonder.kind === 'figure' ? 'Figure' : '2 Chips'}
-        </span>
-        <button
-          type="button"
-          className="ww-zoom-fab"
-          aria-label={`Inspect ${wonder.name}`}
-          title={`Expand ${wonder.name}`}
-          style={selectable ? { zIndex: 3 } : undefined}
-          onClick={handleZoom}
-        >
-          <ZoomIn size={13} />
-        </button>
-      </div>
-      <div className="ww-wcard-body">
-        <strong>{wonder.name}</strong>
-        <p>{wonder.blurb}</p>
-      </div>
-    </div>
-  );
-};
-
-function shortRewardPill(reward: Reward): { icon: React.ReactNode; text: string; tone?: string } {
-  const img = rewardIconArt(reward);
-  if (img) {
-    if (reward.kind === 'ally') {
-      return {
-        icon: <img src={img} alt={ALLY_NAME[reward.ally]} className="ww-mini-tok" />,
-        text: `${reward.tier === 'strong' ? 'Strong ' : ''}${ALLY_NAME[reward.ally].split(' ').pop()}`,
-      };
-    }
-    if (reward.kind === 'forge') {
-      return { icon: <img src={img} alt="Forge" className="ww-mini-tok" />, text: 'Forge' };
-    }
-    if (reward.kind === 'madness-out') {
-      return { icon: <img src={img} alt="Purge madness" className="ww-mini-tok" />, text: '-Mad', tone: 'good' };
-    }
-    if (reward.kind === 'wonder') {
-      return { icon: <img src={img} alt="Wonder" className="ww-mini-card" />, text: 'Wonder' };
-    }
-    return {
-      icon: <img src={img} alt="Quest" className="ww-mini-card" />,
-      text: reward.kind === 'quest-pick' ? '2→1 Q' : 'Quest',
-    };
-  }
+/** One thing that a cup gives, as a picture with its number. */
+export const RewardSign: React.FC<{ reward: Reward }> = ({ reward }) => {
+  const art = rewardArt(reward);
   switch (reward.kind) {
-    case 'supporters':
-      return { icon: <Swords size={11} />, text: `+${reward.n} Sup` };
-    case 'shards':
-      return {
-        icon: <img src={MADNESS_SHARD_ART} alt="" className="ww-mini-tok" />,
-        text: 'Shard',
-        tone: 'warn',
-      };
-    case 'castle':
-      return {
-        icon: <img src={CASTLE_TOWER_ART} alt="" className="ww-mini-tok" />,
-        text: 'Castle',
-      };
-    case 'leader':
-      return { icon: <Shield size={11} />, text: 'Ldr +1' };
-    case 'unlock':
-      return { icon: <Sparkles size={11} />, text: 'Unlock' };
-    default:
-      return { icon: null, text: 'Reward' };
+    case 'supporters': return <span className="ww-sign"><Pawn />{reward.n}</span>;
+    case 'leader': return <span className="ww-sign"><Crown aria-hidden="true" /><b>+1</b></span>;
+    case 'unlock': return <span className="ww-sign"><Sparkles aria-hidden="true" /></span>;
+    case 'madness-out': return <span className="ww-sign"><img src={art!} alt="" /><b>−1</b></span>;
+    case 'ally': return <span className="ww-sign is-chip"><img src={art!} alt="" /><b>{ALLY_STRENGTH[reward.ally][reward.tier]}</b></span>;
+    case 'quest-pick': return <span className="ww-sign"><img src={art!} alt="" className="is-card" />/<img src={art!} alt="" className="is-card" /></span>;
+    case 'shards': return <span className="ww-sign is-cost"><img src={art!} alt="" /></span>;
+    default: return <span className="ww-sign"><img src={art!} alt="" className={reward.kind === 'castle' || reward.kind === 'forge' ? undefined : 'is-card'} /></span>;
   }
+};
+
+const ALLY_WORD = { soldier: 'Soldier', flamingo: 'Flamingo', rose: 'Rose', rook: 'Rook', creature: 'Creature' } as const;
+
+/** In one word, for the narrow cups on a phone. */
+const shortWord = (reward: Reward): string => {
+  switch (reward.kind) {
+    case 'supporters': return '';
+    case 'ally': return ALLY_WORD[reward.ally];
+    case 'castle': return 'Castle';
+    case 'leader': return 'Leader';
+    case 'quest':
+    case 'quest-pick': return 'Quest';
+    case 'madness-out': return 'Madness';
+    case 'unlock': return 'Skill';
+    case 'wonder': return 'Figure';
+    case 'forge': return 'Forge';
+    case 'shards': return 'Shards';
+  }
+};
+
+const wideWord = (reward: Reward): string => {
+  switch (reward.kind) {
+    case 'ally': return `${reward.tier} ${ALLY_WORD[reward.ally].toLowerCase()}`;
+    case 'castle': return 'castle';
+    case 'shards': return 'shards';
+    case 'wonder': return 'Wonderlandian';
+    case 'quest': return 'secret quest';
+    case 'quest-pick': return '1 of 2 quests';
+    case 'madness-out': return '1 Madness less';
+    case 'unlock': return 'new skill';
+    case 'forge': return 'forge chip';
+    case 'leader': return 'stronger leader';
+    case 'supporters': return count(reward.n, 'supporter');
+  }
+};
+
+function cupWord({ fixed }: TeaCard, wide: boolean): string {
+  if (wide) return fixed.map(wideWord).join(', ');
+  const main = [...fixed].sort((a, b) => Number(a.kind === 'supporters' || a.kind === 'shards') - Number(b.kind === 'supporters' || b.kind === 'shards'))[0];
+  return shortWord(main);
 }
 
-export const TeaPlateCard: React.FC<{
-  card: TeaCard | null;
+/** "1 supporter and a weak rose", with everything that is in it. */
+const fullText = (card: TeaCard): string => [
+  card.fixed.map(rewardText).join(', '),
+  card.choice ? `and ${card.choice.map((half) => half.map(rewardText).join(', ')).join(' or ')}` : '',
+  card.corrupt ? `and ${card.corrupt.map(rewardText).join(', ')}, if you roll for shards` : '',
+].filter(Boolean).join(', ');
+
+export const Cup: React.FC<{
+  plate: Plate;
   round: number;
-  poison: boolean;
-  picked: boolean;
-  crosses: boolean;
-  locked: boolean;
-  legal?: boolean;
-  poisonMode?: boolean;
-  /** Phone: a cup that cannot be taken right now, or is already selected, opens its card when tapped. */
-  tapInspect?: boolean;
+  wide: boolean;
+  /** It can be taken now, or it stands past the Head of the table. */
+  reach: 'now' | 'past' | null;
+  poisoning: boolean;
+  chosen: boolean;
+  /** A new cup comes in after the ones before it. */
+  late: number;
   style: React.CSSProperties;
-  onPick: () => void;
-  onZoom: (item: ZoomItem) => void;
-}> = ({ card, round, poison, picked, crosses, locked, legal, poisonMode, tapInspect, style, onPick, onZoom }) => {
-  const safeRound: 1 | 2 | 3 = round === 1 ? 1 : round === 2 ? 2 : 3;
-
-  if (!card) {
-    return (
-      <div className="ww-plate is-empty" style={style} aria-label="Empty plate">
-        <span>Empty</span>
-      </div>
-    );
-  }
-
-  const primaryArt =
-    card.fixed.map(rewardIconArt).find(Boolean) ??
-    card.choice?.[0]?.map(rewardIconArt).find(Boolean) ??
-    card.corrupt?.map(rewardIconArt).find(Boolean) ??
-    null;
-
-  const pills = card.fixed.slice(0, 2).map(shortRewardPill);
-  const hasExtra = Boolean(card.choice || card.corrupt);
-
-  const handleZoom = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const rules: string[] = card.fixed.map(rewardLabel);
-    if (card.choice) {
-      rules.push(
-        `Choose one: (${card.choice[0].map(rewardLabel).join(' + ')}) OR (${card.choice[1].map(rewardLabel).join(' + ')})`
-      );
-    }
-    if (card.corrupt) {
-      rules.push(`Corrupted Bonus (roll shards): ${card.corrupt.map(rewardLabel).join(' + ')}`);
-    }
-    if (poison) {
-      rules.push('POISONED by Jabberwock: taking this cup adds a Poison chip to your bag!');
-    }
-    if (crosses) {
-      rules.push('Past the Head of Table: taking this cup refills empty plates and rolls the Shard Die.');
-    }
-    onZoom({
-      title: card.label,
-      subtitle: `Round ${safeRound} Tea Party Card${card.corrupt ? ' · Corrupted' : card.choice ? ' · Split Choice' : ''}`,
-      image: TEA_BACK_ART[safeRound],
-      secondaryImage: primaryArt ?? undefined,
-      accent: safeRound === 1 ? '#4d8dd6' : safeRound === 2 ? '#59a64c' : '#c64646',
-      aspect: 'card',
-      rules,
-    });
-  };
-
+  onTap: () => void;
+}> = ({ plate: { card, poison }, round, wide, reach, poisoning, chosen, late, style, onTap }) => {
+  if (!card) return <div className="ww-cup is-empty" style={style} aria-hidden="true" />;
+  const word = cupWord(card, wide);
+  const more = card.choice
+    ? <span className="ww-cup-more">{card.choice.map((half, i) => <React.Fragment key={i}>{i > 0 && <em>or</em>}{half.map((reward, j) => <RewardSign key={j} reward={reward} />)}</React.Fragment>)}</span>
+    : card.corrupt && <span className="ww-cup-more">{card.corrupt.map((reward, i) => <RewardSign key={i} reward={reward} />)}<em>for</em><RewardSign reward={{ kind: 'shards' }} /></span>;
   return (
-    <div className="ww-plate-slot" style={style}>
-      <button
-        type="button"
-        className={[
-          'ww-plate',
-          `is-r${safeRound}`,
-          card.corrupt ? 'is-corrupt' : '',
-          poison ? 'is-poison' : '',
-          picked ? 'is-on' : '',
-          crosses ? 'is-cross' : '',
-          locked ? 'is-locked' : '',
-          legal && !locked ? 'is-legal-target' : '',
-          poisonMode && legal && !locked ? 'is-poison-target' : '',
-        ].filter(Boolean).join(' ')}
-        disabled={locked && !tapInspect}
-        onClick={(e) => {
-          if (tapInspect && (locked || picked)) handleZoom(e);
-          else if (!locked) onPick();
-        }}
-        title={`${card.label} — ${card.fixed.map(rewardLabel).join(', ')}`}
-      >
-        <div className="ww-plate-top">
-          <span className="ww-plate-round">{safeRound === 1 ? 'I' : safeRound === 2 ? 'II' : 'III'}</span>
-          {crosses ? <span className="ww-plate-warn" title="Crosses Head of Table (Shard Roll)">Head!</span> : null}
-        </div>
-        <strong className="ww-plate-title">{card.label}</strong>
-        <div className="ww-plate-pills">
-          {pills.map((p, idx) => (
-            <span key={idx} className={`ww-plate-pill ${p.tone ? `is-${p.tone}` : ''}`}>
-              {p.icon}
-              <span>{p.text}</span>
-            </span>
-          ))}
-          {hasExtra ? (
-            <span className="ww-plate-pill is-special">
-              {card.choice ? 'OR Choice' : '☠ Shard+'}
-            </span>
-          ) : null}
-        </div>
-        {poison ? (
-          <img src={POISON_CUP_ART} alt="Poisoned" className="ww-plate-poison-chip" title="Poisoned cup!" />
-        ) : null}
-      </button>
-      <button
-        type="button"
-        className="ww-plate-zoom"
-        aria-label={`Inspect ${card.label}`}
-        title={`Expand ${card.label}`}
-        onClick={handleZoom}
-      >
-        <ZoomIn size={11} />
-      </button>
-    </div>
+    <button
+      type="button" className="ww-cup" data-round={round} data-reach={reach ?? undefined} data-poisoning={(poisoning && reach !== null) || undefined} aria-pressed={chosen}
+      style={{ ...style, '--late': late } as React.CSSProperties} onClick={onTap}
+      aria-label={`${poisoning && reach ? 'Poison ' : reach === 'now' ? 'Take ' : ''}${card.label}: ${fullText(card)}${poison ? '. Poisoned' : ''}${reach === 'past' ? '. Past the Head of the table' : ''}`}
+    >
+      <span className="ww-cup-signs">{card.fixed.map((reward, i) => <RewardSign key={i} reward={reward} />)}</span>
+      {word && !(more && !wide) && <span className="ww-cup-word">{word}</span>}
+      {more}
+      {poison && <img src={POISON_CUP_ART} alt="" className="ww-cup-poison" />}
+    </button>
   );
 };
 
-export const ZoomReaderModal: React.FC<{
-  item: ZoomItem | null;
-  onClose: () => void;
-}> = ({ item, onClose }) => {
-  const [showOverlay, setShowOverlay] = useState(true);
-  const [galleryTab, setGalleryTab] = useState<string>('board');
-
-  useEffect(() => {
-    if (!item) return;
-    setShowOverlay(Boolean(item.rules && item.rules.length > 0));
-    if (item.galleryId) setGalleryTab(item.galleryId);
-  }, [item]);
-
-  useEffect(() => {
-    if (!item) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [item, onClose]);
-
-  if (!item) return null;
-
-  const isReferenceGallery = Boolean(item.galleryId);
-  const factions: FactionId[] = ['alice', 'hatter', 'queen', 'jabberwock', 'cheshire'];
-  const allies: AllyType[] = ['soldier', 'flamingo', 'rose', 'rook', 'creature'];
-
-  let activeTitle = item.title;
-  let activeSubtitle = item.subtitle;
-  let activeImage = item.image;
-  let activeRules = item.rules;
-
-  if (isReferenceGallery) {
-    const sheet = REFERENCE_SHEETS.find((s) => s.id === galleryTab);
-    if (sheet) {
-      activeTitle = sheet.title;
-      activeSubtitle = sheet.subtitle;
-      activeImage = sheet.image;
-      activeRules = undefined;
-    } else if (galleryTab.startsWith('faction-')) {
-      const fid = galleryTab.replace('faction-', '') as FactionId;
-      activeTitle = `${FACTION_NAME[fid]} — Faction Board`;
-      activeSubtitle = FACTION_RULE[fid];
-      activeImage = FACTION_BOARD_ART[fid];
-      activeRules = undefined;
-    } else if (galleryTab.startsWith('ally-')) {
-      const aid = galleryTab.replace('ally-', '') as AllyType;
-      activeTitle = `${ALLY_NAME[aid]} (Set A)`;
-      activeSubtitle = ALLY_RULE[aid];
-      activeImage = ALLY_CARD_ART[aid];
-      activeRules = undefined;
-    }
-  }
-
+/** The printed sheets of the game, for whoever knows it from the table. */
+export const SheetsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const sheets = [
+    ...REFERENCE_SHEETS,
+    ...FACTIONS.map((faction) => ({ id: faction as string, title: FACTION_NAME[faction], image: FACTION_BOARD_ART[faction] })),
+    ...ALLY_TYPES.map((ally) => ({ id: ally as string, title: ALLY_NAME[ally], image: ALLY_CARD_ART[ally] })),
+  ];
+  const [at, setAt] = useState<string>(sheets[0].id);
+  const sheet = sheets.find(({ id }) => id === at) ?? sheets[0];
   return (
-    <TableDialog className="bgh-dialog-frame" label={activeTitle} onDismiss={onClose}>
-      <div className="ww-modal-card">
-        <header className="ww-modal-head">
-          <div>
-            <h3>{activeTitle}</h3>
-            {activeSubtitle ? <p>{activeSubtitle}</p> : null}
-          </div>
-          <div className="ww-modal-head-actions">
-            {activeRules && activeRules.length > 0 ? (
-              <button
-                type="button"
-                className="ww-btn ww-btn-sm"
-                onClick={() => setShowOverlay((v) => !v)}
-              >
-                <BookOpen size={14} /> {showOverlay ? 'Art Only' : 'Show Rules'}
-              </button>
-            ) : null}
-            <button type="button" className="ww-modal-close" onClick={onClose} aria-label="Close viewer">
-              <X size={18} />
-            </button>
-          </div>
-        </header>
-
-        {isReferenceGallery ? (
-          <div className="ww-ref-tabs">
-            {REFERENCE_SHEETS.map((sheet) => (
-              <button
-                key={sheet.id}
-                type="button"
-                className={galleryTab === sheet.id ? 'ww-ref-tab is-on' : 'ww-ref-tab'}
-                onClick={() => setGalleryTab(sheet.id)}
-              >
-                {sheet.title.replace('Quick Reference — ', 'Ref: ')}
-              </button>
-            ))}
-            {factions.map((fid) => (
-              <button
-                key={fid}
-                type="button"
-                className={galleryTab === `faction-${fid}` ? 'ww-ref-tab is-on' : 'ww-ref-tab'}
-                style={{ borderColor: FACTION_COLOR[fid] }}
-                onClick={() => setGalleryTab(`faction-${fid}`)}
-              >
-                {FACTION_NAME[fid]}
-              </button>
-            ))}
-            {allies.map((aid) => (
-              <button
-                key={aid}
-                type="button"
-                className={galleryTab === `ally-${aid}` ? 'ww-ref-tab is-on' : 'ww-ref-tab'}
-                onClick={() => setGalleryTab(`ally-${aid}`)}
-              >
-                {ALLY_NAME[aid]}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        <div className={`ww-modal-body ${activeRules && showOverlay ? 'has-rules' : ''}`}>
-          <div className="ww-modal-img-wrap">
-            <img src={activeImage} alt={activeTitle} className="ww-modal-img" />
-            {item.secondaryImage && !isReferenceGallery ? (
-              <img src={item.secondaryImage} alt="" className="ww-modal-secondary" />
-            ) : null}
-          </div>
-          {activeRules && activeRules.length > 0 && showOverlay ? (
-            <div className="ww-modal-rules">
-              <h4>Table Rules</h4>
-              <ul>
-                {activeRules.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
+    <TableDialog className="bgh-dialog ww-help" label="Sheets of the printed game" onDismiss={onClose} maxWidth={980}>
+      <header>
+        <h2>Sheets of the printed game</h2>
+        <button type="button" className="ww-close" onClick={onClose} aria-label="Close: Sheets of the printed game"><X size={20} /></button>
+      </header>
+      <p className="ww-help-lead">These are pictures of the printed game. A few rules are simpler here: the rules in this app are the ones that count.</p>
+      <div className="ww-help-parts" role="group" aria-label="Sheets">
+        {sheets.map(({ id, title }) => <button key={id} type="button" aria-pressed={id === at} onClick={() => setAt(id)}>{title}</button>)}
       </div>
+      <img className="ww-sheet" src={sheet.image} alt={sheet.title} />
     </TableDialog>
   );
 };
-
-export function factionZoomItem(faction: FactionId): ZoomItem {
-  return {
-    title: `${FACTION_NAME[faction]} — Faction Board`,
-    subtitle: FACTION_RULE[faction],
-    image: FACTION_BOARD_ART[faction],
-    secondaryImage: FACTION_CARD_ART[faction],
-    accent: FACTION_COLOR[faction],
-    aspect: 'wide',
-  };
-}
-
-export function questZoomItem(title: string, feat: string, objective: string, done: boolean): ZoomItem {
-  return {
-    title,
-    subtitle: done ? 'Quest Card · Feat Completed!' : 'Quest Card · Secret Objective',
-    image: QUEST_BACK_ART,
-    aspect: 'card',
-    rules: [`Battle Feat (3 VP): ${feat}`, `End-Game Objective (3 VP): ${objective}`, 'Completing both earns +3 Bonus VP!'],
-  };
-}

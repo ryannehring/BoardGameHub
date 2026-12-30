@@ -577,6 +577,7 @@ export interface GameState {
   log: LogEntry[];
   // Helper counters
   nextUnitSeq: number;
+  nextLogSeq?: number;
   stats: {
     invadersDestroyed: number;
     blightAdded: number;

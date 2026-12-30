@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import type { PaintedLand } from './islandCartography';
 import type { PieceLayout } from './MapPieces';
 import type { GameState } from '../engine/types';
@@ -34,7 +33,7 @@ export function useMapFeedback(state: GameState) {
     const timer = window.setTimeout(() => {
       timers.current.delete(timer);
       setBatches(current => current.filter(entry => entry.sequence !== batch.sequence));
-    }, 2400);
+    }, 3600);
     timers.current.add(timer);
   }, [state]);
 
@@ -104,11 +103,9 @@ export function MapFeedbackLayer({ batches, geometry, pieces }: {
         const line = 'M0,0 L' + x + ',' + y;
         return (
           <g key={sequence + '/' + move.from + '/' + move.to} className="si-map-route"
-            transform={'translate(' + (a[0] + gapX) + ',' + (a[1] + gapY) + ')'}
-            style={{ '--travel-x': x + 'px', '--travel-y': y + 'px' } as CSSProperties}>
+            transform={'translate(' + (a[0] + gapX) + ',' + (a[1] + gapY) + ')'}>
             <path d={line} className="si-route-shadow" />
             <path d={line} className="si-route-line" pathLength="1" markerEnd={'url(#' + arrowId + ')'} />
-            <circle r="4.5" className="si-route-piece" fill={move.pieces.includes('Dahan') ? '#e5b271' : '#f1f5f9'} />
           </g>
         );
       })}
@@ -119,7 +116,7 @@ export function MapFeedbackLayer({ batches, geometry, pieces }: {
         const [first, second] = entry.changes;
         const remaining = entry.changes.length - 2;
         const secondLine = second ? second.label + (remaining > 0 ? '  +' + remaining : '') : '';
-        const width = Math.max(first.label.length, secondLine.length) * 5.1 + 14;
+        const width = Math.max(first.label.length, secondLine.length) * 6.2 + 15;
         const marks = Array.from(new Set(entry.changes.map(change => change.tone))).slice(0, 2);
         return (
           <g key={sequence + '/' + entry.id} className={'si-land-cue si-tone-' + first.tone} data-land-cue={entry.id}>
@@ -130,11 +127,11 @@ export function MapFeedbackLayer({ batches, geometry, pieces }: {
                 <PieceEffect tone={tone} />
               </g>;
             })}
-            <g transform={'translate(' + cx + ',' + (cy - 25) + ')'}>
+            <g transform={'translate(' + cx + ',' + (cy - (second ? 31 : 26)) + ')'}>
               <g className="si-change-label">
-                <rect x={-width / 2} y={-10} width={width} height={second ? 27 : 17} rx={5} />
-                <text textAnchor="middle" y="1">{first.label}</text>
-                {second && <text className="si-change-secondary" textAnchor="middle" y="12">{secondLine}</text>}
+                <rect x={-width / 2} y={-12} width={width} height={second ? 32 : 19} rx={5} />
+                <text textAnchor="middle" y="1.5">{first.label}</text>
+                {second && <text className="si-change-secondary" textAnchor="middle" y="14.5">{secondLine}</text>}
               </g>
             </g>
           </g>

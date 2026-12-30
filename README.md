@@ -40,19 +40,21 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 
 Run `npm run host:public` to host a temporary HTTPS table with a session passcode (store a persistent local passcode in gitignored `.host-passcode` or `~/.config/boardgamehub/host-passcode`, or set `HOST_PASSCODE`). For setup, invitations and shutdown, see [Hosting with Cloudflare](docs/HOSTING_CLOUDFLARE.md).
 
-## Managing LAN Rooms
+## Playing Together
 
-On the hub, **LAN rooms on your network** lists saved lobbies and matches for all games. Select **Join Lobby** or **Join Match** to return to a room. If the room shows **0 online**, you can choose **Delete room**. Check the room code in the confirmation before permanently removing its saved match from the LAN server.
+Most games begin with the same page:
 
-The server checks the room again when you confirm. If anyone is online, the saved match has changed, or another room now uses that code, the server cancels the deletion.
+- **With friends:** tap **Open a room** and send the link or the four letters. Everybody plays on their own phone, tablet or laptop. The page also shows the open rooms of that game, for somebody who has come without the link.
+- **TV and phones** (Battle of Hoth, Castles of Burgundy, Lost Ruins of Arnak, Magical Athlete, Rebirth, Spirit Island, Toy Battle and the three party games): open the page on the big screen and tap **This is the big screen**. Everybody scans the code there, and the first phone can start the match.
+- **Against the computer**, **One device for all** or **Alone**, where a game has it: no room is needed. The match stays in this browser. It goes on at once after a reload, and on a later visit the first page offers **Go on with it**.
 
-LAN moves are saved on the host. Spirit Island saves solo and local hot-seat games in the browser. To continue one, choose **Solo / Local Hot-Seat (One Screen)** and then **Resume Local Save** in the same browser.
+The **?** at the top of a game explains it on a few cards. Tips show up when something matters for the first time.
 
-To play Spirit Island on a TV, choose **TV + Phones (Shared Island)** on the big screen. Players scan the code and pick a Spirit. The TV shows the island, the Invader cards and every Spirit; each phone holds that player's cards, Growth and powers, upright or sideways. When a choice needs a land, the map opens on that phone.
+Moves in rooms are saved on the host. Whoever closes the page and opens the link again gets their seat back. When somebody has left, the computer can play for them, and a guest who comes late can take over from the computer.
 
-Castles of Burgundy, Battle of Hoth, Toy Battle, Lost Ruins of Arnak and Rebirth have the same mode. In the LAN setup, choose **Play on TV + Phones** on the big screen. The board opens on a phone when a move needs a place.
+The start page of the hub lists all rooms. A room that nobody is in can be deleted there. The server checks once more when you confirm: if anyone is online, the match has changed, or another room uses that code now, nothing is deleted.
 
-Cutscenes close by themselves after 2 seconds in every game. To keep them up until you press Continue, turn off **Auto-close cutscenes** in the game menu. Final scores, and cutscenes that make a game move when closed, always wait.
+Cutscenes close by themselves in every game. The time starts when the last die has landed: 2 seconds for a few words, up to 6.5 seconds for a longer text. To keep them up until you press Continue, turn off **Auto-close cutscenes** in the game menu. Cutscenes that make a game move when closed always wait.
 
 In Spirit Island, select an adversary or enable Branch & Claw during setup. Branch & Claw adds its Minor and Major Powers, Fear cards, Blight cards and the Beasts, Disease, Strife and Wilds tokens. A Wilds token prevents the next Explore that would add an Explorer to its land. A Disease token prevents the next Build there. Open **Workshop collection** from setup or the table to browse the local card art, panels, models and six rulebooks. The collection includes reference material for expansions beyond the playable options.
 

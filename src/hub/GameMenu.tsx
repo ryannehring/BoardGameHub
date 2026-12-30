@@ -16,6 +16,8 @@ import { copyTextToClipboard } from './clipboard';
 import { setCutsceneAutoClose, useCutsceneAutoClose } from './autoCloseCutscenes';
 import { buildRoomInviteUrl } from './lanNetwork';
 import { formatSeed } from './random';
+import { matchIsKept } from './keptMatch';
+import { AskFirst, ConnectionNote, GuideButton, type GameGuide } from './tableCoach';
 import './gameMenu.css';
 
 export type GameMenuTheme =
@@ -34,6 +36,8 @@ export interface GameMenuLanInfo {
   roomId: string | null;
   connected: boolean;
   clientsCount: number;
+  /** A tap of this player still waits on this device for a connection. */
+  unsent?: boolean;
   url?: string;
   extraContent?: React.ReactNode;
 }
@@ -73,6 +77,12 @@ export interface GameMenuProps {
   newGameLabel?: string;
   /** Always-present return to the Board Game Hub */
   onBackHome: () => void;
+  /** A few cards in plain words for whoever plays for the first time: puts a “?” next to the menu, and in a room a note when the connection is gone. */
+  guide?: GameGuide;
+  /** Opens the game's own full rules from there. */
+  onRules?: () => void;
+  /** A match is on that would be lost or left: both ways out ask first. Pass false when it is over. */
+  playing?: boolean;
   /** Optional transient toast shown on the trigger button (e.g. "Saved") */
   toastLabel?: string | null;
 }
@@ -158,6 +168,9 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   onNewGame,
   newGameLabel,
   onBackHome,
+  guide,
+  onRules,
+  playing = Boolean(guide),
   toastLabel,
 }) => {
   const menuRef = useRef<HTMLDetailsElement>(null);
@@ -221,6 +234,10 @@ export const GameMenu: React.FC<GameMenuProps> = ({
     window.setTimeout(() => setSeedCopyState(null), 2200);
   }
 
+  // One slip of the thumb must not end somebody's evening.
+  const [leaving, setLeaving] = useState<{ go: () => void; kept: boolean } | null>(null);
+  const leave = (go: () => void, kept = false) => choose(playing ? () => setLeaving({ go, kept }) : go);
+
   const autoClose = useCutsceneAutoClose();
   const hasCutscenes = actions?.some((action) => action.id.startsWith('cutscenes'));
   const activeLanRoom = lan?.roomId ? lan : null;
@@ -239,6 +256,17 @@ export const GameMenu: React.FC<GameMenuProps> = ({
           {activeLanRoom.connected ? <Wifi size={14} /> : <WifiOff size={14} />}
           <span>{activeLanRoom.roomId}</span>
         </span>
+      )}
+
+      {guide && activeLanRoom && <ConnectionNote connected={activeLanRoom.connected} unsent={activeLanRoom.unsent} />}
+      {guide && <GuideButton guide={guide} onRules={onRules} />}
+      {leaving && (
+        <AskFirst
+          title={activeLanRoom || leaving.kept ? 'Leave the game?' : 'Stop this game?'} yes={activeLanRoom || leaving.kept ? 'Leave' : 'Stop'} no="Keep playing" theme={theme}
+          onNo={() => setLeaving(null)} onYes={() => { setLeaving(null); leaving.go(); }}
+        >
+          {activeLanRoom ? `The others play on. You can come back to your seat with the code ${activeLanRoom.roomId}.` : leaving.kept ? 'It stays on this device, and you can go on later.' : 'This game will be gone.'}
+        </AskFirst>
       )}
 
       <details
@@ -349,7 +377,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
             <button
               type="button"
               className="hm-action"
-              onClick={() => choose(onNewGame)}
+              onClick={() => leave(onNewGame)}
             >
               <RotateCcw size={15} />
               <span className="hm-action-label">
@@ -361,7 +389,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
           <button
             type="button"
             className="hm-action"
-            onClick={() => choose(onBackHome)}
+            onClick={() => leave(onBackHome, matchIsKept())}
           >
             <ArrowLeft size={15} />
             <span className="hm-action-label">Back to Board Game Hub</span>

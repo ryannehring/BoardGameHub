@@ -1,5 +1,6 @@
 import { FACTION_LABEL } from './expansionData';
 import type { CardAffiliation, Edition, Faction, FactionId, MatchSettings, StarWarsDeckState } from './types';
+import type { LobbyMember } from '../../hub/lanSync';
 
 /**
  * Seats are always keyed 'empire' (first seat, players[0]) and 'rebel' (second seat, players[1]).
@@ -57,3 +58,56 @@ export function seatLabel(state: Pick<StarWarsDeckState, 'settings'>, seat: Fact
 export function isExpansionGame(state: Pick<StarWarsDeckState, 'settings'>): boolean {
   return Boolean(state.settings.factions) || gameEdition(state) !== 'og';
 }
+
+// ---------------------------------------------------------------- before the match
+
+export const ALL_FACTIONS: readonly FactionId[] = ['empire', 'rebel', 'separatist', 'republic', 'mandalorian'];
+
+export const BOX_FACTIONS: Record<Edition, { empire: FactionId; rebel: FactionId }> = {
+  og: { empire: 'empire', rebel: 'rebel' },
+  cw: { empire: 'separatist', rebel: 'republic' },
+};
+
+export const settingsFactions = (settings: MatchSettings): { empire: FactionId; rebel: FactionId } => settings.factions ?? BOX_FACTIONS[settings.edition ?? 'og'];
+
+/** The settings of a room are plain data from another device, so every part is checked. */
+export function roomSettings(raw: Record<string, unknown> | undefined): MatchSettings {
+  const edition: Edition = raw?.edition === 'cw' ? 'cw' : 'og';
+  const sides = raw?.factions as { empire?: unknown; rebel?: unknown } | undefined;
+  const known = (x: unknown): x is FactionId => ALL_FACTIONS.includes(x as FactionId);
+  return {
+    basePool: raw?.basePool === 'full' ? 'full' : 'starter',
+    basesToWin: raw?.basesToWin === 4 ? 4 : 3,
+    allowAttackNeutral: Boolean(raw?.allowAttackNeutral),
+    edition,
+    factions: sides && known(sides.empire) && known(sides.rebel) && sides.empire !== sides.rebel ? { empire: sides.empire, rebel: sides.rebel } : BOX_FACTIONS[edition],
+    payOffNeutral: Boolean(raw?.payOffNeutral),
+  };
+}
+
+/** The rules say who begins only for the two sides of one box. */
+export function firstSeat(settings: MatchSettings): Faction | null {
+  const box = BOX_FACTIONS[settings.edition ?? 'og'];
+  const sides = settingsFactions(settings);
+  return sides.empire === box.empire && sides.rebel === box.rebel ? 'empire' : null;
+}
+
+const SIDE_COLOR: Record<FactionId, string> = { empire: '#b3282d', rebel: '#1f78b4', republic: '#a8650a', separatist: '#6d4bc4', mandalorian: '#5b6b80' };
+export const sideColor = (id: FactionId): string => SIDE_COLOR[id];
+
+/** Who plays which side: everybody gets what they tapped, the one who tapped last goes first, and the other one gets the free side. */
+export function sidesOf<T extends { member?: LobbyMember | null }>(people: readonly T[]): Partial<Record<Faction, T>> {
+  const wish = (person: T | undefined) => {
+    const side = person?.member?.meta?.side;
+    return side === 'empire' || side === 'rebel' ? { side: side as Faction, at: Number(person?.member?.meta?.sideAt) || 0 } : null;
+  };
+  const [a, b] = people;
+  const [mine, theirs] = [wish(a), wish(b)];
+  const first = mine && (!theirs || theirs.side !== mine.side || mine.at >= theirs.at) ? mine.side
+    : theirs ? (theirs.side === 'rebel' ? 'empire' : 'rebel')
+    : 'empire';
+  return first === 'empire' ? { empire: a, rebel: b } : { empire: b, rebel: a };
+}
+
+/** Goes with a tap on a side, so that everybody knows which tap was the last one. */
+export const nextWish = (members: readonly LobbyMember[]): string => String(1 + Math.max(0, ...members.map((m) => Number(m.meta?.sideAt) || 0)));

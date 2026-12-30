@@ -25,6 +25,7 @@ import {
   playCommand,
   reachableHexes,
   rematch,
+  retreatUnit,
   SCENARIOS,
   sectionsOf,
   skipDeploy,
@@ -78,6 +79,9 @@ function battleReady(opts: {
   state.diceQueue = [...opts.dice];
   state.players[0].medals = opts.medals?.[0] ?? 0;
   state.players[1].medals = opts.medals?.[1] ?? 0;
+  // Without support cards nobody is asked to roll again.
+  state.players[0].campaign = [];
+  state.players[1].campaign = [];
   state.winner = null;
   state.phase = 'battle';
   return state;
@@ -149,10 +153,14 @@ describe('Battle of Hoth', () => {
     const result = attackUnit(state, 'echo', 'snow');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const snow = result.state.units.find((unit) => unit.id === 'snow');
-    expect(snow?.figures).toBe(3);
-    expect(snow?.row).toBe(3);
-    expect(snow?.col).toBe(4);
+    // The loss counts at once, but the owner of the unit picks the hex.
+    expect(result.state.units.find((unit) => unit.id === 'snow')).toMatchObject({ figures: 3, col: 4, row: 4 });
+    expect(result.state.phase).toBe('retreat');
+    const back = retreatUnit(result.state, 4, 3);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(back.state.units.find((unit) => unit.id === 'snow')).toMatchObject({ figures: 3, col: 4, row: 3 });
+    expect(back.state.phase).toBe('battle');
   });
 
   it('scores two medals when blasts eliminate a probe droid unit', () => {
@@ -513,6 +521,7 @@ describe('Battle of Hoth', () => {
       rebelName: 'Rebels',
       empireName: 'Empire',
       aiSide: 'none',
+      campaignEnabled: false,
       seed: 6,
     });
     const barrage = [...state.players[0].hand, ...state.players[0].deck].find((uid) =>
@@ -642,7 +651,9 @@ describe('Battle of Hoth', () => {
     expect(next.log.length).toBeGreaterThan(state.log.length);
   });
 
-  it('finishes AI turns for both sides across several seeds', () => {
+  it('finishes AI turns for both sides across several seeds, or stops where a person has to decide', () => {
+    const finished = (state: HothState, next: 0 | 1) =>
+      state.active === next || state.phase === 'over' || state.phase === 'retreat';
     for (const seed of [1, 4, 11, 19, 42]) {
       for (const scenarioId of ['scout-mission', 'speeder-counter'] as const) {
         const rebelAi = createHothGame({
@@ -652,8 +663,7 @@ describe('Battle of Hoth', () => {
           aiSide: 'rebel',
           seed,
         });
-        const rebelNext = takeAiTurn(rebelAi);
-        expect(rebelNext.active === 1 || rebelNext.phase === 'over').toBe(true);
+        expect(finished(takeAiTurn(rebelAi), 1)).toBe(true);
 
         const empireAi = createHothGame({
           scenarioId,
@@ -663,8 +673,7 @@ describe('Battle of Hoth', () => {
           seed,
         });
         empireAi.active = 1;
-        const empireNext = takeAiTurn(empireAi);
-        expect(empireNext.active === 0 || empireNext.phase === 'over').toBe(true);
+        expect(finished(takeAiTurn(empireAi), 0)).toBe(true);
       }
     }
   });
@@ -803,6 +812,7 @@ describe('Battle of Hoth', () => {
     ai.airTokens = 0;
     ai.active = 0;
     ai.players[0].isAi = true;
+    ai.players[1].isAi = true;
     const played = takeAiTurn(ai);
     expect(played.airUsed).toBe(true);
     expect(played.active === 1 || played.phase === 'over').toBe(true);
@@ -877,9 +887,11 @@ describe('Battle of Hoth', () => {
     retreat.phase = 'battle';
     retreat.orderedIds = [gunner.id];
     retreat.diceQueue = ['retreat', 'miss', 'miss'];
+    // Away from the attacker only one hex is free, so nobody has to choose.
     const pushed = attackUnit(retreat, gunner.id, patient.id);
     expect(pushed.ok).toBe(true);
     if (!pushed.ok) return;
+    expect(pushed.state.phase).toBe('battle');
     const moved = pushed.state.units.find((unit) => unit.id === patient.id);
     expect(pushed.state.officer).toEqual({ col: 6, row: 3 });
     expect(pushed.state.officerCarrier).toBeNull();
@@ -1249,6 +1261,7 @@ describe('Battle of Hoth', () => {
 
   it('lets Speeder Assault move before attacking and relocate 1 hex after attacking', () => {
     const state = fresh('scout-mission', 15);
+    state.players[0].campaign = [];
     state.players[0].hand = ['rebel:speeder-assault:0'];
     state.terrain = {};
     state.units = [
@@ -1359,6 +1372,8 @@ describe('Battle of Hoth', () => {
       hits: 0,
       retreats: 1,
       eliminated: false,
+      side: 'empire',
+      turn: faState.turn,
     };
     const fa = playCampaign(faState, 'empire:final-assault:0');
     expect(fa.ok).toBe(true);

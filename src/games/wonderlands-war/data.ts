@@ -1,3 +1,4 @@
+import { listNames } from '../../hub/words';
 import type {
   AllyType,
   FactionId,
@@ -20,6 +21,24 @@ export const REGION_NAME: Record<RegionId, string> = {
   witzend: 'Witzend',
 };
 
+/** The same in the middle of a sentence. */
+export const REGION_TEXT: Record<RegionId, string> = {
+  'red-keep': 'the Red Keep',
+  tulgey: 'Tulgey Wood',
+  meadow: 'the Meadow',
+  pool: 'the Pool of Tears',
+  witzend: 'Witzend',
+};
+
+/** For the narrow places on the map. */
+export const REGION_SHORT: Record<RegionId, string> = {
+  'red-keep': 'Red Keep',
+  tulgey: 'Tulgey Wood',
+  meadow: 'Meadow',
+  pool: 'Pool of Tears',
+  witzend: 'Witzend',
+};
+
 export const FACTION_NAME: Record<FactionId, string> = {
   alice: 'Alice',
   hatter: 'Mad Hatter',
@@ -37,12 +56,11 @@ export const FACTION_COLOR: Record<FactionId, string> = {
 };
 
 export const FACTION_RULE: Record<FactionId, string> = {
-  alice: 'Move counter-clockwise around the tea table.',
-  hatter: 'Once each tea party, refill empty cups, then take any card without moving.',
-  queen: 'Supporters from one card may be split across regions.',
-  jabberwock:
-    'At the start of your tea turn, if no cup is poisoned, poison one. A rival who drinks it adds that chip to their bag.',
-  cheshire: 'When your shard die shows 2 or 3, you may hand 1 shard to someone else.',
+  alice: 'Walks the other way around the table.',
+  hatter: 'Once a round: fills the table again and takes any cup without walking.',
+  queen: 'May spread the supporters of one cup over several regions.',
+  jabberwock: 'Poisons a cup: a rival who drinks it gets a bad chip.',
+  cheshire: 'When rolling 2 or 3 shards, may hand one to somebody else.',
 };
 
 export const ALLY_TYPES: AllyType[] = ['soldier', 'flamingo', 'rose', 'rook', 'creature'];
@@ -55,120 +73,94 @@ export const ALLY_NAME: Record<AllyType, string> = {
   creature: 'Creature',
 };
 
+/** As printed on the chips. */
 export const ALLY_STRENGTH: Record<AllyType, Record<Tier, number>> = {
-  soldier: { weak: 1, strong: 3 },
-  flamingo: { weak: 1, strong: 2 },
-  rose: { weak: 1, strong: 2 },
-  rook: { weak: 2, strong: 3 },
-  creature: { weak: 1, strong: 3 },
+  soldier: { weak: 1, strong: 2 },
+  flamingo: { weak: 1, strong: 3 },
+  rose: { weak: 2, strong: 3 },
+  rook: { weak: 3, strong: 6 },
+  creature: { weak: 1, strong: 5 },
 };
 
 export const ALLY_RULE: Record<AllyType, string> = {
-  soldier: 'When played, send an exhausted chip back to your bag or double this chip.',
-  flamingo: 'Double the next chip you play. A red rook ignores this.',
-  rose: 'If you do not bust, gain 1 VP. Forging this chip also gains 2 VP.',
-  rook: 'Your other chips cannot change it. A forge chip cannot forge it.',
-  creature: 'When it exhausts, swap it for the other strength of creature.',
+  soldier: 'When you draw it: count it double, or put a used chip back into your bag.',
+  flamingo: 'The next chip you draw counts double, unless it is a red rook.',
+  rose: '1 point at the end of the battle, unless you are out. Forging it brings 2 more points.',
+  rook: 'Always counts as printed, nothing doubles it. A forge chip cannot forge it.',
+  creature: 'After the battle a weak one turns into a strong one, and a strong one into a weak one.',
 };
 
-/** Confirmed forge spaces from the queen example are 2 and 5. Later rings are this table's. */
+/** The gold spaces of the battle track. 2 and 5 are in the printed example, the others are this table's own. */
 export const FORGE_SPACES = [2, 5, 9, 13, 17, 21];
 
 export const UNLOCKS: { id: string; name: string; detail: string }[] = [
-  { id: 'edge', name: 'Sharper service', detail: 'Your house chips count +1 when drawn.' },
-  { id: 'banner', name: 'Extra place', detail: 'The first supporter reward on a card places 1 more.' },
-  { id: 'vault', name: 'Keen forge', detail: 'Take 1 extra whenever you forge a chip.' },
-  { id: 'poise', name: 'Steady hand', detail: 'When you halt with a unit still standing, discard 1 shard.' },
+  { id: 'edge', name: 'Sharper service', detail: 'house chips count 1 more' },
+  { id: 'banner', name: 'Extra place', detail: 'a cup with supporters brings 1 more of them' },
+  { id: 'vault', name: 'Keen forge', detail: '1 extra point for every forged chip' },
+  { id: 'poise', name: 'Steady hand', detail: '1 shard goes away for every stop in a battle' },
 ];
 
+/** `feat` happens in a battle, `objective` counts at the end of the match. */
 export const QUESTS: QuestDef[] = [
   {
     id: 'quiet-cup',
     title: 'Quiet cup',
-    feat: 'End a battle in Tulgey Wood whose last active chip is printed 1.',
+    feat: 'End a battle in Tulgey Wood with a 1 as your last chip.',
     objective: 'Own 4 or more ally chips.',
   },
   {
     id: 'brass-halt',
     title: 'Brass halt',
-    feat: 'Halt in the Red Keep while standing on a forge space.',
+    feat: 'Stop on a gold space in the Red Keep.',
     objective: 'Own 2 or more forge chips.',
   },
   {
     id: 'flower-count',
     title: 'Flower count',
-    feat: 'End a Meadow battle with at least 2 active chips.',
+    feat: 'End a battle in the Meadow with 2 or more chips in your row.',
     objective: 'Own 3 or more roses.',
   },
   {
     id: 'pool-win',
     title: 'Pool claim',
-    feat: 'Win the battle in the Pool of Tears.',
-    objective: 'Hold 3 or more castles.',
+    feat: 'Win the battle for the Pool of Tears.',
+    objective: 'Have 3 or more castles.',
   },
   {
     id: 'witzend-eight',
     title: 'Even eight',
-    feat: 'End a Witzend battle at exactly 8, still in the fight.',
-    objective: 'Reach leader strength 5.',
+    feat: 'End a battle in Witzend with exactly 8 strength.',
+    objective: 'Have a leader of strength 5 or more.',
   },
   {
     id: 'long-draw',
     title: 'Long draw',
-    feat: 'End a battle with 4 or more active chips.',
-    objective: 'Own 6 or more creatures and red rooks.',
+    feat: 'End a battle with 4 or more chips in your row.',
+    objective: 'Own 6 or more creatures and red rooks together.',
   },
   {
     id: 'shield-rest',
     title: 'Untouched guard',
-    feat: 'End a battle unbust, shield unused, with 3 or more active chips.',
-    objective: 'Finish with 1 or fewer shards.',
+    feat: 'End a battle with a whole shield and 3 or more chips in your row.',
+    objective: 'Have 1 shard or none at the end.',
   },
   {
     id: 'castle-hold',
     title: 'Held ground',
-    feat: 'End a battle unbust in a region where you already had a castle.',
-    objective: 'Raise castle value to 5.',
+    feat: 'Fight where you already have a castle, without being out at the end.',
+    objective: 'Your castles count 5 points or more each.',
   },
 ];
 
 export const WONDERS: WonderCard[] = [
-  { id: 'walrus', name: 'Walrus', kind: 'figure', strength: 2, blurb: 'Win this battle: gain 3 extra VP.', end: 'win3' },
-  { id: 'gryphon', name: 'Gryphon', kind: 'figure', strength: 2, blurb: 'If you do not bust: gain 1 VP.', end: 'nobust1' },
-  {
-    id: 'hare',
-    name: 'March Hare',
-    kind: 'figure',
-    strength: 1,
-    blurb: 'If you do not bust: place 1 supporter here.',
-    end: 'supporter',
-  },
-  {
-    id: 'dodo',
-    name: 'Dodo',
-    kind: 'figure',
-    strength: 2,
-    blurb: 'If you halt: discard 1 shard.',
-    end: 'halt-shard',
-  },
-  {
-    id: 'rabbit',
-    name: 'White Rabbit',
-    kind: 'figure',
-    strength: 1,
-    blurb: 'If you end on a forge space: take 2.',
-    end: 'forge-mark2',
-  },
-  {
-    id: 'carpenter',
-    name: 'Carpenter',
-    kind: 'figure',
-    strength: 2,
-    blurb: 'If you win: gain a forge chip.',
-    end: 'win-forge',
-  },
-  { id: 'dormouse', name: 'Dormouse', kind: 'chips', strength: 1, blurb: 'Two chips. No extra trick.' },
-  { id: 'lizard', name: 'Bill the Lizard', kind: 'chips', strength: 2, blurb: 'Two chips of strength 2.' },
+  { id: 'walrus', name: 'Walrus', kind: 'figure', strength: 2, blurb: 'If you win where he stands: 3 more points.', end: 'win3' },
+  { id: 'gryphon', name: 'Gryphon', kind: 'figure', strength: 2, blurb: 'If you are not out where he stands: 1 more point.', end: 'nobust1' },
+  { id: 'hare', name: 'March Hare', kind: 'figure', strength: 1, blurb: 'If you are not out where he stands: 1 more supporter there.', end: 'supporter' },
+  { id: 'dodo', name: 'Humpty Dumpty', kind: 'figure', strength: 2, blurb: 'If you stop where he stands: 1 shard goes away.', end: 'halt-shard' },
+  { id: 'rabbit', name: 'White Rabbit', kind: 'figure', strength: 1, blurb: 'If you end on a gold space where he stands: 2 more points.', end: 'forge-mark2' },
+  { id: 'carpenter', name: 'Carpenter', kind: 'figure', strength: 2, blurb: 'If you win where he stands: a forge chip.', end: 'win-forge' },
+  { id: 'dormouse', name: 'Dormouse', kind: 'chips', strength: 1, blurb: 'Two chips of strength 1 for your bag.' },
+  { id: 'lizard', name: 'Caterpillar', kind: 'chips', strength: 2, blurb: 'Two chips of strength 2 for your bag.' },
 ];
 
 export const TILES: [number, number, number][] = [
@@ -188,51 +180,49 @@ export function wonderById(id: string): WonderCard | undefined {
   return WONDERS.find((w) => w.id === id);
 }
 
+/** In a sentence: "the Walrus", "Humpty Dumpty". */
+export const wonderText = (id: string): string => (id === 'dodo' ? '' : 'the ') + (wonderById(id)?.name ?? 'Wonderlandian');
+
 export function questById(id: string): QuestDef | undefined {
   return QUESTS.find((q) => q.id === id);
 }
 
-export function rewardLabel(reward: Reward): string {
+/** With a real minus, which can be seen. */
+export const num = (n: number): string => String(n).replace('-', '−');
+export const count = (n: number, one: string): string => `${num(n)} ${one}${Math.abs(n) === 1 ? '' : 's'}`;
+
+/** What a cup gives: "1 supporter", "a weak rose". */
+export function rewardText(reward: Reward): string {
   switch (reward.kind) {
     case 'supporters':
-      return `Place ${reward.n} supporter${reward.n === 1 ? '' : 's'}`;
+      return count(reward.n, 'supporter');
     case 'shards':
-      return 'Roll the shard die';
+      return 'a roll for shards';
     case 'castle':
-      return 'Place a castle';
+      return 'a castle';
     case 'leader':
-      return 'Leader +1 (or discard a shard at 6)';
+      return 'a stronger leader (+1)';
     case 'quest':
-      return 'Draw a quest';
+      return 'a secret quest';
     case 'quest-pick':
-      return 'Draw 2 quests, keep 1';
+      return 'one of two secret quests';
     case 'madness-out':
-      return 'Remove a madness chip from your bag';
+      return '1 Madness chip less in the bag';
     case 'unlock':
-      return 'Unlock a table ability';
+      return 'a new skill';
     case 'wonder':
-      return 'Take a face-up wonder';
+      return 'a Wonderlandian';
     case 'ally':
-      return `Gain a ${reward.tier} ${ALLY_NAME[reward.ally].toLowerCase()}`;
+      return `a ${reward.tier} ${ALLY_NAME[reward.ally].toLowerCase()}`;
     case 'forge':
-      return 'Gain a forge chip';
-    default:
-      return 'Reward';
+      return 'a forge chip';
   }
 }
 
-export function cardSummary(card: TeaCard): string {
-  const parts = card.fixed.map(rewardLabel);
-  if (card.choice) {
-    parts.push(
-      `Choose ${card.choice[0].map(rewardLabel).join(', ') || 'nothing'} / ${card.choice[1].map(rewardLabel).join(', ') || 'nothing'}`
-    );
-  }
-  if (card.corrupt) {
-    parts.push(`Optional shards plus ${card.corrupt.map(rewardLabel).join(', ')}`);
-  }
-  return parts.join(' · ');
-}
+/** "1 supporter, 2 more supporters and a weak rose": every group goes to a region of its own. */
+export const rewardsText = (rewards: readonly Reward[]): string => listNames(rewards.map((reward, i) => (
+  reward.kind === 'supporters' && rewards.slice(0, i).some(({ kind }) => kind === 'supporters') ? count(reward.n, 'more supporter') : rewardText(reward)
+)));
 
 function card(
   round: number,

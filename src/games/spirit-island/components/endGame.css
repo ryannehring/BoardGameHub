@@ -1,0 +1,27 @@
+/* The result. In em, so that the TV only needs larger letters. */
+dialog.si-end { width: min(100vw - 16px, 34em); max-width: none; max-height: calc(100dvh - 16px); padding: 0; border: 2px solid #b59457; border-radius: 18px; background: none; color: #f6eed9; font: 500 16px/1.45 var(--si-ui, Inter, sans-serif); overflow-y: auto; overscroll-behavior: contain; }
+dialog.si-end::backdrop { background: #06121699; }
+dialog.si-end:has([data-tv]) { width: min(92vw, 46em); font-size: clamp(16px, .75vw + 1.05vh, 48px); }
+.si-end-page { display: grid; justify-items: center; gap: .8em; padding: 1.3em 1.2em 1.2em; text-align: center; background: linear-gradient(#33211b, #17100e); animation: si-end-in .7s ease-out; }
+.si-end-page[data-won='true'] { background: linear-gradient(#1f4a35, #0e211c); }
+.si-end-page h2 { margin: 0; font: 700 2.1em/1.1 var(--si-display, Georgia, serif); color: #ffd9b8; text-wrap: balance; }
+.si-end-page[data-won='true'] h2 { color: #d9f7c6; }
+.si-end-page > p { margin: 0; max-width: 30em; font-size: 1.1em; text-wrap: balance; }
+.si-end-spirits { display: flex; flex-wrap: wrap; justify-content: center; gap: .6em 1.1em; }
+.si-end-spirits figure { display: grid; justify-items: center; gap: .3em; width: 7em; margin: 0; }
+.si-end-spirits img { width: 4.6em; height: 4.6em; border: 3px solid var(--spirit-color); border-radius: 50%; object-fit: cover; }
+.si-end-page[data-won='false'] .si-end-spirits img { filter: grayscale(.75) brightness(.75); }
+.si-end-spirits figcaption { display: grid; line-height: 1.2; }
+.si-end-spirits small { font-size: .82em; color: #dccfae; }
+.si-end-page > ul { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em 1.1em; margin: 0; padding: .7em .9em; list-style: none; border-radius: .7em; background: #0000002e; }
+.si-end-page > ul li { display: inline-flex; align-items: center; gap: .35em; }
+.si-end-page > ul img { width: 1.5em; height: 1.5em; object-fit: contain; }
+.si-end-page .tc-next { width: 100%; }
+.si-end-look { display: inline-flex; align-items: center; gap: .45em; min-height: 44px; padding: 0 1em; border-radius: .6em; color: #f0e2bd; font-size: 1em; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+@media (max-height: 480px) {
+  .si-end-page { gap: .5em; padding: .8em 1em; }
+  .si-end-spirits img { width: 2.8em; height: 2.8em; }
+  .si-end-page h2 { font-size: 1.6em; }
+}
+@keyframes si-end-in { from { opacity: 0; transform: translateY(1em); } }
+@media (prefers-reduced-motion: reduce) { .si-end-page { animation: none; } }

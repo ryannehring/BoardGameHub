@@ -69,18 +69,27 @@
 .pl-segment button:disabled { cursor: default; }
 
 /* Waiting room */
+.pl-root .bgh-jb-card { border: 2px solid #ffffff24; background: var(--panel); box-shadow: none; }
+.pl-root .bgh-jb-card :is(.bgh-jb-title, .bgh-jb-sub) { font-family: inherit; color: #fff; }
+.pl-root .bgh-jb-title { font-size: 20px; font-weight: 900; }
+.pl-root .bgh-jb-sub { font-size: 15px; }
+.pl-root :is(.bgh-jb-code, .bgh-jb-kicker) { color: var(--a); text-shadow: none; }
+.pl-root .bgh-jb-copy-btn { min-height: 44px; padding: 6px 15px; border: 2px solid #ffffff4d; border-radius: 13px; background: var(--raised); color: #fff; font-size: 15px; }
+.pl-root .is-compact .bgh-jb-copy-btn { padding-inline: 8px; white-space: nowrap; }
+.pl-root .bgh-jb-copy-btn.is-send { border-color: transparent; background: var(--a); color: var(--ai); }
 .pl-lobby { display: flex; flex-direction: column; }
 .pl-lobby > .pl-error { margin: 10px 14px 0; }
 .pl-cols { flex: 1; display: grid; gap: 22px; align-content: start; width: min(1080px, 100%); margin: 0 auto; padding: 14px; }
 .pl-lobby:not([data-step]) > .pl-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 22px; }
 .pl-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
-.pl-learn { display: grid; gap: 10px; min-width: 0; }
+.pl-learn { display: grid; gap: 10px; align-content: start; min-width: 0; }
 .pl-learn h2 { font-size: 20px; }
 .pl-people h2 { font-size: 16px; }
 .pl-people ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
 .pl-people li { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 4px 13px 4px 6px; border-radius: 30px; background: var(--panel); border: 2px solid #ffffff24; font-weight: 800; }
 .pl-people li[data-me] { border-color: var(--a); }
 .pl-people li > svg { color: #8ff0b3; }
+.pl-people li[data-away] { border-style: dashed; color: #cfd6e4; }
 .pl-people s { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px dashed #ffffff5c; text-decoration: none; }
 .pl-people s[data-ready] { border: 0; background: #8ff0b3; color: #0f2a1a; }
 .pl-people li > button { display: grid; place-items: center; width: 34px; height: 34px; margin-right: -9px; border: 0; border-radius: 50%; background: #ffffff1c; color: #fff; cursor: pointer; }

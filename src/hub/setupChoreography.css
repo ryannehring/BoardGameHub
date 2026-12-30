@@ -73,10 +73,14 @@
 .hub-setup-toast {
   position: fixed;
   top: 72px;
-  left: 50%;
-  transform: translateX(-50%);
+  /* Centered by margins: the slide animation owns the transform. */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100vw - 16px);
+  margin-inline: auto;
   z-index: 65;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 12px 8px 14px;
@@ -155,6 +159,27 @@
   font-weight: 800;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease;
+}
+
+@media (pointer: coarse) {
+  .hub-setup-toast {
+    font-size: 14px;
+  }
+
+  .hub-setup-toast-label {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .hub-setup-toast-bar {
+    width: 100%;
+  }
+
+  .hub-setup-skip-btn {
+    min-height: 40px;
+    padding-inline: 14px;
+    font-size: 14px;
+  }
 }
 
 .hub-setup-skip-btn:hover {

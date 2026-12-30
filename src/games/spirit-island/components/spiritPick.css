@@ -1,0 +1,102 @@
+/* Choosing a spirit: in the waiting room, on the first page and on top of both. */
+.si-pick { display: grid; gap: 9px; min-width: 0; color: #f4efe0; font: 500 16px/1.35 'Inter', system-ui, sans-serif; text-align: left; }
+.si-pick, .si-pick * { box-sizing: border-box; }
+.si-pick :is(h2, p, ul) { margin: 0; padding: 0; list-style: none; }
+.si-pick h2 { font: 800 17px/1.25 'Inter', system-ui, sans-serif; letter-spacing: 0; color: inherit; }
+.si-pick p { font-size: 15px; color: #cfdbd2; }
+.si-pick ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 8px; }
+.si-pick li > button {
+  display: flex; align-items: center; gap: 11px; width: 100%; height: 100%; min-height: 84px; padding: 8px 11px 8px 8px; border: 2px solid #ffffff2e; border-radius: 15px;
+  background: #1c302b; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.si-pick li > button:hover:not(:disabled) { background: #27423a; }
+.si-pick li > button > img { flex: none; width: 60px; height: 66px; border-radius: 11px; border: 2px solid var(--spirit-color); object-fit: cover; object-position: 50% 32%; }
+.si-pick li > button > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.si-pick b { font-size: 16px; font-weight: 800; line-height: 1.2; }
+.si-pick small { font-size: 14.5px; line-height: 1.3; color: #dbe5dd; }
+.si-pick em { font-size: 13.5px; font-style: normal; font-weight: 700; color: #9fe3b4; }
+.si-pick li > button[aria-pressed='true'] { border-color: #9fe3b4; background: #24523f; box-shadow: inset 0 0 0 1px #9fe3b4; }
+.si-pick li > button > svg { flex: none; color: #9fe3b4; }
+.si-pick li > button:disabled { cursor: default; filter: saturate(.35); background: #1c2523; }
+.si-pick li > button:disabled em { color: #ffd59a; }
+.si-pick-more { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 6px 12px; border: 2px dashed #ffffff40; border-radius: 14px; background: none; color: inherit; font: 700 15px/1.25 'Inter', system-ui, sans-serif; cursor: pointer; }
+.si-pick > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 340px; }
+.si-pick > div > button { min-height: 46px; border: 2px solid #ffffff38; border-radius: 12px; background: #1c302b; color: inherit; font: 800 18px/1 'Inter', system-ui, sans-serif; cursor: pointer; }
+.si-pick > div > button[aria-pressed='true'] { border-color: #9fe3b4; background: #24523f; }
+.si-pick > div > button:disabled { opacity: .45; text-decoration: line-through; cursor: default; }
+.si-pick button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.si-pick-rules { padding: 9px 12px; border-radius: 12px; background: #ffffff14; font-size: 15px; }
+/* Desktop waiting room: keep spirits, boards, player list (with Remove), and invite card above the sticky footer. */
+.si-room .pl-people li > button { width: 40px; height: 40px; margin-right: -10px; }
+.si-room .pl-lobby:not([data-step]) > .pl-cols { width: min(1160px, 100%); gap: 18px; padding: 10px 14px; }
+.si-room .pl-lobby:not([data-step]) .pl-col { gap: 10px; }
+.si-room .pl-lobby:not([data-step]) .si-pick-all { gap: 10px; }
+.si-room .pl-lobby:not([data-step]) .si-pick { gap: 6px; }
+.si-room .pl-lobby:not([data-step]) .si-pick ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.si-room .pl-lobby:not([data-step]) .si-pick li > button { min-height: 66px; gap: 8px; padding: 5px 8px 5px 6px; }
+.si-room .pl-lobby:not([data-step]) .si-pick li > button > img { width: 44px; height: 50px; border-radius: 8px; }
+.si-room .pl-lobby:not([data-step]) .si-pick b { font-size: 14.5px; }
+.si-room .pl-lobby:not([data-step]) .si-pick small { font-size: 12.5px; line-height: 1.2; }
+.si-room .pl-lobby:not([data-step]) .si-pick em { font-size: 12px; }
+.si-room .pl-lobby:not([data-step]) .si-pick-more { min-height: 40px; font-size: 14px; }
+.si-room .pl-lobby:not([data-step]) .si-pick > div > button { min-height: 42px; }
+.si-room .pl-lobby:not([data-step]) .si-pick p { font-size: 13.5px; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-card { gap: 12px; padding: 8px 12px; align-items: center; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-qr-wrap { width: auto; flex: none; padding: 6px; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-qr-wrap > :first-child { width: 108px !important; height: 108px !important; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-details { gap: 3px; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-kicker,
+.si-room .pl-lobby:not([data-step]) .bgh-jb-sub { font-size: 12.5px; line-height: 1.25; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-title { font-size: 17px; }
+.si-room .pl-lobby:not([data-step]) .bgh-jb-code-row { margin: 0; }
+.si-room .pl-lobby:not([data-step]) .pl-go { padding: 8px 14px; }
+.si-room .pl-lobby:not([data-step]) .pl-go > .pl-btn { min-height: 50px; }
+
+/* The same on top of a page, for somebody who comes back with a name but without a spirit. */
+.si-choose { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #0f1f1c; }
+.si-choose > div { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 20px; width: min(100%, 940px); margin: 0 auto; padding: 16px 14px 24px; }
+.si-choose > footer { padding: 11px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 2px solid #ffffff2e; background: #0a1614; }
+.si-choose > footer > button { display: block; width: 100%; max-width: 560px; min-height: 58px; margin: 0 auto; border: 0; border-radius: 14px; background: #8fd19e; color: #0c1f14; font: 900 18px/1.2 'Inter', system-ui, sans-serif; cursor: pointer; }
+.si-choose > footer > button:disabled { background: #3a4a44; color: #dfe8e2; cursor: default; }
+
+/* What the host decides. */
+.si-options { border: 2px solid #ffffff2e; border-radius: 14px; background: #ffffff0d; color: #f4efe0; font: 500 16px/1.4 'Inter', system-ui, sans-serif; text-align: left; }
+.si-options, .si-options * { box-sizing: border-box; }
+.si-options > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 9px 14px; cursor: pointer; list-style: none; }
+.si-options > summary::-webkit-details-marker { display: none; }
+.si-options > summary > span { display: grid; }
+.si-options > summary small { font-size: 14.5px; color: #cfdbd2; }
+.si-options > summary > svg { flex: none; transition: transform .2s; }
+.si-options[open] > summary > svg { transform: rotate(180deg); }
+.si-options > div { display: grid; gap: 14px; padding: 4px 14px 15px; }
+.si-options > div > label, .si-options > div > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; font-weight: 800; cursor: pointer; }
+.si-options small { grid-column: 1 / -1; font-size: 14.5px; font-weight: 500; line-height: 1.35; color: #cfdbd2; }
+.si-options input[type='checkbox'] { width: 26px; height: 26px; margin: 0; accent-color: #8fd19e; cursor: pointer; }
+.si-options select { grid-column: 1 / -1; width: 100%; min-height: 46px; padding: 6px 12px; border: 2px solid #ffffff4d; border-radius: 12px; background: #142823; color: #fff; font: 700 16px/1.2 'Inter', system-ui, sans-serif; }
+.si-options details { grid-column: 1 / -1; font-size: 14.5px; font-weight: 500; }
+.si-options details > summary { min-height: 40px; align-content: center; cursor: pointer; }
+.si-options details > ul { margin: 0; padding-left: 20px; }
+@media (min-width: 1000px) {
+  .bgh-tv-lobby-options:has(> .si-options) { padding: 0; border: 0; background: none; }
+  .bgh-tv-lobby-options > .si-options { background: #161c23f2; }
+  .bgh-tv-lobby-options > .si-options > div { grid-template-columns: 1fr 1fr; gap: 14px 34px; }
+}
+.si-pick-all { display: grid; gap: 18px; min-width: 0; }
+.si-lost { position: relative; z-index: 2; margin: 0; padding: 12px 16px; background: #7a4a12; color: #fff; font: 700 16px/1.35 'Inter', system-ui, sans-serif; text-align: center; }
+
+/* The first page. */
+.si-first { display: grid; gap: 14px; max-width: 1000px; }
+.si-first > .si-setup-hero { margin: 0; }
+.si-first > .si-setup-hero > .tc-help { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; font-size: 19px; }
+.si-first-error { margin: 0; padding: 11px 15px; border: 1px solid #fca5a5; border-radius: 12px; background: #7f1d1d; color: #fff; font-weight: 700; }
+.si-first-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.wp-card .si-first-count button { min-height: 46px; min-width: 52px; border: 0; border-radius: 0; }
+.wp-card .si-first-count button[aria-pressed='true'] { background: var(--go); color: #1a1408; }
+.si-first-player { display: grid; gap: 8px; }
+.wp-card .si-first-player > button { display: flex; align-items: center; gap: 12px; padding: 7px 14px 7px 7px; border-color: #ffffff38; text-align: left; font-weight: 500; }
+.si-first-player > button > img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; }
+.si-first-player > button > span { flex: 1; display: grid; min-width: 0; }
+.si-first-player small { font-size: 14.5px; line-height: 1.3; }
+.si-first-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.si-first-foot > .btn { min-height: 44px; }
+@container (min-width: 700px) { .si-first-player { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: end; } .wp-card .si-first-player > button { min-height: 62px; } }

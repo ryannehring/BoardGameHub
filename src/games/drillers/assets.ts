@@ -54,7 +54,3 @@ export const DRILLERS_ASSETS = {
     purple: '/assets/drillers/mechs/mech-purple.webp',
   } satisfies Record<MechColor, string>,
 } as const;
-
-export function getDrillerCardArtUrl(cardId: string): string | undefined {
-  return DRILLERS_ASSETS.cards[cardId];
-}

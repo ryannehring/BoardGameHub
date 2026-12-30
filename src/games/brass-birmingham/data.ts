@@ -34,69 +34,92 @@ export const INDUSTRY_META: Record<
   IndustryType,
   {
     label: string;
-    shortLabel: string;
+    many: string;
+    /** What it makes. */
+    goods: string;
     color: string;
     bg: string;
     sellable: boolean;
-    resourceName: string;
     description: string;
   }
 > = {
   cotton: {
-    label: 'Cotton Mill',
-    shortLabel: 'Cotton',
+    label: 'Cotton mill',
+    many: 'cotton mills',
+    goods: 'cotton',
     color: '#6ca6e8',
     bg: 'rgba(42, 82, 138, 0.32)',
     sellable: true,
-    resourceName: 'Cotton',
-    description: 'High-VP textile mill. Flip via a Sell action connected to a Cotton or Wild Merchant (requires Beer).',
+    description: 'Turns over when you sell its cotton in a merchant town that buys it. For that you need 1 beer.',
   },
   coal: {
-    label: 'Coal Mine',
-    shortLabel: 'Coal',
+    label: 'Coal mine',
+    many: 'coal mines',
+    goods: 'coal',
     color: '#9ca3af',
     bg: 'rgba(34, 38, 46, 0.65)',
     sellable: false,
-    resourceName: 'Coal',
-    description: 'Produces Coal cubes & strong early income. Auto-sells to the Coal Market if connected to any Merchant, and flips when emptied.',
+    description: 'Gives its coal to everybody who is connected to it, and turns over when it is empty. If it is connected to a merchant town when you build it, the market buys coal from you at once.',
   },
   iron: {
-    label: 'Iron Works',
-    shortLabel: 'Iron',
+    label: 'Iron works',
+    many: 'iron works',
+    goods: 'iron',
     color: '#e87d3e',
     bg: 'rgba(168, 74, 24, 0.34)',
     sellable: false,
-    resourceName: 'Iron',
-    description: 'Produces Iron cubes usable anywhere on the board. Auto-sells to the Iron Market immediately on build, and flips when emptied.',
+    description: 'Gives its iron to everybody on the map, without any link, and turns over when it is empty. The market buys iron from you as soon as you build it.',
   },
   manufacturer: {
     label: 'Manufacturer',
-    shortLabel: 'Mfg',
+    many: 'manufacturers',
+    goods: 'goods',
     color: '#e2ae48',
     bg: 'rgba(150, 104, 22, 0.32)',
     sellable: true,
-    resourceName: 'Goods',
-    description: 'Versatile 8-level manufactured goods workshop. Flip via a Sell action to a Goods or Wild Merchant (requires Beer).',
+    description: 'Turns over when you sell its goods in a merchant town that buys them. Levels III and VII need no beer for it.',
   },
   pottery: {
     label: 'Pottery',
-    shortLabel: 'Pottery',
+    many: 'potteries',
+    goods: 'pottery',
     color: '#b77de6',
     bg: 'rgba(104, 52, 146, 0.34)',
     sellable: true,
-    resourceName: 'Pottery',
-    description: 'Massive endgame VP powerhouse (up to 20 VP!). L1 & L3 have the lightbulb icon and cannot be Developed away.',
+    description: 'Expensive, but it brings the most points: 10, 11 and 20 for levels I, III and V. Turns over when you sell the pottery. A tile with a light bulb cannot be developed away.',
   },
   brewery: {
     label: 'Brewery',
-    shortLabel: 'Brewery',
+    many: 'breweries',
+    goods: 'beer',
     color: '#5ec282',
     bg: 'rgba(36, 114, 68, 0.32)',
     sellable: false,
-    resourceName: 'Beer',
-    description: 'Produces 1 Beer barrel in Canal Era (2 in Rail Era). Fuels Sales and Double Rails; flips automatically when its last barrel is drunk.',
+    description: 'Its beer is needed for selling, and for two railways at once. It turns over when the last barrel is gone.',
   },
 };
+
+/** The levels as they are printed on the tiles. */
+export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+
+/** "level II cotton mill", for the middle of a sentence. */
+export const tileName = (type: IndustryType, level: number): string => `level ${ROMAN[level]} ${INDUSTRY_META[type].label.toLowerCase()}`;
+/** "Cotton mill II", for a label. */
+export const tileTitle = (type: IndustryType, level: number): string => `${INDUSTRY_META[type].label} ${ROMAN[level]}`;
+
+/** What a card is good for: "Dudley", "Coal mine", "Any city". */
+export function cardName(card: CardDef): string {
+  if (card.kind === 'wild-location') return 'Any city';
+  if (card.kind === 'wild-industry') return 'Any building';
+  if (card.industryMatch === 'cotton-manufacturer') return 'Cotton mill or manufacturer';
+  return card.industryMatch ? INDUSTRY_META[card.industryMatch].label : card.name;
+}
+
+/** In a sentence about who gives it away: "the card Dudley", "the joker for any city". */
+export const cardPhrase = (card: CardDef): string =>
+  card.kind.startsWith('wild') ? `the joker for ${cardName(card).toLowerCase()}` : `the card ${cardName(card)}`;
+/** In a list of what something costs: "card Dudley". */
+export const cardNote = (card: CardDef): string => cardPhrase(card).replace('the card', 'card');
 
 export const ALL_INDUSTRY_TYPES: readonly IndustryType[] = [
   'cotton',
@@ -149,8 +172,8 @@ export const INDUSTRY_TILES: Record<IndustryType, readonly IndustryTileDef[]> = 
   brewery: [
     { id: 'brewery-1', type: 'brewery', level: 1, copies: 2, cost: 5, coalCost: 0, ironCost: 1, resourceProduced: 1, railEraResourceProduced: 1, beerToSell: 0, vp: 4, incomeSteps: 4, linkVp: 2, canalOnly: true },
     { id: 'brewery-2', type: 'brewery', level: 2, copies: 2, cost: 7, coalCost: 0, ironCost: 1, resourceProduced: 1, railEraResourceProduced: 2, beerToSell: 0, vp: 5, incomeSteps: 5, linkVp: 2 },
-    { id: 'brewery-3', type: 'brewery', level: 3, copies: 2, cost: 9, coalCost: 0, ironCost: 1, resourceProduced: 1, railEraResourceProduced: 2, beerToSell: 0, vp: 5, incomeSteps: 5, linkVp: 2 },
-    { id: 'brewery-4', type: 'brewery', level: 4, copies: 1, cost: 9, coalCost: 0, ironCost: 1, resourceProduced: 2, railEraResourceProduced: 2, beerToSell: 0, vp: 7, incomeSteps: 5, linkVp: 2, railOnly: true },
+    { id: 'brewery-3', type: 'brewery', level: 3, copies: 2, cost: 9, coalCost: 0, ironCost: 1, resourceProduced: 1, railEraResourceProduced: 2, beerToSell: 0, vp: 7, incomeSteps: 5, linkVp: 2 },
+    { id: 'brewery-4', type: 'brewery', level: 4, copies: 1, cost: 9, coalCost: 0, ironCost: 1, resourceProduced: 2, railEraResourceProduced: 2, beerToSell: 0, vp: 10, incomeSteps: 5, linkVp: 2, railOnly: true },
   ],
 };
 
@@ -189,7 +212,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     slots: [],
     merchantSlotCount: 2,
     merchantBonus: 'vp3',
-    merchantBonusLabel: '+3 VP',
+    merchantBonusLabel: '+3 points',
     merchantMinPlayers: 4,
   },
   {
@@ -197,12 +220,12 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Shrewsbury',
     isMerchant: true,
     region: 'merchant',
-    x: 108,
+    x: 83,
     y: 365,
     slots: [],
     merchantSlotCount: 1,
     merchantBonus: 'vp4',
-    merchantBonusLabel: '+4 VP',
+    merchantBonusLabel: '+4 points',
     merchantMinPlayers: 2,
   },
   {
@@ -215,7 +238,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     slots: [],
     merchantSlotCount: 2,
     merchantBonus: 'develop',
-    merchantBonusLabel: 'Free Develop',
+    merchantBonusLabel: 'Free develop',
     merchantMinPlayers: 2,
   },
   {
@@ -223,12 +246,12 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Oxford',
     isMerchant: true,
     region: 'merchant',
-    x: 928,
+    x: 908,
     y: 604,
     slots: [],
     merchantSlotCount: 2,
     merchantBonus: 'income2',
-    merchantBonusLabel: '+2 Income',
+    merchantBonusLabel: 'More income',
     merchantMinPlayers: 2,
   },
 
@@ -276,7 +299,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     y: 210,
     slots: [
       { slotIndex: 0, allowed: ['cotton', 'brewery'] },
-      { slotIndex: 1, allowed: ['coal'] },
+      { slotIndex: 1, allowed: ['manufacturer', 'coal'] },
     ],
   },
   {
@@ -331,8 +354,8 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Cannock Farm',
     isFarmBrewery: true,
     region: 'red',
-    x: 658,
-    y: 286,
+    x: 670,
+    y: 282,
     slots: [{ slotIndex: 0, allowed: ['brewery'] }],
   },
   {
@@ -362,7 +385,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Coalbrookdale',
     region: 'red',
     x: 248,
-    y: 372,
+    y: 356,
     slots: [
       { slotIndex: 0, allowed: ['iron', 'brewery'] },
       { slotIndex: 1, allowed: ['iron'] },
@@ -384,7 +407,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     id: 'walsall',
     name: 'Walsall',
     region: 'yellow',
-    x: 644,
+    x: 640,
     y: 418,
     slots: [
       { slotIndex: 0, allowed: ['iron', 'manufacturer'] },
@@ -396,7 +419,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Nuneaton',
     region: 'purple',
     x: 1028,
-    y: 422,
+    y: 415,
     slots: [
       { slotIndex: 0, allowed: ['manufacturer', 'brewery'] },
       { slotIndex: 1, allowed: ['cotton', 'coal'] },
@@ -419,7 +442,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     id: 'birmingham',
     name: 'Birmingham',
     region: 'purple',
-    x: 734,
+    x: 743,
     y: 492,
     slots: [
       { slotIndex: 0, allowed: ['cotton', 'manufacturer'] },
@@ -433,7 +456,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Coventry',
     region: 'purple',
     x: 992,
-    y: 512,
+    y: 496,
     slots: [
       { slotIndex: 0, allowed: ['pottery'] },
       { slotIndex: 1, allowed: ['manufacturer', 'coal'] },
@@ -445,7 +468,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Kidderminster',
     region: 'red',
     x: 312,
-    y: 476,
+    y: 471,
     slots: [
       { slotIndex: 0, allowed: ['cotton', 'coal'] },
       { slotIndex: 1, allowed: ['cotton'] },
@@ -456,8 +479,8 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Severn Farm',
     isFarmBrewery: true,
     region: 'red',
-    x: 158,
-    y: 514,
+    x: 120,
+    y: 506,
     slots: [{ slotIndex: 0, allowed: ['brewery'] }],
   },
   {
@@ -465,7 +488,7 @@ export const LOCATIONS: readonly LocationDef[] = [
     name: 'Worcester',
     region: 'red',
     x: 404,
-    y: 544,
+    y: 548,
     slots: [
       { slotIndex: 0, allowed: ['cotton'] },
       { slotIndex: 1, allowed: ['cotton'] },
@@ -502,13 +525,14 @@ export const LINK_EDGES: readonly LinkEdgeDef[] = [
   { id: 'e-stone-uttoxeter', from: 'stone', to: 'uttoxeter', modes: ['rail'] },
   { id: 'e-uttoxeter-derby', from: 'uttoxeter', to: 'derby', modes: ['rail'] },
   { id: 'e-stone-stafford', from: 'stone', to: 'stafford', modes: ['canal', 'rail'] },
-  { id: 'e-stone-burton', from: 'stone', to: 'burton', modes: ['canal'] },
+  { id: 'e-stone-burton', from: 'stone', to: 'burton', modes: ['canal', 'rail'] },
   { id: 'e-derby-burton', from: 'derby', to: 'burton', modes: ['canal', 'rail'] },
 
   // Central Midlands
   { id: 'e-stafford-cannock', from: 'stafford', to: 'cannock', modes: ['canal', 'rail'] },
   { id: 'e-cannock-farm-cannock', from: 'cannock', to: 'farm-cannock', modes: ['canal', 'rail'] },
-  { id: 'e-cannock-burton', from: 'cannock', to: 'burton', modes: ['canal'] },
+  { id: 'e-cannock-burton', from: 'cannock', to: 'burton', modes: ['rail'] },
+  { id: 'e-burton-walsall', from: 'burton', to: 'walsall', modes: ['canal'] },
   { id: 'e-cannock-walsall', from: 'cannock', to: 'walsall', modes: ['canal', 'rail'] },
   { id: 'e-cannock-wolverhampton', from: 'cannock', to: 'wolverhampton', modes: ['canal', 'rail'] },
   { id: 'e-burton-tamworth', from: 'burton', to: 'tamworth', modes: ['canal', 'rail'] },
@@ -516,7 +540,7 @@ export const LINK_EDGES: readonly LinkEdgeDef[] = [
   { id: 'e-tamworth-nuneaton', from: 'tamworth', to: 'nuneaton', modes: ['canal', 'rail'] },
   { id: 'e-tamworth-birmingham', from: 'tamworth', to: 'birmingham', modes: ['canal', 'rail'] },
   { id: 'e-nuneaton-birmingham', from: 'nuneaton', to: 'birmingham', modes: ['rail'] },
-  { id: 'e-nuneaton-coventry', from: 'nuneaton', to: 'coventry', modes: ['canal', 'rail'] },
+  { id: 'e-nuneaton-coventry', from: 'nuneaton', to: 'coventry', modes: ['rail'] },
 
   // West & Black Country
   { id: 'e-shrewsbury-coalbrookdale', from: 'shrewsbury', to: 'coalbrookdale', modes: ['canal', 'rail'] },
@@ -531,20 +555,29 @@ export const LINK_EDGES: readonly LinkEdgeDef[] = [
   // South & Merchants
   { id: 'e-birmingham-coventry', from: 'birmingham', to: 'coventry', modes: ['canal', 'rail'] },
   { id: 'e-birmingham-oxford', from: 'birmingham', to: 'oxford', modes: ['canal', 'rail'] },
-  { id: 'e-coventry-oxford', from: 'coventry', to: 'oxford', modes: ['rail'] },
   { id: 'e-birmingham-redditch', from: 'birmingham', to: 'redditch', modes: ['rail'] },
   { id: 'e-birmingham-worcester', from: 'birmingham', to: 'worcester', modes: ['canal', 'rail'] },
   { id: 'e-redditch-oxford', from: 'redditch', to: 'oxford', modes: ['canal', 'rail'] },
-  { id: 'e-redditch-gloucester', from: 'redditch', to: 'gloucester', modes: ['canal'] },
-  { id: 'e-kidderminster-worcester', from: 'kidderminster', to: 'worcester', modes: ['canal', 'rail'] },
-  { id: 'e-kidderminster-farm-worcester', from: 'kidderminster', to: 'farm-worcester', modes: ['canal', 'rail'] },
-  { id: 'e-worcester-farm-worcester', from: 'worcester', to: 'farm-worcester', modes: ['canal', 'rail'] },
+  { id: 'e-redditch-gloucester', from: 'redditch', to: 'gloucester', modes: ['canal', 'rail'] },
+  { id: 'e-kidderminster-worcester', from: 'kidderminster', to: 'worcester', via: 'farm-worcester', modes: ['canal', 'rail'] },
   { id: 'e-worcester-gloucester', from: 'worcester', to: 'gloucester', modes: ['canal', 'rail'] },
 ];
 
+/** Links that matches saved before the map was corrected may still hold. */
+const FORMER_LINK_EDGES: readonly LinkEdgeDef[] = [
+  { id: 'e-coventry-oxford', from: 'coventry', to: 'oxford', modes: ['rail'] },
+  { id: 'e-kidderminster-farm-worcester', from: 'kidderminster', to: 'farm-worcester', modes: ['canal', 'rail'] },
+  { id: 'e-worcester-farm-worcester', from: 'worcester', to: 'farm-worcester', modes: ['canal', 'rail'] },
+];
+
 export const EDGE_BY_ID: Record<string, LinkEdgeDef> = Object.fromEntries(
-  LINK_EDGES.map((e) => [e.id, e])
+  [...LINK_EDGES, ...FORMER_LINK_EDGES].map((e) => [e.id, e])
 );
+
+/** Every place a link joins: two, or three where it passes the brewery farm. */
+export function edgeEnds(edge: LinkEdgeDef): string[] {
+  return edge.via ? [edge.from, edge.to, edge.via] : [edge.from, edge.to];
+}
 
 /**
  * Merchant Tile pools by player count:
@@ -553,9 +586,9 @@ export const EDGE_BY_ID: Record<string, LinkEdgeDef> = Object.fromEntries(
  * 4P = 9 tiles (+ Nottingham 2)
  */
 export const MERCHANT_TILES_BY_PLAYER_COUNT: Record<2 | 3 | 4, readonly MerchantDemand[]> = {
-  2: ['cotton', 'manufacturer', 'pottery', 'wild', 'blank'],
-  3: ['cotton', 'cotton', 'manufacturer', 'pottery', 'wild', 'blank', 'blank'],
-  4: ['cotton', 'cotton', 'manufacturer', 'manufacturer', 'pottery', 'pottery', 'wild', 'blank', 'blank'],
+  2: ['cotton', 'manufacturer', 'wild', 'blank', 'blank'],
+  3: ['cotton', 'manufacturer', 'wild', 'pottery', 'blank', 'blank', 'blank'],
+  4: ['cotton', 'cotton', 'manufacturer', 'manufacturer', 'wild', 'pottery', 'blank', 'blank', 'blank'],
 };
 
 /**
@@ -573,7 +606,7 @@ export function buildDeckForPlayerCount(playerCount: 2 | 3 | 4): CardDef[] {
     industryMatch?: CardDef['industryMatch'];
     counts: [number, number, number]; // [2P, 3P, 4P]
   }> = [
-    // Location Cards (2P=24, 3P=34, 4P=42)
+    // Location cards: 27, 35 and 41 with 2, 3 and 4 players
     { key: 'loc-birmingham', kind: 'location', name: 'Birmingham', locationId: 'birmingham', counts: [3, 3, 3] },
     { key: 'loc-coventry', kind: 'location', name: 'Coventry', locationId: 'coventry', counts: [3, 3, 3] },
     { key: 'loc-coalbrookdale', kind: 'location', name: 'Coalbrookdale', locationId: 'coalbrookdale', counts: [3, 3, 3] },
@@ -585,29 +618,24 @@ export function buildDeckForPlayerCount(playerCount: 2 | 3 | 4): CardDef[] {
     { key: 'loc-stafford', kind: 'location', name: 'Stafford', locationId: 'stafford', counts: [2, 2, 2] },
     { key: 'loc-burton', kind: 'location', name: 'Burton-on-Trent', locationId: 'burton', counts: [2, 2, 2] },
     { key: 'loc-walsall', kind: 'location', name: 'Walsall', locationId: 'walsall', counts: [1, 1, 1] },
-    { key: 'loc-redditch', kind: 'location', name: 'Redditch', locationId: 'redditch', counts: [0, 1, 1] },
-    { key: 'loc-tamworth', kind: 'location', name: 'Tamworth', locationId: 'tamworth', counts: [0, 1, 1] },
-    { key: 'loc-nuneaton', kind: 'location', name: 'Nuneaton', locationId: 'nuneaton', counts: [0, 1, 1] },
+    { key: 'loc-redditch', kind: 'location', name: 'Redditch', locationId: 'redditch', counts: [1, 1, 1] },
+    { key: 'loc-tamworth', kind: 'location', name: 'Tamworth', locationId: 'tamworth', counts: [1, 1, 1] },
+    { key: 'loc-nuneaton', kind: 'location', name: 'Nuneaton', locationId: 'nuneaton', counts: [1, 1, 1] },
     { key: 'loc-stoke', kind: 'location', name: 'Stoke-on-Trent', locationId: 'stoke', counts: [0, 3, 3] },
     { key: 'loc-stone', kind: 'location', name: 'Stone', locationId: 'stone', counts: [0, 2, 2] },
     { key: 'loc-leek', kind: 'location', name: 'Leek', locationId: 'leek', counts: [0, 2, 2] },
     { key: 'loc-derby', kind: 'location', name: 'Derby', locationId: 'derby', counts: [0, 0, 3] },
     { key: 'loc-belper', kind: 'location', name: 'Belper', locationId: 'belper', counts: [0, 0, 2] },
-    { key: 'loc-uttoxeter', kind: 'location', name: 'Uttoxeter', locationId: 'uttoxeter', counts: [0, 0, 2] },
-    // Wait: sum check -> 2P: 3+3+3+2+2+2+2+2+2+2+1 = 24; 3P: 24+1+1+1+3+2+2 = 34; 4P: 34+3+2+2 = 41 (+1 Nuneaton/Stafford -> let's add 1 more Redditch at 4P or Nuneaton? Wait: 41 + 23 industry = 64!)
+    { key: 'loc-uttoxeter', kind: 'location', name: 'Uttoxeter', locationId: 'uttoxeter', counts: [0, 1, 2] },
 
-    // Industry Cards (2P=16, 3P=20, 4P=23)
-    { key: 'ind-iron', kind: 'industry', name: 'Iron Works', industryMatch: 'iron', counts: [4, 4, 4] },
-    { key: 'ind-coal', kind: 'industry', name: 'Coal Mine', industryMatch: 'coal', counts: [2, 3, 3] },
-    { key: 'ind-brewery', kind: 'industry', name: 'Brewery', industryMatch: 'brewery', counts: [3, 4, 5] },
-    { key: 'ind-cotton-mfg', kind: 'industry', name: 'Cotton / Manufacturer', industryMatch: 'cotton-manufacturer', counts: [5, 6, 8] },
-    { key: 'ind-pottery', kind: 'industry', name: 'Pottery', industryMatch: 'pottery', counts: [2, 3, 3] },
+    // Industry cards: 13, 19 and 23
+    { key: 'ind-iron', kind: 'industry', name: 'Iron works', industryMatch: 'iron', counts: [4, 4, 4] },
+    { key: 'ind-coal', kind: 'industry', name: 'Coal mine', industryMatch: 'coal', counts: [2, 2, 3] },
+    { key: 'ind-brewery', kind: 'industry', name: 'Brewery', industryMatch: 'brewery', counts: [5, 5, 5] },
+    { key: 'ind-cotton-mfg', kind: 'industry', name: 'Cotton mill or manufacturer', industryMatch: 'cotton-manufacturer', counts: [0, 6, 8] },
+    { key: 'ind-pottery', kind: 'industry', name: 'Pottery', industryMatch: 'pottery', counts: [2, 2, 3] },
   ];
 
-  // Verify totals:
-  // 2P: 24 + (4+2+3+5+2 = 16) = 40 cards
-  // 3P: 34 + (4+3+4+6+3 = 20) = 54 cards
-  // 4P: 41 + (4+3+5+8+3 = 23) = 64 cards
   const idx = playerCount === 2 ? 0 : playerCount === 3 ? 1 : 2;
   const deck: CardDef[] = [];
   for (const spec of specs) {
@@ -632,7 +660,7 @@ export function makeWildCard(kind: 'wild-location' | 'wild-industry', uid: numbe
   return {
     id: `${kind}-${uid}`,
     kind,
-    name: kind === 'wild-location' ? 'Wild Location' : 'Wild Industry',
+    name: kind === 'wild-location' ? 'Any city' : 'Any building',
     minPlayers: 2,
   };
 }

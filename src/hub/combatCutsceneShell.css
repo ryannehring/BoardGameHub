@@ -30,7 +30,8 @@
   border: 2px solid color-mix(in srgb, var(--cs-accent, #f59e0b) 65%, #ffffff 15%);
   box-shadow: 0 28px 75px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   color: #f4f1ea;
-  padding: 18px 20px;
+  --cs-pad: 18px;
+  padding: var(--cs-pad) 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -59,7 +60,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -67,9 +68,11 @@
   margin-bottom: 4px;
 }
 
+.bgh-cs-kicker > svg { flex: none; }
+
 .bgh-cs-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 800;
   line-height: 1.2;
   color: #fff8e7;
@@ -77,7 +80,7 @@
 
 .bgh-cs-sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 16px;
   color: #cbd5e1;
   line-height: 1.4;
 }
@@ -130,11 +133,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .bgh-cs-role {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -146,19 +150,19 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
   color: #f8fafc;
 }
 
 .bgh-cs-side-name {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   color: #ffffff;
 }
 
 .bgh-cs-side-sub {
-  font-size: 12px;
+  font-size: 14px;
   color: #94a3b8;
   margin-top: -4px;
 }
@@ -194,7 +198,7 @@
   right: 8px;
   padding: 3px 9px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -205,7 +209,7 @@
   align-self: flex-start;
   padding: 3px 9px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -282,7 +286,7 @@
 .bgh-cs-hp-head {
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 14px;
   color: #cbd5e1;
 }
 .bgh-cs-hp-track {
@@ -309,11 +313,11 @@
   gap: 4px;
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 14px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
-.bgh-cs-stat small { color: #94a3b8; font-size: 10.5px; }
+.bgh-cs-stat small { color: #a9b6c9; font-size: 13px; }
 .bgh-cs-stat.tone-good { background: rgba(34, 197, 94, 0.16); border-color: rgba(74, 222, 128, 0.4); color: #bbf7d0; }
 .bgh-cs-stat.tone-bad { background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.4); color: #fecaca; }
 .bgh-cs-stat.tone-gold { background: rgba(245, 158, 11, 0.18); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
@@ -345,10 +349,10 @@
   text-align: center;
   padding: 5px 9px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.25;
 }
-.bgh-cs-center-badge strong { font-size: 13px; font-weight: 900; }
+.bgh-cs-center-badge strong { font-size: 20px; font-weight: 900; line-height: 1.2; }
 .bgh-cs-center-badge.tone-danger { background: rgba(220, 38, 38, 0.22); border: 1px solid rgba(248, 113, 113, 0.5); color: #fecaca; }
 .bgh-cs-center-badge.tone-gold { background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(251, 191, 36, 0.5); color: #fde68a; }
 .bgh-cs-center-badge.tone-info { background: rgba(56, 189, 248, 0.2); border: 1px solid rgba(125, 211, 252, 0.5); color: #e0f2fe; }
@@ -367,13 +371,21 @@
   flex-wrap: wrap;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding-top: 11px;
+  /* The button stays in sight when a scene is longer than the screen. A game with a background of its own
+     sets --cs-foot to the color at the bottom of it. */
+  position: sticky;
+  bottom: calc(-1 * var(--cs-pad, 18px));
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--cs-pad, 18px));
+  padding-bottom: var(--cs-pad, 18px);
+  background: var(--cs-foot, #0b101b);
 }
 
 .bgh-cs-link {
   border: none;
   background: transparent;
   color: #cbd5e1;
-  font-size: 12px;
+  font-size: 13px;
   text-decoration: underline;
   cursor: pointer;
   padding: 2px 0;
@@ -389,7 +401,7 @@
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -487,6 +499,15 @@
   text-align: right;
 }
 
+/* Dice first, then what they mean. The room for it is there from the start, so nothing jumps. */
+.bgh-cs-modal[data-rolling] :is(.bgh-cs-sub, .bgh-cs-stats, .bgh-cs-stamp, .bgh-cs-inline-stamp, .bgh-cs-center-badge) { visibility: hidden; }
+.bgh-cs-btn:disabled, .bgh-cs-close:disabled, .bgh-cs-link:disabled { opacity: .55; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .bgh-cs-modal[data-told] :is(.bgh-cs-sub, .bgh-cs-stats) { animation: bghCsFadeIn .3s ease-out; }
+  .bgh-cs-modal[data-told] :is(.bgh-cs-stamp, .bgh-cs-inline-stamp, .bgh-cs-center-badge) { animation: bghCsStamp .42s cubic-bezier(.2, .9, .25, 1.2); }
+}
+@keyframes bghCsStamp { from { opacity: 0; transform: scale(1.7); } }
+
 /* === PHONE & TOUCH === */
 
 /* Keycap hints are noise without a keyboard; the Hotkeys guide keeps its own. */
@@ -520,7 +541,8 @@
     width: 100%;
     max-height: 94vh;
     max-height: 94dvh;
-    padding: 14px 12px;
+    --cs-pad: 14px;
+    padding: var(--cs-pad) 12px;
     gap: 10px;
     border-radius: 14px;
   }
@@ -529,6 +551,11 @@
     gap: 8px;
     padding-bottom: 9px;
   }
+
+  /* Both buttons stand beside the small line on top, so that title and text have the full width. */
+  .bgh-cs-lead { position: relative; }
+  .bgh-cs-lead > .bgh-cs-head-actions { position: absolute; top: 0; right: 0; }
+  .bgh-cs-lead .bgh-cs-kicker { display: flex; min-height: 40px; margin: 0 182px 6px 0; }
 
   .bgh-cs-title {
     font-size: 17px;
@@ -616,9 +643,14 @@
   .bgh-cs-modal {
     max-height: 96vh;
     max-height: 96dvh;
-    padding: 10px 14px;
+    --cs-pad: 10px;
+    padding: var(--cs-pad) 14px;
     gap: 8px;
   }
+
+  .bgh-cs-title { font-size: 19px; }
+  .bgh-cs-side-name { font-size: 16px; }
+  .bgh-cs-side { gap: 5px; padding: 8px 12px; }
 
   .bgh-cs-art {
     height: 92px;
@@ -626,12 +658,16 @@
 }
 
 @media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
-  .bgh-cs-role,
-  .bgh-cs-pill,
-  .bgh-cs-stat small {
-    font-size: 11px;
-  }
+  .bgh-cs-role, .bgh-cs-pill, .bgh-cs-stat small, .bgh-cs-kicker { font-size: 12px; letter-spacing: .05em; }
+  .bgh-cs-side-sub, .bgh-cs-hp-head, .bgh-cs-stat, .bgh-cs-stamp, .bgh-cs-inline-stamp, .bgh-cs-link { font-size: 13px; }
+  .bgh-cs-sub, .bgh-cs-btn, .bgh-hk-label { font-size: 14px; }
+  .bgh-cs-center-badge { font-size: 13px; }
+  .bgh-cs-center-badge strong { font-size: 16px; }
 }
+
+/* One side only: nobody to fight, but still somebody to look at. */
+.bgh-cs-arena[data-single] { grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; }
+.bgh-cs-arena[data-single] > .bgh-cs-vs { grid-column: auto; }
 
 .bgh-cs-btn:focus-visible,
 .bgh-cs-close:focus-visible,

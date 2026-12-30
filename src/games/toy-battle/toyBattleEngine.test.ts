@@ -9,10 +9,15 @@ import {
   resolveCastleRetreat,
   resolveCemeteryRevive,
   resolveJumboDiscard,
+  isHqInReach,
   resolveVolcanoPickDest,
   resolveVolcanoPickEnemy,
+  setStandIn,
+  skipPendingToyAction,
   takeAiTurn,
+  takeOverSeat,
 } from './toyBattleEngine';
+import type { ToyBattleState, TroopKind } from './types';
 
 function makeRng(seed = 11): () => number {
   let s = seed;
@@ -367,5 +372,126 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(Error);
     }
+  });
+});
+
+/** A match on Castle Field with nothing in the way: Ana (Blue) starts against Ben (Red). */
+const castle = (hand: TroopKind[] = ['roxy']): ToyBattleState => {
+  const state = createToyBattleGame({
+    terrainId: 'castle',
+    players: [{ name: 'Ana' }, { name: 'Ben' }],
+    startingPlayerIndex: 0,
+    seed: 5,
+  });
+  state.players[0].rack = hand.map((kind, i) => ({ id: `a${i}`, kind, ownerIndex: 0 }));
+  return state;
+};
+const put = (state: ToyBattleState, owner: 0 | 1, kind: TroopKind, ...baseIds: string[]) =>
+  baseIds.forEach((id) => state.baseStacks[id].push({ id: `${owner}-${kind}-${id}`, kind, ownerIndex: owner }));
+
+describe('what happened, for the screens', () => {
+  it('tells a whole turn in order, under one number', () => {
+    const start = castle(['xb42']);
+    put(start, 1, 'hook', 'b14');
+    const state = drawTwoTroops(deployTroop(start, 'a0', 'b14'));
+    const events = state.events!;
+    expect(events.map((e) => [e.id, e.by, e.kind])).toEqual([[1, 0, 'placed'], [2, 0, 'shot'], [3, 1, 'drew']]);
+    expect(events[0]).toMatchObject({ baseId: 'b14', tile: { kind: 'xb42' }, covered: { kind: 'hook', ownerIndex: 1 } });
+    expect(events[0].move).toBe(events[1].move);
+    expect(events[2].move).toBeGreaterThan(events[1].move);
+    expect(events[2]).toMatchObject({ count: 2 });
+  });
+
+  it('gives medals to the owner of the bases, whoever moved', () => {
+    const state = castle(['roxy']);
+    put(state, 1, 'hook', 'b3', 'b5', 'b7');
+    put(state, 0, 'star', 'b7', 'b14', 'b12');
+    const next = resolveCastleRetreat(deployTroop(state, 'a0', 'b10'), 'b7');
+    expect(next.events!.slice(-2)).toMatchObject([
+      { kind: 'called', by: 0, tile: { kind: 'star' }, baseId: 'b7' },
+      { kind: 'medals', by: 0, owner: 1, regionId: 'cf_nw', count: 1 },
+    ]);
+    expect(next.log[0].message).toBe('Ben won 1 medal and has 1 now.');
+  });
+
+  it('writes what was not wanted, and who won and why', () => {
+    const state = castle(['capn', 'roxy']);
+    put(state, 0, 'star', 'b14', 'b12', 'b7', 'b3', 'b1');
+    const skipped = skipPendingToyAction(deployTroop(state, 'a0', 'b15'));
+    expect(skipped.log[0].message).toBe('Ana placed no second troop.');
+    const won = deployTroop({ ...skipped, currentPlayerIndex: 0 }, 'a1', 'hq_r');
+    expect(won.events!.at(-1)).toMatchObject({ kind: 'won', owner: 0, how: 'hq' });
+    expect(won.winReason).toBe('Ana’s Roxy took Ben’s headquarters.');
+  });
+
+  it('starts the log with how to win', () => {
+    expect(castle().log.at(-1)!.message).toMatch(/^How to win: take the enemy headquarters, or be first to 7 medals\./);
+  });
+
+  it('goes on with a match that was saved before there were events', () => {
+    const { events: _none, ...old } = castle();
+    expect(drawTwoTroops(old).events).toHaveLength(1);
+  });
+});
+
+describe('who plays a seat', () => {
+  it('lets the computer play for somebody who is away, also in the middle of a choice, and gives the seat back', () => {
+    const waiting = deployTroop(castle(['capn', 'roxy']), 'a0', 'b14');
+    expect(waiting.pending?.type).toBe('capn_extra_deploy');
+    const away = setStandIn(waiting, 'p_1', true);
+    expect(away.players[0]).toMatchObject({ name: 'Ana', isAi: true, standIn: true });
+    expect(away.pending).toEqual(waiting.pending);
+    expect(takeAiTurn(away).events!.length).toBeGreaterThan(waiting.events!.length);
+    const back = setStandIn(away, 'p_1', false);
+    expect(back.players[0].isAi).toBe(false);
+    expect(back.players[0]).not.toHaveProperty('standIn');
+    expect(setStandIn(back, 'p_1', false)).toBe(back);
+  });
+
+  it('never turns a computer player into a person without a name', () => {
+    const state = castle();
+    state.players[1].isAi = true;
+    expect(setStandIn(state, 'p_2', true)).toBe(state);
+    expect(setStandIn(state, 'p_2', false)).toBe(state);
+  });
+
+  it('lets a friend who comes late go on for a computer player', () => {
+    const state = castle();
+    state.players[1].isAi = true;
+    const joined = takeOverSeat(state, 'p_2', 'ana');
+    expect(joined.players[1].isAi).toBe(false);
+    expect(joined.players.map((p) => p.name)).toEqual(['Ana', 'ana 2']);
+    expect(joined.log[0].message).toBe('ana 2 plays for Ben now.');
+    expect(takeOverSeat(joined, 'p_2', 'Ida')).toBe(joined);
+  });
+});
+
+describe('the computer player', () => {
+  it('closes the way to its headquarters instead of winning a few medals or drawing', () => {
+    const state = castle(['roxy']);
+    // Ben's line comes down the left side, right up to Blue's headquarters.
+    put(state, 1, 'skully', 'b1', 'b3', 'b7', 'b12', 'b14');
+    expect(isHqInReach(state, 0)).toBe(true);
+    const next = takeAiTurn(state);
+    expect(next.currentPlayerIndex).toBe(1);
+    expect(isHqInReach(next, 0)).toBe(false);
+  });
+
+  it('takes the medals that win the match first', () => {
+    const state = castle(['roxy', 'star', 'kwak']);
+    state.players[0].medals = 6;
+    put(state, 0, 'hook', 'b14', 'b12', 'b7');
+    put(state, 1, 'skully', 'b15');
+    expect(takeAiTurn(state)).toMatchObject({ winnerIndex: 0, winReason: 'Ana is first to 7 medals.' });
+  });
+
+  it('does not take the troop back that keeps the rival out', () => {
+    const state = castle(['roxy']);
+    put(state, 1, 'skully', 'b1', 'b3', 'b7', 'b12', 'b14');
+    put(state, 0, 'capn', 'b14');
+    put(state, 0, 'star', 'b15', 'b13');
+    const placed = deployTroop(state, 'a0', 'b11');
+    expect(placed.pending?.type).toBe('castle_retreat');
+    expect(isHqInReach(takeAiTurn(placed), 0)).toBe(false);
   });
 });

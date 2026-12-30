@@ -6,6 +6,7 @@ import {
   TRACK_LAST_SPACE,
 } from './data';
 import {
+  applyAction,
   canPlaceCells,
   cloneGrid,
   findSevenBySevenAnchor,
@@ -360,4 +361,24 @@ export function chooseAiAction(state: PatchworkState): PatchworkAction | null {
   }
 
   return candidates[0].action;
+}
+
+/**
+ * One step of the computer player who has to do something now. If it cannot make up its mind,
+ * it does something simple, so that the match goes on.
+ */
+export function playComputerStep(state: PatchworkState): PatchworkState {
+  const playerId = state.pendingPrompt?.playerId ?? state.activePlayerId;
+  if (state.phase !== 'playing' || !state.players[playerId].ai) return state;
+  try {
+    const action = chooseAiAction(state);
+    const next = action ? applyAction(state, action) : state;
+    if (next !== state) return next;
+  } catch {
+    // Something simple, then.
+  }
+  if (!state.pendingPrompt) return applyAction(state, { type: 'ADVANCE', playerId });
+  const { grid } = state.players[playerId];
+  const row = grid.findIndex((cells) => cells.includes(null));
+  return applyAction(state, { type: 'PLACE_LEATHER', playerId, row, col: grid[row].indexOf(null) });
 }

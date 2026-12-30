@@ -25,9 +25,11 @@ export interface ShotOdds {
  * scripted dice, so every card, cover and scout modifier counts and the real roll is never revealed.
  */
 export function shotOdds(state: HothState, attackerId: string | null, targetId: string): ShotOdds | null {
+  // Without support cards nobody is asked to roll again, so every try runs to its end.
+  const players = state.players.map((player) => ({ ...player, campaign: [] })) as unknown as HothState['players'];
   const tryFaces = (faces: DieFace[]) => {
     const diceQueue = [...faces, ...Array<DieFace>(60).fill('miss')];
-    const copy = { ...state, diceQueue, rerollArmed: false };
+    const copy = { ...state, players, diceQueue };
     const res = attackerId ? attackUnit(copy, attackerId, targetId) : resolveStrike(copy, targetId);
     return res.ok ? res.state.lastRoll : null;
   };
@@ -63,12 +65,11 @@ export function shotOdds(state: HothState, attackerId: string | null, targetId: 
     fewer += ways * perDie ** k * (1 - perDie) ** (dice - k);
     ways = (ways * (dice - k)) / (k + 1);
   }
-  const twice = (p: number) => (attackerId && state.rerollArmed ? 1 - (1 - p) ** 2 : p);
   return {
     dice,
     hitFaces,
-    hit: twice(1 - (1 - perDie) ** dice),
-    destroy: need > dice ? 0 : twice(1 - fewer),
+    hit: 1 - (1 - perDie) ** dice,
+    destroy: need > dice ? 0 : 1 - fewer,
     retreat: 1 - (1 - perDieRetreat) ** dice,
     walker,
   };

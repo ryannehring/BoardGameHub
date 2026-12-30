@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseAiAction } from './ai';
+import { chooseAiAction, playComputerStep } from './ai';
 import {
   BONUS_7X7_POINTS,
   BUTTON_INCOME_SPACES,
@@ -19,7 +19,7 @@ import {
   getUniqueOrientations,
   transformCells,
 } from './engine';
-import type { PatchworkState } from './types';
+import type { PatchworkSetupConfig, PatchworkState } from './types';
 
 function isOrthogonallyConnected(cells: readonly (readonly [number, number])[]): boolean {
   if (cells.length === 0) return false;
@@ -433,5 +433,87 @@ describe('Patchwork — Deterministic AI Self-Play', () => {
       row: 3,
       col: 3,
     });
+  });
+});
+
+describe('Patchwork — Who plays a seat', () => {
+  const table = (ai: [boolean, boolean] = [false, false], automa?: PatchworkSetupConfig['automa']) =>
+    createInitialState({ seed: 11, players: [{ name: 'Rose', ai: ai[0] }, { name: 'Max', ai: ai[1] }], automa });
+  const last = (state: PatchworkState) => state.log[state.log.length - 1];
+
+  it('lets the computer play on for somebody who is away, and gives the seat back', () => {
+    const start = table();
+    const away = applyAction(start, { type: 'STAND_IN', playerId: 'p1', on: true });
+    expect(away.players.p1).toMatchObject({ name: 'Rose', ai: true, standIn: true });
+    expect(last(away)).toMatchObject({ actorId: 'p1', name: 'Rose', by: 'seat', text: 'went away, so the computer plays on.' });
+    expect(away.activePlayerId).toBe('p1');
+    expect(applyAction(away, { type: 'STAND_IN', playerId: 'p1', on: true })).toBe(away);
+
+    const played = playComputerStep(away);
+    expect(played.players.p1.timePos).toBeGreaterThan(0);
+    expect(played.log.filter((e) => e.id >= away.nextLogId).every((e) => e.by === 'computer' && e.name === 'Rose')).toBe(true);
+
+    const back = applyAction(played, { type: 'STAND_IN', playerId: 'p1', on: false });
+    expect(back.players.p1.ai).toBe(false);
+    expect(back.players.p1.standIn).toBeUndefined();
+    expect(last(back).text).toBe('came back to the table.');
+    expect(applyAction(back, { type: 'STAND_IN', playerId: 'p1', on: false })).toBe(back);
+  });
+
+  it('changes a seat in the middle of a free patch, and the computer finishes it', () => {
+    const start = table();
+    const prompt: PatchworkState = { ...start, pendingPrompt: { kind: 'place-leather', playerId: 'p2', trackSpace: 20, remainingSpaces: [] } };
+    const away = applyAction(prompt, { type: 'STAND_IN', playerId: 'p2', on: true });
+    expect(away.pendingPrompt).toEqual(prompt.pendingPrompt);
+    const played = playComputerStep(away);
+    expect(played.pendingPrompt).toBeNull();
+    expect(played.players.p2.leatherPatchesTaken).toBe(1);
+  });
+
+  it('gives a friend who comes late the seat of a computer player, under a name of its own', () => {
+    const start = table([false, true]);
+    const joined = applyAction(start, { type: 'TAKE_OVER', playerId: 'p2', name: '  Ida ' });
+    expect(joined.players.p2).toMatchObject({ name: 'Ida', ai: false });
+    expect(last(joined)).toMatchObject({ actorId: 'p2', name: 'Ida', text: 'took over from Max.' });
+    const renamed = applyAction(start, { type: 'TAKE_OVER', playerId: 'p2', name: 'Rose' });
+    expect(renamed.players.p2.name).not.toBe('Rose');
+    expect(last(renamed)).toMatchObject({ actorId: 'p2', name: renamed.players.p2.name, text: `took over from Max as ${renamed.players.p2.name}.` });
+    expect(applyAction(start, { type: 'TAKE_OVER', playerId: 'p1', name: 'Ida' })).toBe(start);
+  });
+
+  it('never lets anybody play for the Automa', () => {
+    const solo = table([false, true], { deck: 'normal', level: 3 });
+    expect(applyAction(solo, { type: 'TAKE_OVER', playerId: 'p2', name: 'Ida' })).toBe(solo);
+    expect(applyAction(solo, { type: 'STAND_IN', playerId: 'p2', on: false })).toBe(solo);
+  });
+
+  it('loads a match from before these steps', () => {
+    const { log, ...old } = table([false, true]);
+    const state = { ...old, log: [{ id: 1, turn: 1, actorId: null, text: 'Quilting begins!' }], lastActionSummary: '', lastActorId: null } as PatchworkState;
+    const next = applyAction(state, { type: 'ADVANCE', playerId: 'p1' });
+    expect(log).toHaveLength(1);
+    expect(playComputerStep(next).turn).toBe(3);
+  });
+});
+
+describe('Patchwork — The computer player', () => {
+  it('leaves the table alone when a person has to act', () => {
+    const start = createInitialState({ seed: 5, players: [{ name: 'Rose', ai: false }, { name: 'Max', ai: true }] });
+    expect(playComputerStep(start)).toBe(start);
+    const over: PatchworkState = { ...start, phase: 'game-over' };
+    expect(playComputerStep(over)).toBe(over);
+  });
+
+  it('remembers which of the three patches somebody bought', () => {
+    let state = createInitialState({ seed: 5, players: [{ name: 'Rose', ai: true }, { name: 'Max', ai: true }] });
+    for (let i = 0; i < 12; i++) {
+      const offers = state.circle.slice(0, 3);
+      const next = playComputerStep(state);
+      for (const id of ['p1', 'p2'] as const) {
+        const patch = next.players[id].placedPatches[state.players[id].placedPatches.length];
+        if (patch && !patch.isLeather) expect(offers[patch.slot!]).toBe(patch.patchId);
+      }
+      state = next;
+    }
   });
 });

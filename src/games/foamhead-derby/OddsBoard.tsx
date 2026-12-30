@@ -1,16 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { mascotArt } from './assets';
-import { MASCOTS, MASCOT_IDS } from './data';
+import { MASCOTS, MASCOT_IDS, SIDE_BETS } from './data';
 import { ODDS_PARTS, countOdds, oddsPart, type LiveOdds, type RaceEnd } from './odds';
 import type { RaceView } from './playback';
-import { ORDINALS, rankOf, statusOf } from './RaceTrack';
-import { FormChips } from './SlipStand';
-import type { DerbyState, RaceCard } from './types';
+import { placeWord, sideBetProgress, statusOf } from './tally';
+import type { DerbyState } from './types';
 
-/** The chances on the board, worked out in small slices while nothing moves, so no animation waits for them. */
 function useLiveOdds(state: DerbyState, idle: boolean): LiveOdds | null {
-  const race = `${state.seed}-${state.race}`;
-  const [odds, setOdds] = useState<{ race: string; now: LiveOdds } | null>(null);
+  const key = `${state.seed}-${state.race}`;
+  const [odds, setOdds] = useState<{ key: string; now: LiveOdds } | null>(null);
   useEffect(() => {
     if (!idle) return;
     const ends: RaceEnd[] = [];
@@ -18,43 +16,56 @@ function useLiveOdds(state: DerbyState, idle: boolean): LiveOdds | null {
     let timer = window.setTimeout(function slice() {
       ends.push(...oddsPart(state, part++));
       if (part < ODDS_PARTS) timer = window.setTimeout(slice, 12);
-      else setOdds({ race, now: countOdds(state, ends) });
-    }, 60);
+      else setOdds({ key, now: countOdds(ends) });
+    }, 50);
     return () => window.clearTimeout(timer);
-    // Peeking and burying change nothing about the chances.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [race, state.flipSeq, idle]);
-  return odds?.race === race ? odds.now : null;
+  }, [key, state.flipSeq, idle]);
+  return odds?.key === key ? odds.now : null;
 }
 
-/** Each mascot's chances right now, from what the whole table can see. In lane order, so rows never jump. */
-export const OddsBoard: React.FC<{ state: DerbyState; view: RaceView; used: readonly RaceCard[] }> = ({ state, view, used }) => {
+export const OddsBoard: React.FC<{ state: DerbyState; view: RaceView }> = ({ state, view }) => {
   const odds = useLiveOdds(state, !view.busy && state.phase === 'racing');
-  // With a winner over the line, the chances of winning mean nothing any more.
-  const won = MASCOT_IDS.some((id) => view.runners[id].place === 1);
-  const fits = odds && (odds.racingFor === 'second') === won ? odds : null;
+  const sb = sideBetProgress(state.activeSideBet, view.runners, { ...state.facts, sideBetYes: view.sideBetYes });
+
   return (
-    <ol className="fd-odds" aria-label="Live chances">
-      {MASCOT_IDS.map((id) => {
-        const rank = rankOf(view.runners, id);
-        const r = view.runners[id];
-        const chance = fits?.percent[id] ?? 0;
-        return (
-          <li key={id} style={{ '--slip': MASCOTS[id].color } as React.CSSProperties} data-rank={rank ?? undefined} data-done={r.place !== null || undefined}>
-            <img src={mascotArt(id, r.place !== null ? 'cheer' : r.down ? 'fall' : 'stand')} alt="" />
-            <div>
-              <p><strong>{MASCOTS[id].name}</strong> {rank && <i>{ORDINALS[rank]}</i>}</p>
-              <span>{statusOf(view.runners, id)}</span>
-              {r.place === null && (
-                <>
-                  <span className="fd-chance"><i style={{ width: `${chance}%` }} />{fits && <b>{chance}% {won ? 'for second' : 'to win'}</b>}</span>
-                  <FormChips id={id} news={state.news} used={used} />
-                </>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="fd-odds-wrap">
+      <div className="fd-odds-sb" data-state={sb.state}>
+        <strong>{SIDE_BETS[state.activeSideBet].short}</strong>
+        <span>{sb.text}{odds && sb.state === 'open' ? ` · ${odds.sideBetYesPct}% YES` : ''}</span>
+      </div>
+      <ol className="fd-odds" aria-label="Live mascot standings">
+        {MASCOT_IDS.map((id) => {
+          const r = view.runners[id];
+          const chance = odds?.winPct[id] ?? 0;
+          return (
+            <li
+              key={id}
+              style={{ '--slip': MASCOTS[id].color } as React.CSSProperties}
+              data-done={r.status !== 'racing' || undefined}
+              data-dq={r.status === 'dq' || undefined}
+            >
+              <img src={mascotArt(id)} alt="" />
+              <div>
+                <p>
+                  <strong>{MASCOTS[id].name}</strong>
+                  {r.podiumPlace && <i>{placeWord(r.podiumPlace)}</i>}
+                </p>
+                <span>{statusOf(view.runners, id)}</span>
+                {r.status === 'racing' && (
+                  <span className="fd-chance">
+                    <i style={{ width: `${chance}%` }} />
+                    {odds && <b>{chance}% win</b>}
+                  </span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="fd-deck-meta">
+        Deck: <b>{state.deck.length}</b> · Burned: <b>{state.burned.length}</b> · Flipped: <b>{state.flipped.length}</b>
+      </p>
+    </div>
   );
 };

@@ -1,4 +1,5 @@
 import { createSeededRng, generateCryptoSeed, resolveGameSeed, shuffleArray } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import { CLANS } from './assets';
 import { mapById } from './maps';
 import {
@@ -16,10 +17,13 @@ import type {
   ClanId,
   CreateRebirthOptions,
   FinalScoreBreakdown,
+  LogEntry,
+  MoveRecord,
   PlayerState,
   RebirthAction,
   RebirthState,
   SettlementDef,
+  SettlementSize,
   TileKind,
   TowerBonusId,
 } from './types';
@@ -31,9 +35,11 @@ function seededShuffle<T>(state: RebirthState, items: readonly T[]): T[] {
   return res;
 }
 
-function pushLog(state: RebirthState, msg: string): void {
-  state.log = [msg, ...state.log].slice(0, 60);
+function pushLog(state: RebirthState, entry: LogEntry): void {
+  state.log = [entry, ...state.log].slice(0, 60);
 }
+
+export const isMove = (entry: LogEntry): entry is MoveRecord => typeof entry !== 'string';
 
 function buildClanTiles(playerCount: number): TileKind[] {
   const tiles: TileKind[] = [];
@@ -56,12 +62,12 @@ const IRELAND_TOWER_POOL: TowerBonusId[] = [
 ];
 
 export const TOWER_BONUS_META: Record<TowerBonusId, { name: string; detail: string }> = {
-  'extra-tile': { name: 'Place a 2nd Tile', detail: 'Immediately draw and place 1 of your 4 Clan Board tiles (once per turn).' },
-  draw3: { name: 'Draw 3 Choose 1', detail: 'Draw 3 tiles for your next turn, play 1, and shuffle the other 2 back.' },
-  set13: { name: '13-Point Trio', detail: 'Visit all three 13-point Round Towers to score +13 VP.' },
-  'private-mission': { name: 'Private Mission', detail: 'Draw 1 face-down Ireland Mission Card worth its higher score at game end.' },
-  double: { name: '×2 Mission Doubler', detail: 'Visit both ×2 Round Towers to place your Doubling Marker on an incomplete Public Mission.' },
-  pts3: { name: '+3 Points', detail: 'Immediately score +3 VP.' },
+  'extra-tile': { name: 'A second tile', detail: 'Drawn from the set-aside tiles and placed right away. Only once in a turn.' },
+  draw3: { name: 'Choose from three', detail: 'Three tiles to choose from in the next turn. The other two go back into the pile.' },
+  set13: { name: '13 points together', detail: 'Whoever reaches all three of these towers gets 13 points.' },
+  'private-mission': { name: 'Secret mission', detail: 'A mission card that nobody else can complete. It pays its higher number at the end.' },
+  double: { name: 'Double a mission', detail: 'Whoever reaches both ×2 towers chooses a public mission that will pay them double.' },
+  pts3: { name: '3 points', detail: 'Paid at once.' },
 };
 
 export function createGame(options: CreateRebirthOptions): RebirthState {
@@ -94,8 +100,11 @@ export function createGame(options: CreateRebirthOptions): RebirthState {
     rngSeed: seed,
   };
 
+  pushLog(state, `The match begins. ${options.players[0]!.name.trim() || 'Clan 1'} goes first.`);
+
   // Block 2-player yellow hexes with an unused clan's backs
   if (n === 2) {
+    pushLog(state, 'With two players the covered spaces are out of play.');
     const usedClans = new Set(options.players.map((p) => p.clan));
     const blockerClan: ClanId = CLANS.find((c) => !usedClans.has(c)) ?? 'beige';
     for (const hex of map.hexes) {
@@ -154,7 +163,6 @@ export function createGame(options: CreateRebirthOptions): RebirthState {
     state.players.push(player);
   });
 
-  pushLog(state, `Rebirth (${map.name}) begins! ${state.players[0]!.name} goes first.`);
   return state;
 }
 
@@ -200,110 +208,42 @@ function scoreFarmCluster(state: RebirthState, seat: number, startHexId: string,
   return visited.size;
 }
 
-function scoreCompletedSettlement(
-  state: RebirthState,
-  settlement: SettlementDef,
-  completingSeat: number
-): void {
+/** For the most houses, the second most and so on. Prizes nobody comes in for go to the winner as well. */
+const SETTLEMENT_PRIZES: Record<Exclude<SettlementSize, 'small'>, number[]> = {
+  medium: [5, 3],
+  large: [8, 5],
+  sprawling: [12, 8, 5],
+};
+
+function scoreCompletedSettlement(state: RebirthState, settlement: SettlementDef, move: MoveRecord): void {
   if (state.scoredSettlements.includes(settlement.id)) return;
   if (!settlement.hexIds.every((id) => Boolean(state.board[id]))) return;
   state.scoredSettlements.push(settlement.id);
 
-  // Small settlement: immediate points equal to tile's influence
-  if (settlement.size === 'small') {
-    const tile = state.board[settlement.hexIds[0]!]!;
-    if (tile.owner >= 0) {
-      const pts = tileInfluence(tile.kind);
-      state.players[tile.owner]!.score += pts;
-      pushLog(state, `${state.players[tile.owner]!.name} scored +${pts} VP for Small Settlement.`);
-    }
-    return;
-  }
-
-  // Compute influence per real player in this settlement
-  const influence = new Map<number, number>();
+  const houses = new Map<number, number>();
   for (const hid of settlement.hexIds) {
     const pt = state.board[hid]!;
     if (pt.owner < 0) continue; // 2P blocked neutral tile has no influence
-    influence.set(pt.owner, (influence.get(pt.owner) ?? 0) + tileInfluence(pt.kind));
+    houses.set(pt.owner, (houses.get(pt.owner) ?? 0) + tileInfluence(pt.kind));
   }
-  if (influence.size === 0) return;
+  if (houses.size === 0) return;
 
   // Tie-breaker order (rulebook p.3 & p.7):
-  // Active player (completingSeat) loses tie; further ties favor players in clockwise order from active player!
+  // Active player loses tie; further ties favor players in clockwise order from active player!
   const n = state.players.length;
-  const tieRank = (seat: number): number => {
-    if (seat === completingSeat) return n + 10; // Loses all ties
-    return (seat - completingSeat + n) % n; // 1 = next clockwise (wins tie), 2 = second, etc.
-  };
+  const tieRank = (seat: number): number => (seat === move.seat ? n : (seat - move.seat + n) % n);
+  const ranked = [...houses].sort((a, b) => b[1] - a[1] || tieRank(a[0]) - tieRank(b[0]));
 
-  const ranked = [...influence.entries()].sort((a, b) => {
-    if (b[1] !== a[1]) return b[1] - a[1];
-    return tieRank(a[0]) - tieRank(b[0]);
-  });
-
-  if (settlement.size === 'medium') {
-    if (ranked.length === 1) {
-      const [s] = ranked[0]!;
-      state.players[s]!.score += 8;
-      pushLog(state, `${state.players[s]!.name} swept a Medium Settlement for +8 VP!`);
-    } else {
-      const [s1] = ranked[0]!;
-      const [s2] = ranked[1]!;
-      state.players[s1]!.score += 5;
-      state.players[s2]!.score += 3;
-      pushLog(
-        state,
-        `Medium Settlement completed: ${state.players[s1]!.name} +5 VP, ${state.players[s2]!.name} +3 VP.`
-      );
-    }
-  } else if (settlement.size === 'large') {
-    if (ranked.length === 1) {
-      const [s] = ranked[0]!;
-      state.players[s]!.score += 13;
-      pushLog(state, `${state.players[s]!.name} swept a Large Settlement for +13 VP!`);
-    } else {
-      const [s1] = ranked[0]!;
-      const [s2] = ranked[1]!;
-      state.players[s1]!.score += 8;
-      state.players[s2]!.score += 5;
-      pushLog(
-        state,
-        `Large Settlement completed: ${state.players[s1]!.name} +8 VP, ${state.players[s2]!.name} +5 VP.`
-      );
-    }
-  } else if (settlement.size === 'sprawling') {
-    // Official Ireland rulebook p.7: 12 / 8 / 5 / 0
-    // 1 player -> 25; 2 players -> 1st gets 12+5=17, 2nd gets 8; 3+ players -> 12, 8, 5!
-    if (ranked.length === 1) {
-      const [s] = ranked[0]!;
-      state.players[s]!.score += 25;
-      pushLog(state, `${state.players[s]!.name} swept the Sprawling Settlement for +25 VP!`);
-    } else if (ranked.length === 2) {
-      const [s1] = ranked[0]!;
-      const [s2] = ranked[1]!;
-      state.players[s1]!.score += 17;
-      state.players[s2]!.score += 8;
-      pushLog(
-        state,
-        `Sprawling Settlement completed: ${state.players[s1]!.name} +17 VP, ${state.players[s2]!.name} +8 VP.`
-      );
-    } else {
-      const [s1] = ranked[0]!;
-      const [s2] = ranked[1]!;
-      const [s3] = ranked[2]!;
-      state.players[s1]!.score += 12;
-      state.players[s2]!.score += 8;
-      state.players[s3]!.score += 5;
-      pushLog(
-        state,
-        `Sprawling Settlement completed: ${state.players[s1]!.name} +12, ${state.players[s2]!.name} +8, ${state.players[s3]!.name} +5.`
-      );
-    }
-  }
+  // A small settlement pays its houses at once.
+  const prizes = settlement.size === 'small' ? [ranked[0]![1]] : SETTLEMENT_PRIZES[settlement.size];
+  const left = prizes.slice(ranked.length).reduce((sum, pts) => sum + pts, 0);
+  const shares = ranked.map(([seat, count], rank) => ({ seat, houses: count, points: (prizes[rank] ?? 0) + (rank === 0 ? left : 0) }));
+  for (const share of shares) state.players[share.seat]!.score += share.points;
+  move.settlement = { id: settlement.id, shares };
 }
 
-function updateAdjacentCastles(state: RebirthState, hexId: string, activeSeat: number): void {
+function updateAdjacentCastles(state: RebirthState, move: MoveRecord): void {
+  const { hexId, seat: activeSeat } = move;
   const map = mapById(state.mapId);
   const hexById = new Map(map.hexes.map((h) => [h.id, h]));
 
@@ -331,7 +271,7 @@ function updateAdjacentCastles(state: RebirthState, hexId: string, activeSeat: n
     if (curOwner === undefined) {
       if (activeStat.total > 0) {
         state.castleOwners[castle.id] = activeSeat;
-        pushLog(state, `${state.players[activeSeat]!.name} claimed ${castle.name}!`);
+        (move.castles ??= []).push({ hexId: castle.id, from: null });
       }
     } else if (curOwner !== activeSeat) {
       const ownerStat = stats[curOwner]!;
@@ -341,17 +281,15 @@ function updateAdjacentCastles(state: RebirthState, hexId: string, activeSeat: n
         (activeStat.total === ownerStat.total && activeStat.farms > ownerStat.farms);
       if (beats) {
         state.castleOwners[castle.id] = activeSeat;
-        pushLog(
-          state,
-          `${state.players[activeSeat]!.name} seized ${castle.name} from ${state.players[curOwner]!.name}!`
-        );
+        (move.castles ??= []).push({ hexId: castle.id, from: curOwner });
       }
     }
   }
 }
 
-function checkAdjacentCathedrals(state: RebirthState, hexId: string, seat: number): void {
+function checkAdjacentCathedrals(state: RebirthState, move: MoveRecord): void {
   if (state.mapId !== 'scotland') return;
+  const { hexId, seat } = move;
   const map = mapById(state.mapId);
   const hexById = new Map(map.hexes.map((h) => [h.id, h]));
   const player = state.players[seat]!;
@@ -368,38 +306,33 @@ function checkAdjacentCathedrals(state: RebirthState, hexId: string, seat: numbe
     const drawn = state.scotlandDeck.shift();
     if (drawn) {
       player.privateMissions.push(drawn);
-      pushLog(state, `${player.name} visited ${cath.name} and drew a Private Mission Card.`);
+      (move.cathedrals ??= []).push(cath.id);
     }
   }
 }
 
-function checkIrelandPublicMissions(state: RebirthState, seat: number): void {
+function checkIrelandPublicMissions(state: RebirthState, move: MoveRecord): void {
   if (state.mapId !== 'ireland') return;
+  const { seat } = move;
   const player = state.players[seat]!;
   for (const pm of state.publicMissions) {
     if (pm.firstWinner === seat || pm.laterWinners.includes(seat)) continue;
     if (!evaluateIrelandMission(state, seat, pm.missionId)) continue;
 
     const def = irelandMissionById(pm.missionId);
-    const mult = pm.doubledBy.includes(seat) ? 2 : 1;
-    let pts = 0;
-    if (pm.firstWinner === null) {
-      pm.firstWinner = seat;
-      pts = def.firstPoints * mult;
-    } else {
-      pm.laterWinners.push(seat);
-      pts = def.laterPoints * mult;
-    }
-    player.score += pts;
-    pushLog(
-      state,
-      `${player.name} completed Public Mission "${def.title}" for +${pts} VP${mult === 2 ? ' (×2 DOUBLED!)' : ''}!`
-    );
+    const doubled = pm.doubledBy.includes(seat);
+    const first = pm.firstWinner === null;
+    if (first) pm.firstWinner = seat;
+    else pm.laterWinners.push(seat);
+    const points = (first ? def.firstPoints : def.laterPoints) * (doubled ? 2 : 1);
+    player.score += points;
+    (move.missions ??= []).push({ id: pm.missionId, points, first, doubled });
   }
 }
 
-function checkAdjacentTowers(state: RebirthState, hexId: string, seat: number, isBonusPlacement: boolean): boolean {
+function checkAdjacentTowers(state: RebirthState, move: MoveRecord): boolean {
   if (state.mapId !== 'ireland') return false;
+  const { hexId, seat } = move;
   const map = mapById(state.mapId);
   const hexById = new Map(map.hexes.map((h) => [h.id, h]));
   const player = state.players[seat]!;
@@ -414,76 +347,86 @@ function checkAdjacentTowers(state: RebirthState, hexId: string, seat: number, i
     const bonus = state.towerBonuses[tower.id];
     if (!bonus) continue;
 
+    const reached: NonNullable<MoveRecord['towers']>[number] = { hexId: tower.id };
+    (move.towers ??= []).push(reached);
+    const ofKind = () => player.visitedTowers.filter((tid) => state.towerBonuses[tid] === bonus).length;
+
     switch (bonus) {
       case 'pts3':
-        player.score += 3;
-        pushLog(state, `${player.name} activated a Round Tower (+3 VP)!`);
+        reached.points = 3;
         break;
       case 'draw3':
         state.pendingDraw3 = true;
-        pushLog(state, `${player.name} activated Draw-3 Round Tower (draw 3 tiles for next turn)!`);
         break;
       case 'private-mission': {
         const card = state.irelandPrivateDeck.shift();
-        if (card) {
-          player.privateMissions.push(card);
-          pushLog(state, `${player.name} drew a secret Private Mission from a Round Tower!`);
-        }
+        if (card) player.privateMissions.push(card);
         break;
       }
-      case 'set13': {
-        if (!player.scoredSet13) {
-          const visited13 = player.visitedTowers.filter((tid) => state.towerBonuses[tid] === 'set13').length;
-          if (visited13 >= 3) {
-            player.scoredSet13 = true;
-            player.score += 13;
-            pushLog(state, `${player.name} visited all three 13-point Round Towers for +13 VP!`);
-          }
+      case 'set13':
+        reached.count = ofKind();
+        if (!player.scoredSet13 && reached.count >= 3) {
+          player.scoredSet13 = true;
+          reached.points = 13;
         }
         break;
-      }
-      case 'double': {
-        if (!player.doublingUsed) {
-          const visitedDbl = player.visitedTowers.filter((tid) => state.towerBonuses[tid] === 'double').length;
-          if (visitedDbl >= 2) {
-            const hasIncomplete = state.publicMissions.some(
-              (pm) => pm.firstWinner !== seat && !pm.laterWinners.includes(seat)
-            );
-            if (hasIncomplete) {
-              state.phase = 'pick-double-mission';
-              openedDouble = true;
-              pushLog(state, `${player.name} visited both ×2 Towers — choose a Public Mission to double!`);
-            }
-          }
+      case 'double':
+        reached.count = ofKind();
+        if (
+          !player.doublingUsed && reached.count >= 2 &&
+          state.publicMissions.some((pm) => pm.firstWinner !== seat && !pm.laterWinners.includes(seat))
+        ) {
+          state.phase = 'pick-double-mission';
+          openedDouble = true;
         }
         break;
-      }
-      case 'extra-tile': {
-        if (!isBonusPlacement && !state.usedExtraTileThisTurn && player.clanBoardTiles.length > 0) {
+      case 'extra-tile':
+        if (move.second || state.usedExtraTileThisTurn) {
+          reached.idle = true;
+        } else if (player.clanBoardTiles.length > 0) {
           state.usedExtraTileThisTurn = true;
           const drawn = player.clanBoardTiles.shift()!;
-          if (legalHexesForTile(state, drawn).length > 0) {
-            state.bonusTileInHand = drawn;
-            pushLog(
-              state,
-              `${player.name} triggered Place-2nd-Tile Tower! Drew ${tileLabel(drawn)} from Clan Board.`
-            );
-          } else {
-            pushLog(state, `${player.name}'s bonus ${tileLabel(drawn)} has no legal space and is discarded.`);
-          }
+          if (legalHexesForTile(state, drawn).length > 0) state.bonusTileInHand = drawn;
+          else pushLog(state, `${player.name} has no space left for the second tile.`);
         }
         break;
-      }
     }
+    player.score += reached.points ?? 0;
   }
   return openedDouble;
 }
 
 /* ==================== MAIN ACTION DISPATCHER ==================== */
 
+/** Who plays a seat: its person, or the computer for them. */
+function changeSeat(state: RebirthState, action: Extract<RebirthAction, { type: 'stand-in' | 'take-over' }>): RebirthState {
+  const player = state.players[action.seat];
+  if (!player) throw new Error('There is no such seat.');
+  const before = player.name;
+  if (action.type === 'stand-in' && action.on) {
+    if (player.ai) throw new Error('The computer plays this seat already.');
+    player.ai = true;
+    player.standIn = true;
+    pushLog(state, `${before} is away. The computer plays for ${before}.`);
+    return state;
+  }
+  if (!player.ai || (action.type === 'stand-in' && !player.standIn)) throw new Error('Nobody is away here.');
+  player.ai = false;
+  delete player.standIn;
+  if (action.type === 'take-over') {
+    const others = state.players.filter((p) => p !== player).map((p) => p.name);
+    player.name = distinctNames([...others, action.name.trim() || before]).pop()!;
+    pushLog(state, `${player.name} plays for ${before} now.`);
+  } else pushLog(state, `${before} is back.`);
+  return state;
+}
+
 export function applyAction(prev: RebirthState, action: RebirthAction): RebirthState {
-  const state = structuredClone(prev);
+  // What is in the log never changes, so it needs no copy.
+  const { log, ...rest } = prev;
+  const state: RebirthState = { ...structuredClone(rest), log };
   if (state.phase === 'game-over') return state;
+  if (action.type === 'stand-in' || action.type === 'take-over') return changeSeat(state, action);
 
   const seat = state.activePlayer;
   const player = state.players[seat]!;
@@ -495,7 +438,8 @@ export function applyAction(prev: RebirthState, action: RebirthAction): RebirthS
       const pm = state.publicMissions.find((m) => m.missionId === action.missionId);
       if (pm && pm.firstWinner !== seat && !pm.laterWinners.includes(seat)) {
         pm.doubledBy.push(seat);
-        pushLog(state, `${player.name} placed their ×2 Doubling Marker on "${irelandMissionById(pm.missionId).title}"!`);
+        const move = state.log.find(isMove);
+        if (move?.seat === seat) state.log = state.log.map((entry) => (entry === move ? { ...move, doubled: pm.missionId } : entry));
       }
     }
     if (state.bonusTileInHand) {
@@ -540,36 +484,36 @@ export function applyAction(prev: RebirthState, action: RebirthAction): RebirthS
   // Place tile on board
   state.board[action.hexId] = { clan: player.clan, owner: seat, kind };
   state.lastPlacedHex = action.hexId;
+  const move: MoveRecord = { n: (state.log.find(isMove)?.n ?? 0) + 1, seat, hexId: action.hexId, kind };
+  if (isBonus) move.second = true;
+  pushLog(state, move);
 
   const map = mapById(state.mapId);
   const hex = map.hexes.find((h) => h.id === action.hexId)!;
 
   // Immediate scoring
   if (kind === 'energy' || kind === 'food') {
-    const pts = scoreFarmCluster(state, seat, hex.id, kind);
-    player.score += pts;
-    pushLog(state, `${player.name} placed ${tileLabel(kind)} for +${pts} VP.`);
-  } else {
-    pushLog(state, `${player.name} placed ${tileLabel(kind)}.`);
+    move.farm = scoreFarmCluster(state, seat, hex.id, kind);
+    player.score += move.farm;
   }
 
   // Port (Scotland) or Offshore Farm (Ireland) +1 bonus
   if (hex.port) {
     player.score += 1;
-    pushLog(state, `${player.name} gained +1 VP from ${state.mapId === 'ireland' ? 'Offshore Farm' : 'Port'}.`);
+    move.port = true;
   }
 
   // Settlement completion check
   if (hex.settlementId) {
     const sDef = map.settlements.find((s) => s.id === hex.settlementId);
-    if (sDef) scoreCompletedSettlement(state, sDef, seat);
+    if (sDef) scoreCompletedSettlement(state, sDef, move);
   }
 
   // Castles, Cathedrals (Scotland), Public Missions & Round Towers (Ireland)
-  updateAdjacentCastles(state, hex.id, seat);
-  checkAdjacentCathedrals(state, hex.id, seat);
-  checkIrelandPublicMissions(state, seat);
-  const openedDouble = checkAdjacentTowers(state, hex.id, seat, isBonus);
+  updateAdjacentCastles(state, move);
+  checkAdjacentCathedrals(state, move);
+  checkIrelandPublicMissions(state, move);
+  const openedDouble = checkAdjacentTowers(state, move);
 
   // If a Round Tower opened a Doubling Marker choice, pause before finishing turn
   if (openedDouble) {
@@ -611,6 +555,8 @@ function concludeTurn(state: RebirthState): void {
       state.activePlayer = cand;
       return;
     }
+    const out = `${p.name} has no space left for a tile and sits out.`;
+    if (p.hand.length > 0 && !state.log.includes(out)) pushLog(state, out);
   }
 
   // All players have placed all playable tiles -> Final Scoring!
@@ -675,30 +621,18 @@ export function computeFinalScores(state: RebirthState): {
 
   let winners = tied;
   if (tied.length > 1) {
-    // Official Tiebreaker #1: Edinburgh Castle (Scotland) / Blarney Castle (Ireland)
-    const tb1Hex = map.hexes.find((h) => h.tiebreaker === 1);
-    const tb1Owner = tb1Hex ? state.castleOwners[tb1Hex.id] : undefined;
-    if (tb1Owner != null && tied.includes(tb1Owner)) {
-      winners = [tb1Owner];
-    } else {
-      // Official Tiebreaker #2: Stirling Castle (Scotland) / most adjacent to Hill of Tara (Ireland) — strictly among tied leaders!
-      const tb2Hex = map.hexes.find((h) => h.tiebreaker === 2);
-      if (tb2Hex) {
-        if (state.mapId === 'scotland') {
-          const tb2Owner = state.castleOwners[tb2Hex.id];
-          if (tb2Owner != null && tied.includes(tb2Owner)) winners = [tb2Owner];
-        } else {
-          const adjCounts = state.players.map((_, s) =>
-            tied.includes(s)
-              ? (map.neighbors[tb2Hex.id] ?? []).filter((n) => state.board[n]?.owner === s).length
-              : -1
-          );
-          const maxAdj = Math.max(...adjCounts);
-          if (maxAdj > 0) {
-            winners = adjCounts.map((v, s) => (v === maxAdj ? s : -1)).filter((s) => s >= 0);
-          }
-        }
-      }
+    // Printed on the "Resolving ties" card. The second tie-break is open to everybody, "even if not tied for first place".
+    const hex = (rank: 1 | 2) => map.hexes.find((h) => h.tiebreaker === rank)!.id;
+    const first = state.castleOwners[hex(1)];
+    const stirling = state.castleOwners[hex(2)];
+    if (first !== undefined && tied.includes(first)) {
+      winners = [first];
+    } else if (state.mapId === 'ireland') {
+      const atTara = state.players.map((_, s) => map.neighbors[hex(2)]!.filter((n) => state.board[n]?.owner === s).length);
+      const most = Math.max(...atTara);
+      if (most > 0) winners = atTara.flatMap((count, s) => (count === most ? [s] : []));
+    } else if (stirling !== undefined) {
+      winners = [stirling];
     }
   }
 
@@ -710,25 +644,6 @@ function finishGame(state: RebirthState): void {
   const { scores, winners } = computeFinalScores(state);
   state.finalScores = scores;
   state.winners = winners;
-  const names = winners.map((s) => state.players[s]!.name).join(' & ');
-  pushLog(state, `Final Scoring Complete! ${names} wins Rebirth!`);
-}
-
-export function promptLine(state: RebirthState): string {
-  if (state.phase === 'game-over') {
-    const names = state.winners.map((s) => state.players[s]!.name).join(' & ');
-    return `${names} wins Rebirth!`;
-  }
-  const p = state.players[state.activePlayer]!;
-  if (state.phase === 'pick-double-mission') {
-    return `${p.name}: Place your ×2 Doubling Marker on an incomplete Public Mission`;
-  }
-  if (state.phase === 'place-bonus-tile' && state.bonusTileInHand) {
-    return `${p.name}: Place your bonus ${tileLabel(state.bonusTileInHand)} from your Clan Board`;
-  }
-  if (p.hand.length > 1) {
-    return `${p.name}: Draw-3 Bonus! Choose 1 of your 3 tiles to place on the map`;
-  }
-  const tile = p.hand[0];
-  return tile ? `${p.name}: Place ${tileLabel(tile)} on a highlighted space` : `${p.name}'s turn`;
+  // Who has won is told by the final count, and not before.
+  pushLog(state, 'All tiles are placed.');
 }

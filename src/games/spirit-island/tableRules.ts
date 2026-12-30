@@ -6,6 +6,8 @@ import type { GameState, GrowthActionDef, LandState, PowerCardDef, PresenceArea 
 
 // Short table wording for Oceans, Adversaries and Scenarios, shared by the desktop and phone screens.
 
+export const ROMAN = { 1: 'I', 2: 'II', 3: 'III' } as const;
+
 /** "A-4" stays as it is; "A-0" is the Ocean of board A. */
 export function landName(id: string): string {
   return id.endsWith('-0') ? `Ocean ${id.slice(0, -2)}` : id;
@@ -19,21 +21,17 @@ export function landKind(land: LandState, terrain: string): string {
   return land.isOcean ? 'Ocean' : `${terrain}${land.isCoastal ? ', coastal' : ''}`;
 }
 
-/** Growth steps other than Reclaim all, Gain a Power and Gain Energy. */
+/** One step of Growth, in words somebody new understands. */
 export function growthStepLabel(action: GrowthActionDef): string {
   switch (action.type) {
-    case 'reclaim_one': return 'Reclaim 1 card';
-    case 'presence_into_oceans': return 'Gather 1 Presence into each Ocean';
-    case 'presence_from_oceans': return 'Push 1 Presence from each Ocean';
-    case 'add_presence': {
-      if (action.into === 'ocean') return 'Presence in any Ocean';
-      const where = action.into === 'coastal' ? ', Coastal' : action.into === 'dahan_or_invaders' ? ', Dahan or Invaders' : action.into === 'dahan' ? ', with Dahan' : '';
-      return `Presence R${action.range}${where}${action.terrainFilter ? `, ${action.terrainFilter.join(' or ')}` : ''}`;
-    }
-    case 'reclaim_all': return 'Reclaim cards';
-    case 'gain_power': return 'Gain a Power';
+    case 'reclaim_all': return 'Take back all used cards';
+    case 'reclaim_one': return 'Take back 1 used card';
+    case 'gain_power': return 'Get a new card';
     case 'gain_energy': return `+${action.amount} Energy`;
-    case 'extra_card_play': return '+1 Card Play this turn';
+    case 'extra_card_play': return 'Play 1 more card this turn';
+    case 'presence_into_oceans': return 'Move 1 Presence into each Ocean';
+    case 'presence_from_oceans': return 'Move 1 Presence out of each Ocean';
+    case 'add_presence': return `Add 1 Presence, ${presenceReach(action)}`;
   }
 }
 
@@ -122,9 +120,27 @@ export function rulesInPlay(state: GameState): RulesInPlay[] {
   return sections;
 }
 
-/** Where a pending Presence may go, in words. */
-export function presenceReach(pending: { range: number; into?: PresenceArea; terrainFilter?: string[] }): string {
-  if (pending.into === 'ocean') return 'any Ocean';
-  const where = pending.into === 'coastal' ? ', Coastal' : pending.into === 'dahan_or_invaders' ? ', with Dahan or Invaders' : pending.into === 'dahan' ? ', with Dahan' : '';
-  return `Range ${pending.range}${where}${pending.terrainFilter?.length ? `, ${pending.terrainFilter.join(' or ')}` : ''}`;
+/** Where a new Presence may go: "up to 2 lands away, where Dahan live". */
+export function presenceReach({ range, into, terrainFilter = [] }: { range: number; into?: PresenceArea; terrainFilter?: string[] }): string {
+  if (into === 'ocean') return 'in any Ocean';
+  return [
+    range === 0 ? 'where you are already' : `up to ${range} ${range === 1 ? 'land' : 'lands'} away`,
+    into === 'coastal' && 'on the coast', into === 'dahan' && 'where Dahan live', into === 'dahan_or_invaders' && 'where Dahan or Invaders are',
+    terrainFilter.length > 0 && `${terrainFilter.map(kind => kind[0].toUpperCase() + kind.slice(1)).join(' or ')} only`,
+  ].filter(Boolean).join(', ');
+}
+
+/** Branch & Claw effects on a land that last until the end of the turn. */
+export function landEffects(land: LandState): string[] {
+  return [
+    land.skipRavage && 'No Ravage this turn',
+    land.skipBuild && 'No Build this turn',
+    land.skipExplore && 'No Explore this turn',
+    land.ravageBecomesBuild && 'Ravage becomes a Build',
+    land.ravageTurnedBy && 'Ravage hits adjacent Invaders',
+    land.mistsBy && 'New Invaders may be Pushed',
+    land.dread && 'Fear from Powers here also adds Defend',
+    land.portents && `Next destroyed Invader: +${land.portents} Fear`,
+    land.dahanHealthBonus && `Dahan +${land.dahanHealthBonus} Health`,
+  ].filter((label): label is string => Boolean(label));
 }

@@ -33,7 +33,7 @@ export interface TroopDef {
   name: string;
   quote: string;
   strength: number | null; // null for Kwak (Joker)
-  badge: string; // '1'..'7' or '★'
+  badge: string; // '1'..'7', empty for Kwak
   emoji: string;
   countInArmy: number; // Official: 3 of each = 24 total
   color: string;
@@ -77,9 +77,10 @@ export interface RegionDef {
 export interface TerrainDef {
   id: TerrainId;
   name: string;
-  subtitle: string;
   specialTitle: string;
   specialRule: string;
+  /** The rule for the how-to card, if the whole of it is too long there. */
+  briefRule?: string;
   medalGoal: number;
   bgGradient: [string, string];
   pathColor: string;
@@ -91,6 +92,8 @@ export interface ToyBattlePlayerState {
   id: string; // 'p_1' | 'p_2'
   name: string;
   isAi: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   color: string;
   hqBaseId: string; // Primary HQ
   hqBaseIds: string[]; // All owned HQs (1 or 2 for Caribbean Sea / Tropical Pool)
@@ -147,6 +150,38 @@ export type ToyPendingAction =
       deferredSpecialBaseIds?: string[];
     };
 
+/** One thing that happened, for the screens to tell and to show. Hidden troops are only counted. */
+export type ToyBattleHappening =
+  | {
+      kind: 'placed';
+      tile: TroopTile;
+      baseId: string;
+      covered?: TroopTile;
+      /** The friend that Cap'n brought. */
+      extra?: boolean;
+    }
+  | { kind: 'drew'; count: number }
+  /** XB-42 took this troop out of the other hand, where it was the one with this index. */
+  | { kind: 'shot'; tile: TroopTile; at?: number }
+  | { kind: 'pinned' }
+  | { kind: 'knocked'; tile: TroopTile; baseId: string }
+  | { kind: 'called'; tile: TroopTile; baseId: string }
+  | { kind: 'revived'; tile: TroopTile }
+  | { kind: 'pushed'; tile: TroopTile; baseId: string; toBaseId: string; covered?: TroopTile }
+  | { kind: 'medals'; owner: 0 | 1; regionId: string; count: number }
+  | { kind: 'skipped'; what: ToyPendingAction['type'] }
+  /** 'stuck': the rival can neither draw nor place, and has fewer medals. 'tie': as many. */
+  | { kind: 'won'; owner: 0 | 1; how: 'hq' | 'medals' | 'stuck' | 'tie'; tile?: TroopTile };
+
+export type ToyBattleEvent = ToyBattleHappening & {
+  /** Grows by one with everything that happens in a match. */
+  id: number;
+  /** The same for everything in one player's turn. */
+  move: number;
+  /** Whose turn it was. */
+  by: 0 | 1;
+};
+
 export interface ToyBattleLogEntry {
   id: string;
   turn: number;
@@ -183,5 +218,7 @@ export interface ToyBattleState {
   winnerIndex: 0 | 1 | 'draw' | null;
   winReason: string | null;
   lastPlayedBaseId?: string | null;
+  /** The latest ones, oldest first. Matches from before have none. */
+  events?: ToyBattleEvent[];
   log: ToyBattleLogEntry[];
 }

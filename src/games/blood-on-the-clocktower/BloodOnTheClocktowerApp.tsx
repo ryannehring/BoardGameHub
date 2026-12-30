@@ -220,7 +220,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
   };
 
   // ---- What the town does by itself ----
-  const botDelay = inRoom
+  const botDelay = inRoom && !lan.connected ? null : inRoom
     ? aiRunnerDelay({
         clientId: lan.clientId, hostClientId: lan.lobby?.hostClientId ?? '',
         hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners, hostGone: lan.hostGone, here: lan.here,
@@ -457,7 +457,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
       return (
         <div className="ct-root">
           <TvLobby
-            gameType={GAME_ID} roomId={lan.roomId!} lobby={lobby} isHost={isHost} seats={Math.min(MAX_MEMBERS, Math.max(12, members.length + 1))}
+            gameType={GAME_ID} gameName={NAME} roomId={lan.roomId!} lobby={lobby} isHost={isHost} seats={Math.min(MAX_MEMBERS, Math.max(12, members.length + 1))}
             minPlayers={Math.max(1, town.needed - settings.bots)} error={lan.error} background={BOTC_ASSETS.bgTabletop} accent="#f0c56a"
             describe={(m, i) => ({ emoji: animals[i].emoji, detail: jobOf(m) ?? statusOf(m, lan.here) })}
             blockedBy={town.blockedBy} options={options} howTo={HOW_TO_PLAY} bots={settings.bots + settings.guests}

@@ -1,0 +1,25 @@
+/* About one land, and what has happened: beside the island on a laptop, in a window on a phone. */
+.si-floating-drawer {
+  position: absolute; right: 14px; top: 294px; bottom: auto; z-index: 42; width: min(330px, 86vw); max-height: min(380px, calc(100% - 478px)); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 12px 12px; border: 2px solid #4e3c20; border-radius: 8px; background: linear-gradient(180deg, #f6eed6, #e5d4ab); box-shadow: 0 14px 36px rgba(5, 20, 28, .58); color: #2a1d0e; font: 500 14.5px/1.4 var(--si-ui);
+}
+.si-floating-drawer > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -12px 9px; padding: 3px 3px 3px 12px; border-bottom: 1px solid #56422450; background: #f3e9ce; }
+.si-floating-drawer h3 { margin: 0; font: 700 16px/1.2 var(--si-display); }
+.si-floating-drawer > header button { display: grid; place-items: center; width: 40px; height: 40px; border: 0; background: none; color: inherit; cursor: pointer; }
+.si-floating-drawer > p { margin: 0; }
+
+.si-land-facts { display: grid; gap: 7px; }
+.si-land-facts :is(p, h4, ul) { margin: 0; }
+.si-land-facts h4 { margin-top: 3px; font: 700 15px/1.2 var(--si-display); }
+.si-land-facts ul { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; list-style: none; }
+.si-land-facts li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid #8a7a5a80; border-radius: 6px; background: #8a7a5a26; }
+.si-land-facts img { width: 19px; height: 19px; object-fit: contain; }
+.si-land-facts p > svg { vertical-align: -2px; }
+.si-land-facts :is(.is-attack, .is-build) { padding: 7px 10px; border-radius: 7px; }
+.si-land-facts .is-attack { border: 1px solid #c4553d; background: #c4432b33; }
+.si-land-facts .is-build { border: 1px solid #a672206e; background: #b98a3933; }
+.si-land-facts .is-near { font-size: .93em; }
+
+.si-log { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.si-log li { padding: 5px 8px; border-radius: 5px; background: #8a7a5a26; overflow-wrap: anywhere; }
+.si-log b { margin-right: 4px; }

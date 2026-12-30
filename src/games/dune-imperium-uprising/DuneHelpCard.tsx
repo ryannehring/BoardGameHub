@@ -422,7 +422,7 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
               <div className="diu-guide-panel">
                 <h4>How to Win Arrakis</h4>
                 <p>
-                  Race to <strong>10 Victory Points</strong> (or hold the highest VP after Round 10).
+                  Race to <strong>10 Victory Points</strong> (or hold the most points after Round 10).
                   Tiebreakers: Spice → Solari → Water → Garrison Troops.
                 </p>
                 <ol className="diu-rule-list">
@@ -435,7 +435,7 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
                     <strong>Reveal Turn:</strong> When out of Agents (or whenever you choose), {tapWord}{' '}
                     <strong>Reveal Turn</strong> to reveal your remaining hand for{' '}
                     <strong>Persuasion</strong> (to buy Imperium Row cards or <em>The Spice Must Flow</em>{' '}
-                    for +1 VP) and <strong>Swords</strong> (to boost Conflict Strength).
+                    for +1 point) and <strong>Swords</strong> (to boost Conflict Strength).
                   </li>
                   <li>
                     <strong>Combat Showdown:</strong> After all players reveal, play Combat Intrigues or
@@ -449,9 +449,9 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
                 </ol>
                 <h4>Faction Influence &amp; Alliances</h4>
                 <p>
-                  Reaching <strong>2 Influence</strong> on any Faction track grants <strong>+1 VP</strong>.
+                  Reaching <strong>2 Influence</strong> on any Faction track grants <strong>+1 point</strong>.
                   Reaching <strong>4+ Influence</strong> claims that Faction&apos;s{' '}
-                  <strong>Alliance (+1 VP)</strong>—which rivals can steal if they surpass your level!
+                  <strong>Alliance (+1 point)</strong>—which rivals can steal if they surpass your level!
                 </p>
               </div>
             )}
@@ -478,7 +478,7 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
                         Reach 2+ Fremen Influence and visit <strong>Sietch Tabr</strong> for{' '}
                         <strong>Maker Hooks</strong>. Then summon Sandworms (+3 Strength each) at Hagga
                         Basin or Deep Desert. Having 1+ Sandworm in a Conflict{' '}
-                        <strong>DOUBLES all Conflict rewards (including VPs!)</strong>.
+                        <strong>DOUBLES all Conflict rewards (including points!)</strong>.
                       </p>
                     </div>
                   </div>

@@ -164,7 +164,7 @@ export function ravageLand(state: GameState, land: LandState, reduction = 0): vo
     addLog(
       state,
       'power',
-      `Dahan ${land.dahanStrikeSimultaneous ? 'struck simultaneously' : 'counterattacked'} in ${land.id} for ${counterDmg} Damage (${res.destroyed} Invader(s) destroyed)!`
+      `Dahan ${land.dahanStrikeSimultaneous ? 'struck simultaneously' : 'counterattacked'} in ${land.id} for ${counterDmg} Damage (${res.destroyed} ${res.destroyed === 1 ? 'Invader' : 'Invaders'} destroyed)!`
     );
   }
 }

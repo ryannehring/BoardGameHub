@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Check, LogOut, Maximize, Play, Smartphone, UserMinus, WifiOff, X } from 'lucide-react';
+import { BookOpen, Bot, Check, LogOut, Maximize, Play, Smartphone, UserMinus, WifiOff, X } from 'lucide-react';
 import { JackboxJoinCard } from './JackboxJoinCard';
+import { useAskedToStart } from './partyLobby';
 import {
   buildJackboxJoinUrl,
   generateShortRoomCode,
@@ -116,6 +117,8 @@ export const TvStartButton: React.FC<{ onClick: () => void; disabled?: boolean; 
 
 export interface TvLobbyProps {
   gameType: GameType;
+  /** Shown big, so that whoever comes in knows what is about to be played. */
+  gameName?: string;
   roomId: string;
   lobby: LobbyState;
   /** False on a second screen that only watches. */
@@ -137,6 +140,8 @@ export interface TvLobbyProps {
   bots?: number;
   /** How many take part, if somebody in the room only runs the game. */
   playing?: number;
+  tutorialOpen?: boolean;
+  onToggleTutorial?: () => void;
   onKick: (clientId: string) => void;
   onStart: () => void;
   onLeave: () => void;
@@ -144,8 +149,8 @@ export interface TvLobbyProps {
 
 /** The TV before the game: join code, who is in, and the match options. */
 export const TvLobby: React.FC<TvLobbyProps> = ({
-  gameType, roomId, lobby, isHost, seats, minPlayers, error, background, accent, describe, blockedBy,
-  options, howTo, bots, playing, onKick, onStart, onLeave,
+  gameType, gameName, roomId, lobby, isHost, seats, minPlayers, error, background, accent, describe, blockedBy,
+  options, howTo, bots, playing, tutorialOpen, onToggleTutorial, onKick, onStart, onLeave,
 }) => {
   const crew = playing ?? lobby.members.length + (bots ?? 0);
   const members = lobby.members;
@@ -154,6 +159,20 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
   const wait = missing > 0
     ? `Waiting for ${missing} more ${missing === 1 ? 'player' : 'players'}${bots === undefined ? '' : '. You can also add computer players'}`
     : blockedBy ?? null;
+  useAskedToStart(lobby.members, () => { if (isHost && !wait) onStart(); });
+  useEffect(() => {
+    if (!onToggleTutorial) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingInInput(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        onToggleTutorial();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onToggleTutorial]);
   return (
     <div
       className="bgh-tv-lobby"
@@ -163,10 +182,17 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
       } as React.CSSProperties}
     >
       <header>
-        <h1>Join with your phone</h1>
-        <button type="button" className="bgh-tv-btn" onClick={onLeave}>
-          <LogOut size={18} /> {isHost && !lobby.standsInFor ? 'Close room' : 'Leave'}
-        </button>
+        <h1>{gameName ?? 'Join with your phone'} {gameName && <small>Join with your phone</small>}</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6em', flexWrap: 'wrap' }}>
+          {onToggleTutorial && (
+            <button type="button" className="bgh-tv-btn" aria-pressed={Boolean(tutorialOpen)} onClick={onToggleTutorial}>
+              <BookOpen size={20} /> {tutorialOpen ? 'Hide Tutorial' : 'How to Play'}
+            </button>
+          )}
+          <button type="button" className="bgh-tv-btn" onClick={onLeave}>
+            <LogOut size={18} /> {isHost && !lobby.standsInFor ? 'Close room' : 'Leave'}
+          </button>
+        </div>
       </header>
       {error && <p role="alert" className="bgh-tv-error">{error}</p>}
       <div className="bgh-tv-lobby-grid">
@@ -177,7 +203,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
           title="Point your camera at the code"
           subtitle="No app needed. Your phone becomes your controller, and only you see what is on it."
         />
-        <ul className="bgh-tv-lobby-seats" data-many={seats > 6 || undefined} aria-label="Players">
+        <ul className="bgh-tv-lobby-seats" data-many={seats > 12 ? 3 : seats > 6 || undefined} aria-label="Players">
           {Array.from({ length: seats }, (_, index) => {
             const m = members[index];
             if (!m && index < members.length + (bots ?? 0)) return <li key={index} className="is-bot"><i><Bot size="62%" aria-hidden="true" /></i><div><strong>Computer player</strong></div></li>;
@@ -263,6 +289,8 @@ export interface TvTableProps {
   accent?: string;
   showJoin: boolean;
   onShowJoin: (open: boolean) => void;
+  tutorialOpen?: boolean;
+  onToggleTutorial?: () => void;
 }
 
 const QUIET_AFTER_MS = 2500;
@@ -291,7 +319,7 @@ function useQuietScreen() {
 /** The shared screen during play. Nothing here changes the game; the phones do. */
 export const TvTable: React.FC<TvTableProps> = ({
   gameType, roomId, connected, kicker, phase, prompt, menu, board, side, log = [], seats, footer, background, accent,
-  showJoin, onShowJoin,
+  showJoin, onShowJoin, tutorialOpen, onToggleTutorial,
 }) => {
   const [canFill] = useState(() => typeof document !== 'undefined' && Boolean(document.fullscreenEnabled));
   const hasSide = Boolean(side) || log.length > 0;
@@ -324,6 +352,11 @@ export const TvTable: React.FC<TvTableProps> = ({
           </div>
         </div>
         {!connected && <span className="bgh-tv-offline"><WifiOff size={20} /> Reconnecting</span>}
+        {onToggleTutorial && (
+          <button type="button" className="bgh-tv-btn" aria-pressed={Boolean(tutorialOpen)} onClick={onToggleTutorial}>
+            <BookOpen size={20} /> {tutorialOpen ? 'Hide Tutorial' : 'How to Play'}
+          </button>
+        )}
         <button type="button" className="bgh-tv-btn" onClick={() => onShowJoin(true)} aria-label={`Room ${roomId}. Show the join code.`}>
           <Smartphone size={20} /> <b>{roomId}</b>
         </button>

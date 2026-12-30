@@ -27,7 +27,7 @@ export interface OfficeSlotDef {
   slotIndex: number;
   privilege: PrivilegeColor;
   pieceType: PieceType;
-  /** Immediate +1 PP printed on the leftmost office of the 4 corner cities (Groningen, Lübeck, Coellen, Halle) */
+  /** The gold coin: a point at once for whoever opens this office. */
   firstOfficeVp?: number;
 }
 
@@ -58,16 +58,13 @@ export interface RouteDef {
 export interface PlacedPiece {
   ownerId: string;
   pieceType: PieceType;
+  /** Stays the same wherever the piece goes, so that everybody can see it travel. */
+  id?: string;
 }
 
-export interface OfficeOccupant {
-  ownerId: string;
-  pieceType: PieceType;
-}
+export type OfficeOccupant = PlacedPiece;
 
-export interface AnnexOffice {
-  ownerId: string;
-  pieceType: PieceType;
+export interface AnnexOffice extends PlacedPiece {
   markerId: string;
 }
 
@@ -76,6 +73,7 @@ export interface CoellenSlotState {
   privilege: PrivilegeColor;
   vp: number;
   occupantPlayerId: string | null;
+  pieceId?: string;
 }
 
 export interface PlayerDeskState {
@@ -93,15 +91,17 @@ export interface HansaPlayer {
   colorId: PlayerColorId;
   colorHex: string;
   ai: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   vp: number;
   desk: PlayerDeskState;
-  /** Personal Supply (ready to place on board) */
+  /** Pieces that are ready to be placed. */
   supplyTraders: number;
   supplyMerchants: number;
-  /** General Stock (must hire via Bursa Income or get pulled on displacement) */
+  /** Pieces that come back with Income, or for free when somebody pushes this player out. */
   stockTraders: number;
   stockMerchants: number;
-  /** Collected Bonus Markers (both unused and already used count for end-game triangular scoring!) */
+  /** All of them bring points at the end, used or not. */
   bonusMarkers: BonusMarker[];
 }
 
@@ -111,8 +111,15 @@ export type PendingPrompt =
       displacedPlayerId: string;
       displacerPlayerId: string;
       originRouteId: string;
+      originSlotIndex?: number;
+      /** The pushed piece first, then the free ones. */
       remainingPieces: PieceType[];
-      /** Routes currently eligible (closest non-full routes adjacent to originRouteId) */
+      remainingIds?: string[];
+      /** How many of the free ones came from the player's own supply, because the stock was empty. They are the last. */
+      fromSupply?: number;
+      /** False as soon as the pushed piece itself has its place: only free ones are left. */
+      pushedWaits?: boolean;
+      /** The closest roads with a free house. */
       allowedRouteIds: string[];
     }
   | {
@@ -120,7 +127,10 @@ export type PendingPrompt =
       playerId: string;
       routeId: string;
       routePieces: PieceType[];
+      routePieceIds?: string[];
       claimedBonusMarker: BonusMarker | null;
+      /** Who ruled the two cities and got a point for it. */
+      rulers?: { playerId: string; cityId: string }[];
     }
   | {
       kind: 'place-replacement-bonus';
@@ -128,17 +138,30 @@ export type PendingPrompt =
       markersToPlace: BonusMarker[];
     };
 
+/** What a claimed road has brought. */
+export type ClaimReward =
+  | { kind: 'office' | 'extra-office'; cityId: string; pieceType: PieceType; coin?: number; full?: boolean; rulesNow?: boolean }
+  | { kind: 'upgrade'; cityId: string; track: AbilityTrack; level: number }
+  | { kind: 'coellen'; vp: number; pieceType: PieceType }
+  | { kind: 'none' };
+
+/** Something the whole table looks at for a moment. */
 export interface HansaCutsceneEvent {
   id: number;
   kind: 'route-claimed' | 'displaced' | 'east-west' | 'coellen' | 'game-over';
   actorPlayerId: string;
   targetPlayerId?: string;
-  title: string;
-  subtitle: string;
-  vpDelta?: number;
-  details: string[];
-  cityId?: string;
   routeId?: string;
+  cityId?: string;
+  vpDelta?: number;
+  /** The newest line of the log at that moment. */
+  logId?: number;
+  reward?: ClaimReward;
+  marker?: BonusMarkerKind;
+  rulers?: { playerId: string; cityId: string }[];
+  /** For somebody who was pushed off a road. */
+  pushed?: PieceType;
+  free?: number;
 }
 
 export interface FinalScoreBreakdown {
@@ -150,6 +173,8 @@ export interface FinalScoreBreakdown {
   controlledCitiesCount: number;
   controlledCitiesVp: number;
   largestNetworkCities: number;
+  /** Missing in matches that ended before offices were counted instead of cities. */
+  largestNetworkOffices?: number;
   clavisMultiplier: number;
   largestNetworkVp: number;
   totalVp: number;
@@ -161,9 +186,19 @@ export interface HansaLogEntry {
   id: number;
   turn: number;
   playerId?: string;
+  /** The name of the player at that time. `text` goes on after it. In older matches the name is a part of the text. */
+  who?: string;
+  /** Somebody else in the text: {them} and {their} stand for this player. */
+  targetId?: string;
+  /** The computer did it for somebody who was away. */
+  by?: 'computer';
+  /** Whose turn it was, if they played it themselves. Somebody who is pushed out acts in the turn of another player. */
+  turnOf?: string;
   text: string;
-  tone?: 'info' | 'score' | 'displace' | 'bonus' | 'system';
 }
+
+/** Why a match ends. The claim that causes it is still finished. */
+export type EndKind = 'points' | 'markers' | 'cities';
 
 export interface HansaState {
   seed: number;
@@ -171,37 +206,34 @@ export interface HansaState {
   playerCount: 3 | 4 | 5;
   mapVariant: MapVariant;
   phase: 'playing' | 'game-over';
+  /** For people who read it in the log; `endKind` is what the screens use. */
   endReason: string | null;
+  endKind?: EndKind;
+  /** The end is certain, but the claim that is going on is finished first. */
+  endAfterClaim?: EndKind;
   turnNumber: number;
   activePlayerIndex: number;
   actionsRemaining: number;
   actionsMaxThisTurn: number;
-  /** Bonus markers claimed this turn that need replacement at end of turn */
+  /** Markers taken in this turn: for each one, a new one is placed at its end. */
   pendingBonusReplacements: number;
   players: HansaPlayer[];
-  /** City offices: cityId -> array of OfficeOccupant | null */
   cityOffices: Record<string, Array<OfficeOccupant | null>>;
-  /** Extra Trading Post annex offices added via Bonus Marker: cityId -> AnnexOffice[] */
+  /** Extra offices, left of the printed ones. Each new one goes to the left of the others. */
   cityAnnexes: Record<string, AnnexOffice[]>;
-  /** Route spaces: routeId -> array of PlacedPiece | null */
   routeSpaces: Record<string, Array<PlacedPiece | null>>;
-  /** Bonus Marker currently resting on a route: routeId -> BonusMarker | null */
   routeBonusMarkers: Record<string, BonusMarker | null>;
-  /** Remaining face-down Bonus Marker supply stack */
   bonusStack: BonusMarker[];
-  /** Coellen 7 / 8 / 9 / 11 special Merchant niches */
   coellenSlots: CoellenSlotState[];
-  /** East-West (Arnheim <-> Stendal) awardees in order [7 PP, 4 PP, 2 PP] */
+  /** Who has linked Arnheim and Stendal, the first one first. */
   eastWestWinners: string[];
-  /** Completed Cities count (10 triggers endgame) */
   completedCitiesCount: number;
   completedCityIds: string[];
-  /** Explicit interactive prompt queue (human or AI resolves) */
   pendingPrompt: PendingPrompt | null;
-  /** Structured cutscene trigger (never loose log regex!) */
   lastCutscene: HansaCutsceneEvent | null;
   cutsceneCounter: number;
   logCounter: number;
+  pieceCounter?: number;
   log: HansaLogEntry[];
   finalScores: FinalScoreBreakdown[] | null;
   winnerIds: string[];
@@ -239,6 +271,11 @@ export type HansaAction =
       slotIndex: number;
     }
   | {
+      /** Somebody who was pushed out does not want the free pieces that are left. */
+      type: 'decline-free-pieces';
+      playerId: string;
+    }
+  | {
       type: 'move-tradesmen';
       playerId: string;
       moves: MovePieceStep[];
@@ -259,6 +296,8 @@ export type HansaAction =
       playerId: string;
       choice:
         | { kind: 'office'; cityId: string }
+        /** With a marker "Extra office" of the player's own. */
+        | { kind: 'extra-office'; cityId: string }
         | { kind: 'upgrade'; track: AbilityTrack; cityId: string }
         | { kind: 'coellen'; coellenIndex: number }
         | { kind: 'none' };
@@ -267,9 +306,7 @@ export type HansaAction =
       type: 'use-bonus-marker';
       playerId: string;
       markerId: string;
-      /** Parameters depending on BonusMarkerKind */
       cityId?: string;
-      pieceType?: PieceType;
       swapLeftIndex?: number;
       opponentMoves?: MovePieceStep[];
       upgradeTrack?: AbilityTrack;
@@ -282,7 +319,11 @@ export type HansaAction =
   | {
       type: 'end-turn';
       playerId: string;
-    };
+    }
+  /** The computer plays for somebody who is away, until they are back. */
+  | { type: 'stand-in'; playerId: string; on: boolean }
+  /** Somebody who came late plays for a computer player from now on. */
+  | { type: 'take-over'; playerId: string; name: string };
 
 export interface HansaSeatConfig {
   name: string;

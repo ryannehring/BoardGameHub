@@ -36,6 +36,8 @@ export interface ActionChoice {
   copySpecialist?: boolean;
   /** Special action: promote a specialist directly */
   promoteOnly?: boolean;
+  /** Instead of one of the options, the player may promote a specialist */
+  orPromote?: boolean;
   /** The action must be performed in this Ocean Zone */
   onlyZone?: string;
   /** The Travel must start in this Ocean Zone */
@@ -176,7 +178,6 @@ export interface JournalDef {
   youRewards: Reward[];
   otherRewards: Reward[];
   actionSlots?: ActionChoice[]; // One-time permanent disc action circles on the journal
-  summary: string;
 }
 
 export interface OwnedJournal {
@@ -285,11 +286,16 @@ export interface GoalOptionDef extends GoalScoring {
   id: string;
   label: string;
   description: string;
+  /** What the team counts, if it is not the same for all options */
+  counts?: string;
 }
 export interface ScenarioGoalDef {
   id: string;
   title: string;
+  /** What brings points, without the bonus for whoever has the most */
   description: string;
+  /** What the team counts */
+  counts?: string;
   metric: GoalMetricId;
   firstBonus: number;
   secondBonus: number;
@@ -408,6 +414,8 @@ export interface PlayerState {
   passed: boolean;
   /** Progress on the Cleanup track */
   cleanup?: number;
+  /** This person is away and the computer plays for them until they are back */
+  standIn?: boolean;
 }
 
 export type PendingPrompt =
@@ -421,12 +429,87 @@ export type PendingPrompt =
   | { kind: 'dive-keep'; seat: number; tokenIds: string[] }
   | { kind: 'goal-option'; seat: number; goalId: string }
   | { kind: 'reassign'; seat: number; remaining: number }
-  | { kind: 'dive-resolve'; seat: number; tokenId: string }
+  /** `spend`: this token cannot be kept, because another one was kept instead */
+  | { kind: 'dive-resolve'; seat: number; tokenId: string; spend?: boolean }
   | { kind: 'action-step'; seat: number; remaining: ActionChoice[]; sourceLabel: string }
   | { kind: 'copy-specialist'; seat: number }
-  | { kind: 'pick-launch'; seat: number };
+  | { kind: 'pick-launch'; seat: number }
+  /** Setback: give back one own disc, from a protected site or from depth 1 or 2 */
+  | { kind: 'return-disc'; seat: number; from: 'conserve' | 'shallow' }
+  /** Setback: the lowest track goes down, or a promoted specialist turns back */
+  | { kind: 'funding'; seat: number }
+  /** Setback: which of the fullest depth-3 zones goes away */
+  | { kind: 'close-zone'; seat: number; options: string[] };
 
 export type Phase = 'recruit' | 'reassign' | 'activation' | 'game-over';
+
+/** Something that happened. tell.ts puts it into words, for each viewer in their own. */
+export interface GameEvent {
+  id: number;
+  round: number;
+  kind:
+    | 'start'
+    | 'round'
+    | 'bonus'
+    | 'setback'
+    | 'hire'
+    | 'no-hire'
+    | 'discs'
+    | 'take-back'
+    | 'crew'
+    | 'use-journal'
+    | 'travel'
+    | 'launch'
+    | 'sonar'
+    | 'dive'
+    | 'keep-token'
+    | 'token-research'
+    | 'token-effect'
+    | 'store'
+    | 'conserve'
+    | 'cleanup'
+    | 'journal'
+    | 'link'
+    | 'discover'
+    | 'move-zone'
+    | 'ocean-full'
+    | 'oil-rig'
+    | 'promote'
+    | 'impact'
+    | 'skip-impact'
+    | 'lost-impact'
+    | 'track'
+    | 'goal'
+    | 'pass'
+    | 'drift'
+    | 'close-zone'
+    | 'disc-back'
+    | 'track-down'
+    | 'demote'
+    | 'away'
+    | 'back'
+    | 'take-over'
+    | 'over';
+  /** Who did it. Missing: it happens to everybody. */
+  seat?: number;
+  zone?: string;
+  /** Zone or Impact space before the move */
+  from?: string;
+  /** Impact space of the marker */
+  hex?: string;
+  /** Specialist, journal, Dive token, goal or team card */
+  card?: string;
+  senior?: boolean;
+  attr?: AttributeId;
+  col?: number;
+  n?: number;
+  /** Discs that came back from the crew */
+  freed?: number;
+  /** The option of a goal, or who had the seat before */
+  name?: string;
+  /** What it brought, and to whom */
+  got?: { seat: number; reward: Reward }[];
+}
 
 export interface ScoreBreakdown {
   seat: number;
@@ -437,6 +520,16 @@ export interface ScoreBreakdown {
   goals: number[];
   leftovers: number;
   total: number;
+}
+
+export interface TeamGoal {
+  title: string;
+  /** What is counted, in words */
+  what?: string;
+  met: boolean;
+  current: number;
+  target: number;
+  note?: string;
 }
 
 export interface EndeavorState {
@@ -474,6 +567,8 @@ export interface EndeavorState {
   pending: PendingPrompt[];
   /** Whether the active player already took their main specialist/journal activation this turn */
   turnActivated: boolean;
+  /** The active player has used the Dive token they kept, which also counts as a turn */
+  tokenUsed?: boolean;
   /** Track links shared between players for Fleet Coordinator scoring */
   sharedLinksCount: Record<number, number>;
   /** Games of printed missions only */
@@ -487,13 +582,16 @@ export interface EndeavorState {
     /** Zones already used for a once-per-zone Impact hex */
     usedZones: string[];
   };
+  /** What happened, oldest first */
+  events?: GameEvent[];
+  /** Sentences of matches saved before there were events, newest first */
   log: string[];
   scores: ScoreBreakdown[];
   coopResult?: {
     won: boolean;
     achieved: number;
     needed: number;
-    details: { title: string; met: boolean; current: number; target: number; note?: string }[];
+    details: TeamGoal[];
   };
   seed?: number;
   rngSeed: number;
@@ -517,6 +615,7 @@ export type GameAction =
   | { type: 'do-dive'; zoneId: string; stepIndex: number; siteId?: string }
   | { type: 'do-conserve'; zoneId: string; siteId: string; stepIndex: number }
   | { type: 'do-journal'; zoneId: string; siteId: string; journalId: string; stepIndex: number }
+  | { type: 'do-promote'; stepIndex: number }
   | { type: 'skip-action-step'; stepIndex?: number }
   | { type: 'choose-attr'; attr: AttributeId }
   | { type: 'choose-promote'; uid: string | null }
@@ -527,7 +626,13 @@ export type GameAction =
   | { type: 'discover-draw'; depths: [1 | 2 | 3 | 4 | 5, 1 | 2 | 3 | 4 | 5] }
   | { type: 'discover-place'; zoneId: string; col: number }
   | { type: 'choose-copy'; uid: string }
-  | { type: 'choose-launch'; zoneId: string };
+  | { type: 'choose-launch'; zoneId: string }
+  | { type: 'return-disc'; zoneId: string; siteId: string }
+  | { type: 'cut-track'; attr: AttributeId }
+  | { type: 'demote'; uid: string }
+  | { type: 'close-zone'; zoneId: string }
+  | { type: 'stand-in'; seat: number; on: boolean }
+  | { type: 'take-over'; seat: number; name: string };
 
 export interface CreateEndeavorOptions {
   players: { name: string; faction: FactionId; ai: boolean }[];

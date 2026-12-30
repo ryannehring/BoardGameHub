@@ -1,960 +1,256 @@
-import React, { useEffect, useState } from 'react';
-import {
-  BookOpen,
-  Compass,
-  Crown,
-  Flame,
-  Hammer,
-  MapPin,
-  ScrollText,
-  Shield,
-  Sparkles,
-  Swords,
-  X,
-  ZoomIn,
-} from 'lucide-react';
+import React from 'react';
+import { X } from 'lucide-react';
 import { TableDialog } from '../../hub/TableDialog';
 import {
-  ALLY_CARD_ART,
-  FACTION_BOARD_ART,
-  FACTION_CARD_ART,
-  FACTION_FIG_ART,
-  FORGE_CHIP_ART,
-  MADNESS_CHIP_ART,
-  POISON_CHIP_ART,
-  QUEST_BACK_ART,
-  REGION_ART,
-  SHIELD_ART,
-  STARTING_BATTLE_ART,
-  WONDER_ART,
-  WONDER_FIG_ART,
-  allyChipArt,
-  chipArt,
-  factionChipArt,
+  allyChipArt, chipArt, FACTION_CARD_ART, FACTION_FIG_ART, factionChipArt, FORGE_CHIP_ART, MADNESS_CHIP_ART, POISON_CHIP_ART,
+  REGION_ART, SHIELD_ART, WONDER_FIG_ART,
 } from './assets';
 import {
-  ALLY_NAME,
-  ALLY_RULE,
-  ALLY_STRENGTH,
-  ALLY_TYPES,
-  FACTION_COLOR,
-  FACTION_NAME,
-  FACTION_RULE,
-  FORGE_SPACES,
-  REGION_NAME,
-  REGION_ORDER,
-  UNLOCKS,
-  WONDERS,
-  questById,
-  wonderById,
+  ALLY_NAME, ALLY_RULE, ALLY_STRENGTH, ALLY_TYPES, count, FACTION_COLOR, FACTION_NAME, FACTION_RULE, FORGE_SPACES, QUESTS,
+  REGION_NAME, rewardText, UNLOCKS, wonderById, WONDERS, wonderText,
 } from './data';
-import { useIsTouch } from '../../hub/useViewport';
-import { breakdown, unitsInRegion } from './engine';
-import type { AllyType, Chip, FactionId, RegionId, Tier, WonderState } from './types';
+import { unitsInRegion } from './engine';
+import { chipText, who } from './tell';
+import type { Chip, FactionId, RegionId, Reward, WonderState } from './types';
+import { FACTIONS, isWar, warOrder } from './viewHelpers';
+import { RewardSign } from './WonderlandVisuals';
 
-export type GuideTab = 'tea' | 'war' | 'madness';
+export type RulesPart = 'tea' | 'war' | 'chips' | 'leaders' | 'end';
 
 export type HelpTarget =
-  | { kind: 'faction'; faction: FactionId; playerSeat?: number }
-  | { kind: 'chip'; chip: Chip; ownerFaction?: FactionId }
-  | { kind: 'ally'; ally: AllyType; tier?: Tier }
-  | { kind: 'wonder'; wonderId: string }
-  | { kind: 'region'; region: RegionId }
-  | { kind: 'quest'; questId: string; featDone?: boolean }
-  | { kind: 'guide'; tab?: GuideTab };
+  | { kind: 'rules'; part?: RulesPart }
+  | { kind: 'player'; seat: number }
+  | { kind: 'leader'; faction: FactionId }
+  | { kind: 'chip'; chip: Chip; faction: FactionId }
+  | { kind: 'cup'; plate: number }
+  | { kind: 'wonder'; id: string }
+  | { kind: 'region'; region: RegionId };
 
-type ModalTab = 'inspect' | 'leaders' | 'chips' | 'tea' | 'war' | 'madness';
+const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
 
-const FACTIONS: FactionId[] = ['alice', 'hatter', 'queen', 'jabberwock', 'cheshire'];
-
-export const FACTION_TAG: Record<FactionId, string> = {
-  alice: 'Counter-Clockwise Walk',
-  hatter: 'Refill & Free Tea Cup',
-  queen: 'Split Supporter Drops',
-  jabberwock: 'Poison Tea Cups',
-  cheshire: 'Pass Madness Shards',
-};
-
-const REGION_LORE: Record<RegionId, string> = {
-  'red-keep': 'Seat of the Red Queen. Holding the Keep yields strong battle spoils and brass forge opportunities.',
-  tulgey: 'Shadowed forest paths where quiet cups and sly Wonderlandians tip closely fought battles.',
-  meadow: 'Blooming battleground — stays quiet when fewer than 5 leaders sit at the Tea Party.',
-  pool: 'Flooded shores of Wonderland. A prime battleground for claiming castles and quest victories.',
-  witzend: 'Borderland of riddles connecting the Pool of Tears back to the Red Keep.',
-};
-
-export interface WonderlandHelpCardProps {
-  target: HelpTarget | null;
-  game: WonderState | null;
-  onClose: () => void;
-  onSelectTarget: (target: HelpTarget) => void;
-  onOpenReference: (galleryId?: string) => void;
+/** What a thing on a cup is good for. */
+function rewardNote(reward: Reward): string {
+  switch (reward.kind) {
+    case 'supporters': return 'They go to one region, and each one is a unit there. Madness takes units.';
+    case 'shards': return 'You roll 1 to 3 of them. Each one costs a point at the end.';
+    case 'castle': return 'In a region where you have none. It brings points at the end, and 2 strength when you fight there.';
+    case 'leader': return 'Your leader is stronger from now on, up to 6.';
+    case 'quest': return 'Only you can see it. One part brings 3 points, both together 9.';
+    case 'quest-pick': return 'You see two and keep one. One part brings 3 points, both together 9.';
+    case 'madness-out': return 'A Madness chip leaves your bag for good.';
+    case 'unlock': return `Choose one of four: ${UNLOCKS.map(({ name }) => name).join(', ')}.`;
+    case 'wonder': return 'Choose one of the three in the middle of the table.';
+    case 'forge': return 'For your bag, strength 1. After a battle in which you have drawn it, you may forge a chip.';
+    case 'ally': return `For your bag, strength ${ALLY_STRENGTH[reward.ally][reward.tier]}. ${ALLY_RULE[reward.ally]}`;
+  }
 }
 
-export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
-  target,
-  game,
-  onClose,
-  onSelectTarget,
-  onOpenReference,
-}) => {
-  const [tab, setTab] = useState<ModalTab>('tea');
-  const isTouch = useIsTouch();
+const Signs: React.FC<{ rewards: readonly Reward[] }> = ({ rewards }) => (
+  <ul className="ww-help-list">
+    {rewards.map((reward, i) => <li key={i}><RewardSign reward={reward} /><p><b>{capital(rewardText(reward))}.</b> {rewardNote(reward)}</p></li>)}
+  </ul>
+);
 
-  useEffect(() => {
-    if (!target) return;
-    if (target.kind === 'guide') {
-      setTab(target.tab ?? 'tea');
-    } else {
-      setTab('inspect');
-    }
-  }, [target]);
+const ALL_SIGNS: readonly Reward[] = [
+  { kind: 'supporters', n: 2 }, { kind: 'leader' }, { kind: 'castle' }, { kind: 'wonder' }, { kind: 'unlock' }, { kind: 'quest' }, { kind: 'forge' }, { kind: 'madness-out' }, { kind: 'shards' },
+];
 
-  useEffect(() => {
-    if (!target) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [target, onClose]);
+const Row: React.FC<{ image: string; title: string; card?: boolean; children: React.ReactNode }> = ({ image, title, card, children }) => (
+  <li><img src={image} alt="" className={card ? 'is-card' : undefined} /><p><b>{title}</b> {children}</p></li>
+);
 
-  if (!target) return null;
+const RULES: Record<RulesPart, { label: string; text: React.ReactNode }> = {
+  tea: {
+    label: 'Tea party',
+    text: (
+      <>
+        <p>There are three rounds, each with a tea party and a war. The most points after the third war win.</p>
+        <h3>Take a cup</h3>
+        <p>Everybody takes four cups, one at a time. Walk ahead to any cup you like, and get what it shows. The cups that you pass stay on the table. Alice walks the other way around.</p>
+        <h3>The Head of the table</h3>
+        <p>Whoever comes round to it has to stop there. New cups come to the empty places, and you roll for shards: 1 to 3, and each one costs a point at the end. Then you may take any cup.</p>
+        <h3>Your units</h3>
+        <p>You have 14 supporters. They stay on the map until they are lost, and lost ones come back to you. After your fourth cup, your leader goes to one region and fights there in this round.</p>
+        <h3>When the tea is over</h3>
+        <p>Every bag gets one more Madness chip. Whoever has the most shards gets another one, but half of these shards go away.</p>
+        <h3>The signs on the cups</h3>
+        <Signs rewards={ALL_SIGNS} />
+        <p>A round picture is a chip for your bag, with its strength. See “Chips”.</p>
+      </>
+    ),
+  },
+  war: {
+    label: 'War',
+    text: (
+      <>
+        <p>The regions are fought for one after the other, in the order of the numbers on the map. You fight wherever you have a unit: a supporter, your leader or a Wonderlandian.</p>
+        <h3>Strength</h3>
+        <p>You begin with the strength of your leader and of the Wonderlandians in that region, and 2 more for a castle there. Supporters add nothing: they are your lives.</p>
+        <h3>Draw or stop</h3>
+        <p>Everybody draws a first chip. Then you take turns: draw another one, or stop for good in this battle. It is over when nobody goes on, when the last one who still draws has the most, or when somebody has 25.</p>
+        <h3>Madness</h3>
+        <p>Your first Madness chip in a war costs 1 unit where you fight, the second one 2, the third one 3, and the fourth one 4, also in another region. After the fourth all your used chips come back into the bag, and it begins with 1 again. No units left: you are out, and get nothing there.</p>
+        <h3>The shield</h3>
+        <p>Once in every battle it sends a Madness or Poison chip back into your bag.</p>
+        <h3>Who gets what</h3>
+        <p>The strongest gets the points of the region and builds a castle there. The second one gets half of the points. After a tie for the first place, each of them chooses the points or a castle, and there is no second place. Whoever is alone chooses as well.</p>
+        <h3>Gold spaces: {FORGE_SPACES.join(', ')}</h3>
+        <p>End a battle exactly there, and you may forge one of the chips that you have drawn in it. The chip leaves your bag for good. You choose what you get: 4 points (once in the game), a stronger leader, 2 more supporters, or castles that count more. The third chip for the same thing also brings a relic, strength 2.</p>
+        <h3>Bets</h3>
+        <p>Whoever does not fight may bet on the winner. Right: a weak ally chip for the bag. Wrong: a shard, minus 1 point.</p>
+        <p>Used chips come back into your bag when the war is over.</p>
+      </>
+    ),
+  },
+  chips: {
+    label: 'Chips',
+    text: (
+      <>
+        <p>You begin with four house chips (1, 2, 2 and 3) and two Madness chips. Cups bring more. A chip that you have drawn comes back only in the next round.</p>
+        <ul className="ww-help-list">
+          <Row image={factionChipArt('alice', 2)} title="House chip.">Your own chips, strength 1 to 3.</Row>
+          {ALLY_TYPES.map((ally) => <Row key={ally} image={allyChipArt(ally, 'strong')} title={`${ALLY_NAME[ally]}, weak ${ALLY_STRENGTH[ally].weak}, strong ${ALLY_STRENGTH[ally].strong}.`}>{ALLY_RULE[ally]}</Row>)}
+          <Row image={FORGE_CHIP_ART} title="Forge chip, 1.">After a battle in which you have drawn it, you may forge a chip.</Row>
+          <Row image={MADNESS_CHIP_ART[1]} title="Madness.">Costs units: 1, then 2, then 3, then 4. After the fourth, all your used chips come back into the bag.</Row>
+          <Row image={POISON_CHIP_ART} title="Poison.">From a cup that the Jabberwock has poisoned. Costs 1 unit, and then he gets it back.</Row>
+          <Row image={SHIELD_ART.ready} title="Shield.">Not in the bag: you have it in every battle, and can use it once there.</Row>
+        </ul>
+      </>
+    ),
+  },
+  leaders: {
+    label: 'Leaders',
+    text: (
+      <>
+        <p>Every leader begins with strength 2 and has one special ability.</p>
+        <ul className="ww-help-list">{FACTIONS.map((faction) => <Row key={faction} card image={FACTION_FIG_ART[faction]} title={`${FACTION_NAME[faction]}.`}>{FACTION_RULE[faction]}</Row>)}</ul>
+        <h3>Skills</h3>
+        <ul className="ww-skills">{UNLOCKS.map(({ id, name, detail }) => <li key={id}><b>{name}:</b> {detail}</li>)}</ul>
+        <h3>Wonderlandians</h3>
+        <p>A figure is a unit and brings its strength where it stands. If Madness takes it, it comes back to you in the next tea party.</p>
+        <ul className="ww-help-list">
+          {WONDERS.map((wonder) => <Row key={wonder.id} card image={WONDER_FIG_ART[wonder.id]} title={`${wonder.name}${wonder.kind === 'figure' ? `, strength ${wonder.strength}` : ''}.`}>{wonder.blurb}</Row>)}
+        </ul>
+      </>
+    ),
+  },
+  end: {
+    label: 'Points',
+    text: (
+      <>
+        <ul className="ww-help-list is-plain">
+          <li><p><b>Battles.</b> The points of a region for the strongest, half of them for second place.</p></li>
+          <li><p><b>Extra points.</b> Roses and some Wonderlandians bring them right after a battle.</p></li>
+          <li><p><b>Forged chips.</b> 4 points for one chip in the game, 2 more for every rose, and 1 more with Keen forge.</p></li>
+          <li><p><b>Castles.</b> 3 points each at the end, and up to 6 if you forge chips for them. At most one in each region.</p></li>
+          <li><p><b>Shards.</b> Each one costs a point.</p></li>
+          <li><p><b>Secret quests.</b> 3 points for the part in a battle or the part at the end, 9 for both.</p></li>
+        </ul>
+        <p>The number beside every name is what everybody can see: with castles and shards, but without the end of the secret quests. After a tie at the end, fewer shards win, and then more castles.</p>
+        <h3>All the secret quests</h3>
+        <ul className="ww-help-list is-plain">{QUESTS.map(({ id, title, feat, objective }) => <li key={id}><p><b>{title}.</b> In a battle: {feat} At the end: {objective}</p></li>)}</ul>
+      </>
+    ),
+  },
+};
 
-  const hasInspectTarget = target.kind !== 'guide';
+const LEADER_NOTE: Record<FactionId, string> = {
+  alice: 'Everybody else walks to the right, and Alice walks to the left. So she often meets cups that the others have left behind.',
+  hatter: 'Once in every tea party he fills the empty places with new cups, without a roll for shards, and takes any cup on the table.',
+  queen: 'When a cup brings more than one supporter, she may send them to different regions.',
+  jabberwock: 'When it is his turn and no cup is poisoned, he poisons one. Whoever else takes it gets a Poison chip into the bag, and loses a unit when it is drawn.',
+  cheshire: 'After a roll of 2 or 3 shards, the Cat may hand one of them to somebody else.',
+};
 
-  const headerTitle = (() => {
-    if (tab === 'leaders') return 'Asymmetric Faction Leaders';
-    if (tab === 'chips') return 'War Bag Chips, Allies & Wonderlandians';
-    if (tab === 'tea') return 'Quick Guide — Tea Party Phase';
-    if (tab === 'war') return 'Quick Guide — War & Bag Draw';
-    if (tab === 'madness') return 'Quick Guide — Madness, Forging & Scoring';
-    switch (target.kind) {
-      case 'faction':
-        return `${FACTION_NAME[target.faction]} — Leader Reference`;
-      case 'chip':
-        return `${target.chip.name} — War Bag Chip`;
-      case 'ally':
-        return `${ALLY_NAME[target.ally]} — Ally Chip (Set A)`;
-      case 'wonder':
-        return `${wonderById(target.wonderId)?.name ?? 'Wonderlandian'} — Wonder Card`;
-      case 'region':
-        return `${REGION_NAME[target.region]} — Battle Region`;
-      case 'quest':
-        return `${questById(target.questId)?.title ?? 'Quest'} — Quest Card`;
-      default:
-        return "Wonderland's War — Storybook Guide";
-    }
-  })();
-
-  const headerSubtitle = (() => {
-    if (tab === 'leaders') return 'Compare all 5 asymmetric leaders, movement directions, and table unlocks';
-    if (tab === 'chips') return 'Ally Set A strengths & triggers, Madness, Poison, Forge chips, and Wonderlandians';
-    if (tab === 'tea') return 'Walk the Mad Tea Party table, draft 4 cards, and deploy forces before War erupts';
-    if (tab === 'war') return 'Wager, draw chips from your bag push-your-luck style, and trigger Forge rings';
-    if (tab === 'madness') return 'Avoid busting at 4 Madness pips, purge shards, and score Castles & Quests';
-    switch (target.kind) {
-      case 'faction':
-        return FACTION_TAG[target.faction];
-      case 'chip':
-        return target.chip.kind === 'madness'
-          ? `Madness Chip · Adds ${target.chip.madness ?? 1} Madness pip${(target.chip.madness ?? 1) > 1 ? 's' : ''}`
-          : target.chip.kind === 'poison'
-            ? 'Jabberwock Poison Chip · Hazard in your War Bag'
-            : `Battle Strength +${target.chip.strength}`;
-      case 'ally':
-        return `Weak +${ALLY_STRENGTH[target.ally].weak} / Strong +${ALLY_STRENGTH[target.ally].strong} Battle Strength`;
-      case 'wonder': {
-        const w = wonderById(target.wonderId);
-        return w?.kind === 'figure'
-          ? `Wonderlandian Standee · +${w.strength} Starting Strength in Region`
-          : `Wonderlandian Chips · Adds 2 chips of Strength ${w?.strength ?? 1}`;
-      }
-      case 'region':
-        return 'Wonderland Battleground · Round I–III Spoils & Force Breakdown';
-      case 'quest':
-        return target.featDone ? 'Feat Completed (+3 VP) · Secret Objective (+3 VP)' : 'Secret Quest Card · Up to 9 VP';
-      default:
-        return 'Storybook Reference';
-    }
-  })();
-
+const Region: React.FC<{ game: WonderState; region: RegionId; you: number | null }> = ({ game, region, you }) => {
+  const values = game.tiles[region] ?? [0, 0, 0];
+  const nth = warOrder(game).indexOf(region) + 1;
+  const there = game.players.filter((player) => unitsInRegion(player, region) > 0 || player.castles.includes(region));
   return (
-    <TableDialog
-      className="bgh-dialog-frame"
-      label={headerTitle}
-      onDismiss={onClose}
-    >
-      <div className="ww-modal-card ww-help-modal">
-        <header className="ww-modal-head ww-help-head">
-          <div className="ww-help-head-copy">
-            <span className="ww-kicker">Storybook Reference</span>
-            <h3>{headerTitle}</h3>
-            <p>{headerSubtitle}</p>
+    <>
+      <p>{isWar(game) ? 'It is' : 'It will be'} number {nth} in the order of the battles, and worth <b>{count(values[game.round - 1], 'point')}</b>. Round 1: {values[0]}, round 2: {values[1]}, round 3: {values[2]}.</p>
+      {there.length ? (
+        <ul className="ww-help-list">
+          {there.map((player) => {
+            const things = [
+              player.leaderRegion === region && `the leader (strength ${player.leaderStrength})`,
+              ...player.wonders.filter((figure) => figure.region === region).map(({ id }) => `${wonderText(id)} (strength ${wonderById(id)?.strength})`),
+              player.supporters[region] > 0 && count(player.supporters[region], 'supporter'),
+              player.castles.includes(region) && 'a castle (strength 2)',
+            ].filter(Boolean);
+            return <Row key={player.id} card image={FACTION_FIG_ART[player.faction]} title={`${who(player, you).name}:`}>{things.join(', ')}.</Row>;
+          })}
+        </ul>
+      ) : <p>Nobody is there yet.</p>}
+    </>
+  );
+};
+
+function chipNote({ kind, madness, ally, wonderId }: Chip): string {
+  switch (kind) {
+    case 'faction': return 'One of your own chips.';
+    case 'ally': return ally ? ALLY_RULE[ally] : '';
+    case 'forge': return 'After a battle in which you have drawn it, you may forge a chip.';
+    case 'artifact': return 'A relic, for three forged chips of the same kind.';
+    case 'wonder': return wonderById(wonderId ?? '')?.blurb ?? '';
+    case 'madness': return `${madness === 2 ? 'It costs one unit more than a plain one. ' : ''}In a war the first one costs you 1 unit, the second one 2, the third one 3, and the fourth one 4. After the fourth, all your used chips come back into the bag.`;
+    case 'poison': return 'It costs you 1 unit when you draw it, and then it goes back to the Jabberwock.';
+  }
+}
+
+/** Everything that can be looked up: the rules, and whatever somebody has tapped. */
+export const WonderlandHelpCard: React.FC<{
+  target: Exclude<HelpTarget, { kind: 'player' }>;
+  game: WonderState | null;
+  you: number | null;
+  onTarget: (target: HelpTarget) => void;
+  onSheets: () => void;
+  onClose: () => void;
+}> = ({ target, game, you, onTarget, onSheets, onClose }) => {
+  const part = target.kind === 'rules' ? target.part ?? 'tea' : null;
+  const wonder = target.kind === 'wonder' ? wonderById(target.id) : undefined;
+  const cup = target.kind === 'cup' ? game?.plates[target.plate] : undefined;
+  const title = target.kind === 'rules' ? 'The rules'
+    : target.kind === 'leader' ? FACTION_NAME[target.faction]
+    : target.kind === 'region' ? REGION_NAME[target.region]
+    : target.kind === 'chip' ? capital(chipText(target.chip))
+    : wonder?.name ?? cup?.card?.label ?? 'An empty place';
+  const image = target.kind === 'leader' ? FACTION_CARD_ART[target.faction]
+    : target.kind === 'region' ? REGION_ART[target.region]
+    : target.kind === 'chip' ? chipArt(target.chip, target.faction)
+    : wonder ? WONDER_FIG_ART[wonder.id] : null;
+  return (
+    <TableDialog key={target.kind} className="bgh-dialog ww-help" label={title} onDismiss={onClose} maxWidth={target.kind === 'rules' ? 680 : 480}>
+      <header>
+        <h2>{title}</h2>
+        <button type="button" className="ww-close" onClick={onClose} aria-label={`Close: ${title}`}><X size={20} /></button>
+      </header>
+      {part ? (
+        <>
+          <div className="ww-help-parts" role="group" aria-label="Parts of the rules">
+            {(Object.keys(RULES) as RulesPart[]).map((id) => <button key={id} type="button" aria-pressed={id === part} onClick={() => onTarget({ kind: 'rules', part: id })}>{RULES[id].label}</button>)}
           </div>
-          <div className="ww-modal-head-actions">
-            <button
-              type="button"
-              className="ww-btn ww-btn-sm"
-              onClick={() => {
-                const gal =
-                  target.kind === 'faction'
-                    ? `faction-${target.faction}`
-                    : target.kind === 'ally'
-                      ? `ally-${target.ally}`
-                      : tab === 'tea'
-                        ? 'turn-tea'
-                        : tab === 'war'
-                          ? 'turn-war'
-                          : 'ally-a';
-                onClose();
-                onOpenReference(gal);
-              }}
-            >
-              <ZoomIn size={14} /> Official Sheets
-            </button>
-            <button type="button" className="ww-modal-close" onClick={onClose} aria-label="Close help card">
-              <X size={18} />
-            </button>
-          </div>
-        </header>
-
-        <nav className="ww-help-tabs" aria-label="Help card sections">
-          {hasInspectTarget ? (
-            <button
-              type="button"
-              className={`ww-help-tab ${tab === 'inspect' ? 'is-on' : ''}`}
-              onClick={() => setTab('inspect')}
-            >
-              <Sparkles size={13} /> Inspected
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={`ww-help-tab ${tab === 'tea' ? 'is-on' : ''}`}
-            onClick={() => setTab('tea')}
-          >
-            <Compass size={13} /> Tea Party
-          </button>
-          <button
-            type="button"
-            className={`ww-help-tab ${tab === 'war' ? 'is-on' : ''}`}
-            onClick={() => setTab('war')}
-          >
-            <Swords size={13} /> War &amp; Bag Draw
-          </button>
-          <button
-            type="button"
-            className={`ww-help-tab ${tab === 'madness' ? 'is-on' : ''}`}
-            onClick={() => setTab('madness')}
-          >
-            <Flame size={13} /> Madness &amp; Scoring
-          </button>
-          <button
-            type="button"
-            className={`ww-help-tab ${tab === 'leaders' ? 'is-on' : ''}`}
-            onClick={() => setTab('leaders')}
-          >
-            <Crown size={13} /> Leaders
-          </button>
-          <button
-            type="button"
-            className={`ww-help-tab ${tab === 'chips' ? 'is-on' : ''}`}
-            onClick={() => setTab('chips')}
-          >
-            <BookOpen size={13} /> Chips &amp; Allies
-          </button>
-        </nav>
-
-        <div className="ww-help-body">
-          {tab === 'inspect' && target.kind === 'faction' ? (
-            <FactionInspectView
-              faction={target.faction}
-              playerSeat={target.playerSeat}
-              game={game}
-              onSelectFaction={(fid) => onSelectTarget({ kind: 'faction', faction: fid })}
-              onOpenBoard={() => {
-                onClose();
-                onOpenReference(`faction-${target.faction}`);
-              }}
-            />
-          ) : null}
-
-          {tab === 'inspect' && (target.kind === 'chip' || target.kind === 'ally') ? (
-            <ChipInspectView target={target} game={game} onSelectTarget={onSelectTarget} />
-          ) : null}
-
-          {tab === 'inspect' && target.kind === 'wonder' ? (
-            <WonderInspectView wonderId={target.wonderId} onSelectTarget={onSelectTarget} />
-          ) : null}
-
-          {tab === 'inspect' && target.kind === 'region' ? (
-            <RegionInspectView
-              region={target.region}
-              game={game}
-              onSelectRegion={(r) => onSelectTarget({ kind: 'region', region: r })}
-            />
-          ) : null}
-
-          {tab === 'inspect' && target.kind === 'quest' ? (
-            <QuestInspectView questId={target.questId} featDone={Boolean(target.featDone)} />
-          ) : null}
-
-          {tab === 'leaders' ? (
-            <div className="ww-help-leaders-grid">
-              {FACTIONS.map((fid) => (
-                <button
-                  key={fid}
-                  type="button"
-                  className="ww-help-leader-tile"
-                  style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
-                  onClick={() => onSelectTarget({ kind: 'faction', faction: fid })}
-                >
-                  <div className="ww-help-leader-art">
-                    <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
-                    <img src={FACTION_FIG_ART[fid]} alt="" className="ww-help-leader-fig" />
-                  </div>
-                  <div className="ww-help-leader-copy">
-                    <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
-                    <span className="ww-help-tag">{FACTION_TAG[fid]}</span>
-                    <p>{FACTION_RULE[fid]}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          {tab === 'chips' ? (
-            <div className="ww-help-chips-catalog">
-              <section className="ww-help-section">
-                <h4>Ally Set A Chips</h4>
-                <div className="ww-help-ally-grid">
-                  {ALLY_TYPES.map((ally) => (
-                    <button
-                      key={ally}
-                      type="button"
-                      className="ww-help-ally-card"
-                      onClick={() => onSelectTarget({ kind: 'ally', ally })}
-                    >
-                      <div className="ww-help-ally-tokens">
-                        <img src={allyChipArt(ally, 'weak')} alt={`Weak ${ALLY_NAME[ally]}`} />
-                        <img src={allyChipArt(ally, 'strong')} alt={`Strong ${ALLY_NAME[ally]}`} />
-                      </div>
-                      <div>
-                        <strong>{ALLY_NAME[ally]}</strong>
-                        <small className="ww-help-mono">
-                          Weak +{ALLY_STRENGTH[ally].weak} · Strong +{ALLY_STRENGTH[ally].strong}
-                        </small>
-                        <p>{ALLY_RULE[ally]}</p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="ww-help-section">
-                <h4>Special &amp; Hazard Chips</h4>
-                <div className="ww-help-special-grid">
-                  <div className="ww-help-special-item">
-                    <img src={FORGE_CHIP_ART} alt="Forge chip" />
-                    <div>
-                      <strong>Forge Chip (+1 STR)</strong>
-                      <p>Adds +1 Battle Strength and lets you forge another active chip (except Red Rook) onto a Leader track or Star Slot (+4 VP) after battle.</p>
-                    </div>
-                  </div>
-                  <div className="ww-help-special-item">
-                    <img src={MADNESS_CHIP_ART[1]} alt="Madness chip" />
-                    <div>
-                      <strong>Madness Chips (1 or 2 pips)</strong>
-                      <p>0 Strength. Counts toward your 4-pip Madness Bust threshold during a battle unless blocked by your Shield.</p>
-                    </div>
-                  </div>
-                  <div className="ww-help-special-item">
-                    <img src={POISON_CHIP_ART} alt="Poison chip" />
-                    <div>
-                      <strong>Jabberwock Poison</strong>
-                      <p>0 Strength hazard added when drinking a poisoned cup at the Tea Party. Triggers a Shard roll when drawn in battle.</p>
-                    </div>
-                  </div>
-                  <div className="ww-help-special-item">
-                    <img src={SHIELD_ART.ready} alt="Shield" />
-                    <div>
-                      <strong>Faction Shield</strong>
-                      <p>Spend once per round when you draw a Madness chip to send it straight back to your bag instead of taking the Madness pips.</p>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="ww-help-section">
-                <h4>Wonderlandians</h4>
-                <div className="ww-help-wonder-chips">
-                  {WONDERS.map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      className="ww-help-wonder-pill"
-                      onClick={() => onSelectTarget({ kind: 'wonder', wonderId: w.id })}
-                    >
-                      <img src={WONDER_ART[w.id]} alt={w.name} />
-                      <span>
-                        <b>{w.name}</b>
-                        <small>
-                          {w.kind === 'figure' ? `Standee +${w.strength}` : `2 Chips (${w.strength})`} · {w.blurb}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            </div>
-          ) : null}
-
-          {tab === 'tea' ? (
-            <div className="ww-help-guide-grid">
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Compass size={15} /> 1. Walk the Mad Tea Party Table
-                </h4>
-                <ul>
-                  <li>
-                    <strong>Direction:</strong> Most leaders walk <b>clockwise</b>; <b>Alice</b> always walks <b>counter-clockwise</b>.
-                  </li>
-                  <li>
-                    {isTouch ? 'Tap' : 'Click'} any glowing plate ahead of you to move there and draft its Tea Card. You draft <b>4 Tea Cards</b> per round.
-                  </li>
-                  <li>
-                    <strong>Head of Table:</strong> Crossing the Head of Table refills all empty plates from the tray and forces you to roll the <b>Shard Die</b> (1–3 Shards).
-                  </li>
-                </ul>
-              </div>
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Sparkles size={15} /> 2. Draft Rewards &amp; Deploy Forces
-                </h4>
-                <ul>
-                  <li>
-                    Cards grant <b>Supporters</b> ({isTouch ? 'tap' : 'click'} glowing Regions to deploy), <b>Ally Chips</b>, <b>Forge Chips</b>, <b>Castles</b>, <b>Quests</b>, <b>Wonderlandians</b>, and <b>Table Unlocks</b>.
-                  </li>
-                  <li>
-                    <strong>Corrupted Cards:</strong> Offer an optional bonus if you accept an extra Shard Die roll.
-                  </li>
-                  <li>
-                    <strong>Venture:</strong> After your 4th Tea Card, {isTouch ? 'tap' : 'click'} any glowing Region to deploy your <b>Leader standee</b>. Once all leaders venture, War begins!
-                  </li>
-                </ul>
-              </div>
-            </div>
-          ) : null}
-
-          {tab === 'war' ? (
-            <div className="ww-help-guide-grid">
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Swords size={15} /> 1. Wagers &amp; Push-Your-Luck Bag Draw
-                </h4>
-                <ul>
-                  <li>
-                    Battles resolve clockwise around Wonderland starting at the <b>Starting Battle Sword</b> region. (In &lt;5P games, the Meadow of Living Flowers stays quiet.)
-                  </li>
-                  <li>
-                    <strong>Wagers:</strong> Players not fighting in a region may wager on who will win for bonus VP or Shard relief.
-                  </li>
-                  <li>
-                    <strong>Bag Draw:</strong> Your starting Battle Strength equals your Supporters + Leader Strength + Wonder Standees in the region. The <b>first draw is mandatory</b>; after that, choose <b>Draw Chip</b> or <b>Halt</b>.
-                  </li>
-                </ul>
-              </div>
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Hammer size={15} /> 2. Forge Rings &amp; Battle Spoils
-                </h4>
-                <ul>
-                  <li>
-                    <strong>Forge Spaces ({FORGE_SPACES.join(', ')}):</strong> Halting or ending on a golden Forge space lets you permanently <b>Forge</b> an active chip onto your Leader, Supporter, or Castle upgrade track — or onto the <b>★ Star Slot (+4 VP)</b>.
-                  </li>
-                  <li>
-                    <strong>Battle Winner:</strong> Highest non-busted strength wins the Region&apos;s Round VP tile OR may build a <b>Castle</b> there!
-                  </li>
-                  <li>
-                    <strong>Exhaustion:</strong> Non-forged chips played in a battle move to your Exhausted pile until the next round&apos;s refill.
-                  </li>
-                </ul>
-              </div>
-            </div>
-          ) : null}
-
-          {tab === 'madness' ? (
-            <div className="ww-help-guide-grid">
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Flame size={15} /> Madness Track &amp; Busting
-                </h4>
-                <ul>
-                  <li>
-                    Every <b>Madness chip</b> drawn adds 1 or 2 pips to your Madness Track for that battle (unless you spend your <b>Faction Shield</b> to return it to your bag).
-                  </li>
-                  <li>
-                    <strong>Bust at 4 Madness:</strong> Reaching 4+ Madness pips immediately <b>busts</b> you — your battle strength drops to 0 and you cannot claim spoils!
-                  </li>
-                  <li>
-                    <strong>Madness Shards:</strong> Accumulated Shards count <b>−1 VP each</b> at the end of Round III. Use Tea Cards, Steady Hand, or Dodo to shed Shards.
-                  </li>
-                </ul>
-              </div>
-              <div className="ww-help-guide-card">
-                <h4>
-                  <Crown size={15} /> Scoring After Round III
-                </h4>
-                <ul>
-                  <li>
-                    <strong>Battle VP:</strong> Points earned directly from winning Region battles, Roses, Walrus, and Forge Star Slots.
-                  </li>
-                  <li>
-                    <strong>Castles:</strong> Each Castle on the map scores your current <b>Castle Value</b> (upgraded by forging chips onto your Castle track).
-                  </li>
-                  <li>
-                    <strong>Quests:</strong> Each Quest scores <b>+3 VP</b> for its Battle Feat, <b>+3 VP</b> for its End-Game Objective, and <b>+3 Bonus VP</b> (9 VP total!) if you complete both.
-                  </li>
-                </ul>
-              </div>
-            </div>
-          ) : null}
+          <div className="ww-help-text" key={part}>{RULES[part].text}</div>
+          <footer><button type="button" onClick={onSheets}>Sheets of the printed game</button><button type="button" className="is-go" onClick={onClose}>Close</button></footer>
+        </>
+      ) : (
+        <div className="ww-help-text" data-kind={target.kind} style={target.kind === 'leader' ? { '--fc': FACTION_COLOR[target.faction] } as React.CSSProperties : undefined}>
+          {image && <img className="ww-help-art" src={image} alt="" />}
+          {target.kind === 'leader' && <><p><b>{FACTION_RULE[target.faction]}</b></p><p>{LEADER_NOTE[target.faction]}</p></>}
+          {target.kind === 'chip' && <><p>{chipNote(target.chip)}</p>{(target.chip.counted ?? 0) > target.chip.strength && <p>In this battle it counts <b>{target.chip.counted}</b>.</p>}</>}
+          {target.kind === 'region' && game && <Region game={game} region={target.region} you={you} />}
+          {wonder && <><p><b>{wonder.kind === 'figure' ? `Strength ${wonder.strength}. ` : ''}{wonder.blurb}</b></p><p>{wonder.kind === 'figure' ? 'The figure is a unit where it stands. If Madness takes it, it comes back to you in the next tea party.' : 'They go into your bag, and come out like all your other chips.'}</p></>}
+          {cup?.card && (
+            <>
+              <Signs rewards={cup.card.fixed} />
+              {cup.card.choice && <><h3>And one of these</h3><Signs rewards={cup.card.choice.flat()} /></>}
+              {cup.card.corrupt && <><h3>If you roll for shards, also</h3><Signs rewards={cup.card.corrupt} /></>}
+              {cup.poison && <ul className="ww-help-list"><Row image={POISON_CHIP_ART} title="Poisoned!">Whoever takes this cup gets a Poison chip into the bag. Only the Jabberwock can take it back.</Row></ul>}
+            </>
+          )}
+          {target.kind === 'cup' && !cup?.card && <p>New cups come when somebody stops at the Head of the table.</p>}
         </div>
-      </div>
+      )}
     </TableDialog>
-  );
-};
-
-const FactionInspectView: React.FC<{
-  faction: FactionId;
-  playerSeat?: number;
-  game: WonderState | null;
-  onSelectFaction: (fid: FactionId) => void;
-  onOpenBoard: () => void;
-}> = ({ faction, playerSeat, game, onSelectFaction, onOpenBoard }) => {
-  const player =
-    game && playerSeat != null
-      ? game.players[playerSeat]
-      : game?.players.find((p) => p.faction === faction) ?? null;
-  const score = player && game ? breakdown(game, player.id) : null;
-
-  return (
-    <div className="ww-help-inspect-wrap">
-      <div className="ww-help-switcher">
-        {FACTIONS.map((fid) => (
-          <button
-            key={fid}
-            type="button"
-            className={`ww-help-pill-btn ${fid === faction ? 'is-on' : ''}`}
-            style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
-            onClick={() => onSelectFaction(fid)}
-          >
-            <img src={FACTION_FIG_ART[fid]} alt="" />
-            {FACTION_NAME[fid]}
-          </button>
-        ))}
-      </div>
-
-      <div className="ww-help-two-col">
-        <div className="ww-help-art-col">
-          <div className="ww-help-portrait-frame" style={{ borderColor: FACTION_COLOR[faction] }}>
-            <img src={FACTION_CARD_ART[faction]} alt={FACTION_NAME[faction]} />
-            <img src={FACTION_FIG_ART[faction]} alt="" className="ww-help-standee-corner" />
-          </div>
-          <div className="ww-help-house-chips">
-            <span className="ww-kicker">House Chips</span>
-            <div className="ww-help-chip-row">
-              {[1, 2, 3].map((str) => (
-                <span key={str} className="ww-help-mini-chip" title={`House Chip Strength ${str}`}>
-                  <img src={factionChipArt(faction, str)} alt={`Strength ${str}`} />
-                  <b>+{str}</b>
-                </span>
-              ))}
-            </div>
-          </div>
-          <button type="button" className="ww-btn ww-btn-sm ww-help-board-btn" onClick={onOpenBoard}>
-            <img src={FACTION_BOARD_ART[faction]} alt="" className="ww-help-board-thumb" />
-            <span>View Full Faction Board</span>
-          </button>
-        </div>
-
-        <div className="ww-help-detail-col">
-          <div className="ww-help-callout" style={{ borderLeftColor: FACTION_COLOR[faction] }}>
-            <span className="ww-kicker">Asymmetric Leader Ability</span>
-            <p>{FACTION_RULE[faction]}</p>
-            <div className="ww-help-badges">
-              <span className="ww-help-badge">
-                <Compass size={12} /> {faction === 'alice' ? 'Moves Counter-Clockwise' : 'Moves Clockwise'}
-              </span>
-              {player && score ? (
-                <>
-                  <span className="ww-help-badge is-gold">
-                    <Crown size={12} /> {score.total} VP
-                  </span>
-                  <span className="ww-help-badge">
-                    <Swords size={12} /> Leader STR {player.leaderStrength}
-                  </span>
-                  <span className="ww-help-badge">
-                    <Flame size={12} /> {player.shards} Shards
-                  </span>
-                </>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="ww-help-section">
-            <h4>Leader Upgrades &amp; Table Unlocks</h4>
-            <div className="ww-help-unlock-list">
-              {UNLOCKS.map((u) => {
-                const unlocked = Boolean(player?.unlocks.includes(u.id));
-                return (
-                  <div key={u.id} className={`ww-help-unlock-row ${unlocked ? 'is-unlocked' : ''}`}>
-                    <Sparkles size={13} />
-                    <div>
-                      <strong>
-                        {u.name} {unlocked ? <em className="ww-help-unlocked-tag">Unlocked</em> : null}
-                      </strong>
-                      <p>{u.detail}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="ww-help-section">
-            <h4>Forge Tracks</h4>
-            <div className="ww-help-tracks-row">
-              <div className="ww-help-track-box">
-                <strong>Leader Track</strong>
-                <span>{player ? `${player.tracks.leader.length} forged · STR ${player.leaderStrength}` : 'Raises Leader battle strength'}</span>
-              </div>
-              <div className="ww-help-track-box">
-                <strong>Supporter Track</strong>
-                <span>{player ? `${player.tracks.supporters.length} forged · ${player.supporterSupply} supply` : 'Expands Supporter supply'}</span>
-              </div>
-              <div className="ww-help-track-box">
-                <strong>Castle Track</strong>
-                <span>{player ? `${player.tracks.castle.length} forged · ${player.castleValue} VP/castle` : 'Raises VP per Castle'}</span>
-              </div>
-              <div className="ww-help-track-box">
-                <strong>★ Star Slot</strong>
-                <span>{player ? (player.starUsed ? 'Filled (+4 VP)' : 'Open (+4 VP)') : 'One-time +4 VP forge slot'}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const ChipInspectView: React.FC<{
-  target: Extract<HelpTarget, { kind: 'chip' | 'ally' }>;
-  game: WonderState | null;
-  onSelectTarget: (target: HelpTarget) => void;
-}> = ({ target, game, onSelectTarget }) => {
-  const allyType: AllyType | undefined =
-    target.kind === 'ally' ? target.ally : target.chip.kind === 'ally' ? target.chip.ally : undefined;
-
-  const imgSrc =
-    target.kind === 'ally'
-      ? allyChipArt(target.ally, target.tier ?? 'strong')
-      : chipArt(target.chip, game?.players ?? [], target.ownerFaction);
-
-  const cardArt = allyType
-    ? ALLY_CARD_ART[allyType]
-    : target.kind === 'chip' && target.chip.kind === 'forge'
-      ? ALLY_CARD_ART.forge
-      : target.kind === 'chip' && (target.chip.kind === 'wonder' || target.chip.kind === 'artifact') && target.chip.wonderId
-        ? WONDER_ART[target.chip.wonderId]
-        : null;
-
-  const wonderDef =
-    target.kind === 'chip' && target.chip.wonderId ? wonderById(target.chip.wonderId) : undefined;
-
-  const abilityText = allyType
-    ? ALLY_RULE[allyType]
-    : wonderDef
-      ? wonderDef.blurb
-      : target.kind === 'chip' && target.chip.kind === 'forge'
-        ? 'Adds +1 Strength in battle and allows you to Forge an active chip onto a track or Star Slot (+4 VP) when the battle ends.'
-        : target.kind === 'chip' && target.chip.kind === 'madness'
-          ? `Adds ${target.chip.madness ?? 1} Madness pip(s) toward your 4-pip Bust limit. Spend an intact Shield to send it back to your bag instead.`
-          : target.kind === 'chip' && target.chip.kind === 'poison'
-            ? 'Placed into your bag when drinking a poisoned Tea Cup. Offers 0 Strength and forces a Shard Die roll when drawn.'
-            : 'Core Faction House chip. Adds its printed Strength (+1 more if Sharper Service is unlocked).';
-
-  const strengthLabel =
-    target.kind === 'ally'
-      ? `Weak +${ALLY_STRENGTH[target.ally].weak} / Strong +${ALLY_STRENGTH[target.ally].strong}`
-      : target.chip.kind === 'madness'
-        ? `0 STR · ${target.chip.madness ?? 1} Madness`
-        : target.chip.kind === 'poison'
-          ? '0 STR · Poison Hazard'
-          : `+${target.chip.strength} Battle Strength`;
-
-  return (
-    <div className="ww-help-inspect-wrap">
-      <div className="ww-help-switcher">
-        {ALLY_TYPES.map((a) => (
-          <button
-            key={a}
-            type="button"
-            className={`ww-help-pill-btn ${allyType === a ? 'is-on' : ''}`}
-            onClick={() => onSelectTarget({ kind: 'ally', ally: a })}
-          >
-            <img src={allyChipArt(a, 'strong')} alt="" />
-            {ALLY_NAME[a]}
-          </button>
-        ))}
-      </div>
-
-      <div className="ww-help-two-col">
-        <div className="ww-help-art-col">
-          <div className="ww-help-chip-showcase">
-            <img src={imgSrc} alt={target.kind === 'ally' ? ALLY_NAME[target.ally] : target.chip.name} className="ww-help-big-chip" />
-            {allyType ? (
-              <div className="ww-help-tier-pair">
-                <span>
-                  <img src={allyChipArt(allyType, 'weak')} alt="Weak tier" />
-                  <small>Weak (+{ALLY_STRENGTH[allyType].weak})</small>
-                </span>
-                <span>
-                  <img src={allyChipArt(allyType, 'strong')} alt="Strong tier" />
-                  <small>Strong (+{ALLY_STRENGTH[allyType].strong})</small>
-                </span>
-              </div>
-            ) : null}
-          </div>
-          {cardArt ? (
-            <img src={cardArt} alt="" className="ww-help-card-art" />
-          ) : null}
-        </div>
-
-        <div className="ww-help-detail-col">
-          <div className="ww-help-callout">
-            <span className="ww-kicker">Chip Strength &amp; Ability</span>
-            <div className="ww-help-badges">
-              <span className="ww-help-badge is-gold">
-                <Swords size={12} /> {strengthLabel}
-              </span>
-              {allyType === 'rook' ? (
-                <span className="ww-help-badge is-warn">Immune to Modifiers &amp; Forge Chip</span>
-              ) : (
-                <span className="ww-help-badge">
-                  <Hammer size={12} /> Forgeable on Forge Spaces
-                </span>
-              )}
-            </div>
-            <p>{abilityText}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const WonderInspectView: React.FC<{
-  wonderId: string;
-  onSelectTarget: (target: HelpTarget) => void;
-}> = ({ wonderId, onSelectTarget }) => {
-  const wonder = wonderById(wonderId);
-  if (!wonder) return null;
-
-  return (
-    <div className="ww-help-inspect-wrap">
-      <div className="ww-help-switcher">
-        {WONDERS.map((w) => (
-          <button
-            key={w.id}
-            type="button"
-            className={`ww-help-pill-btn ${w.id === wonderId ? 'is-on' : ''}`}
-            onClick={() => onSelectTarget({ kind: 'wonder', wonderId: w.id })}
-          >
-            <img src={WONDER_FIG_ART[w.id]} alt="" />
-            {w.name}
-          </button>
-        ))}
-      </div>
-
-      <div className="ww-help-two-col">
-        <div className="ww-help-art-col">
-          <div className="ww-help-portrait-frame">
-            <img src={WONDER_ART[wonder.id]} alt={wonder.name} />
-            <img src={WONDER_FIG_ART[wonder.id]} alt="" className="ww-help-standee-corner" />
-          </div>
-        </div>
-        <div className="ww-help-detail-col">
-          <div className="ww-help-callout">
-            <span className="ww-kicker">
-              {wonder.kind === 'figure' ? 'Wonderlandian Standee' : 'Wonderlandian War Chips'}
-            </span>
-            <div className="ww-help-badges">
-              <span className="ww-help-badge is-gold">
-                <Swords size={12} /> Strength +{wonder.strength}
-              </span>
-              <span className="ww-help-badge">
-                {wonder.kind === 'figure' ? 'Deployed onto a Battle Region' : 'Adds 2 Chips directly to War Bag'}
-              </span>
-            </div>
-            <p>{wonder.blurb}</p>
-          </div>
-          <div className="ww-help-section">
-            <h4>How to Use</h4>
-            <p className="ww-help-copy">
-              {wonder.kind === 'figure'
-                ? 'When drafted from the Market, immediately deploy this standee to any open Wonderland Region. It adds its Battle Strength whenever you fight there and triggers its end-of-battle bonus.'
-                : 'When drafted from the Market, immediately add 2 matching Wonderlandian chips directly into your War Bag for future battles.'}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const RegionInspectView: React.FC<{
-  region: RegionId;
-  game: WonderState | null;
-  onSelectRegion: (r: RegionId) => void;
-}> = ({ region, game, onSelectRegion }) => {
-  const tile = game?.tiles[region] ?? null;
-  const isQuiet = game?.closed === region;
-  const isStart = game?.token === region;
-  const isActiveBattle = game?.battle?.region === region;
-
-  return (
-    <div className="ww-help-inspect-wrap">
-      <div className="ww-help-switcher">
-        {REGION_ORDER.map((r) => (
-          <button
-            key={r}
-            type="button"
-            className={`ww-help-pill-btn ${r === region ? 'is-on' : ''}`}
-            onClick={() => onSelectRegion(r)}
-          >
-            <MapPin size={12} /> {REGION_NAME[r]}
-          </button>
-        ))}
-      </div>
-
-      <div className="ww-help-two-col">
-        <div className="ww-help-art-col">
-          <div className="ww-help-region-frame">
-            <img src={REGION_ART[region]} alt={REGION_NAME[region]} />
-            {isStart ? (
-              <img src={STARTING_BATTLE_ART} alt="Starting Battle" className="ww-help-start-sword" />
-            ) : null}
-          </div>
-          {tile && !isQuiet ? (
-            <div className="ww-help-vp-strip">
-              {tile.map((vp, idx) => (
-                <div key={idx} className={game && idx === game.round - 1 ? 'is-cur' : ''}>
-                  <small>Round {idx === 0 ? 'I' : idx === 1 ? 'II' : 'III'}</small>
-                  <strong>{vp} VP</strong>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="ww-help-detail-col">
-          <div className="ww-help-callout">
-            <span className="ww-kicker">Region Overview</span>
-            <p>{REGION_LORE[region]}</p>
-            <div className="ww-help-badges">
-              {isQuiet ? <span className="ww-help-badge is-warn">Quiet Region (&lt;5 Players)</span> : null}
-              {isStart ? <span className="ww-help-badge is-gold">Starting Battle Sword</span> : null}
-              {isActiveBattle ? <span className="ww-help-badge is-gold">Active Battleground!</span> : null}
-              <span className="ww-help-badge">
-                <Crown size={12} /> Winner claims Round VP or Builds a Castle
-              </span>
-            </div>
-          </div>
-
-          {game && !isQuiet ? (
-            <div className="ww-help-section">
-              <h4>Current Forces in {REGION_NAME[region]}</h4>
-              <div className="ww-help-forces-list">
-                {game.players.map((p) => {
-                  const totalUnits = unitsInRegion(p, region);
-                  const hasLeader = p.leaderRegion === region;
-                  const hasCastle = p.castles.includes(region);
-                  const wondersHere = p.wonders.filter((w) => w.region === region);
-                  const startStr =
-                    p.supporters[region] +
-                    (hasLeader ? p.leaderStrength : 0) +
-                    wondersHere.reduce((sum, w) => sum + (wonderById(w.id)?.strength ?? 0), 0);
-                  return (
-                    <div
-                      key={p.id}
-                      className={`ww-help-force-row ${totalUnits > 0 || hasCastle ? '' : 'is-empty'}`}
-                      style={{ borderLeftColor: FACTION_COLOR[p.faction] }}
-                    >
-                      <img src={FACTION_FIG_ART[p.faction]} alt={p.name} />
-                      <div>
-                        <strong>{p.name}</strong>
-                        <small>
-                          {p.supporters[region]} Supporters
-                          {hasLeader ? ` · Leader (+${p.leaderStrength})` : ''}
-                          {wondersHere.length > 0
-                            ? ` · ${wondersHere.map((w) => wonderById(w.id)?.name ?? w.id).join(', ')}`
-                            : ''}
-                          {hasCastle ? ' · ♜ Castle' : ''}
-                        </small>
-                      </div>
-                      <span className="ww-help-force-str">{startStr} STR</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const QuestInspectView: React.FC<{ questId: string; featDone: boolean }> = ({ questId, featDone }) => {
-  const quest = questById(questId);
-  if (!quest) return null;
-
-  return (
-    <div className="ww-help-two-col">
-      <div className="ww-help-art-col">
-        <div className="ww-help-portrait-frame">
-          <img src={QUEST_BACK_ART} alt={quest.title} />
-        </div>
-      </div>
-      <div className="ww-help-detail-col">
-        <div className="ww-help-callout">
-          <span className="ww-kicker">
-            <ScrollText size={12} /> Secret Quest Card
-          </span>
-          <div className="ww-help-badges">
-            <span className={`ww-help-badge ${featDone ? 'is-good' : ''}`}>
-              <Shield size={12} /> {featDone ? '✓ Battle Feat Completed (+3 VP)' : 'Battle Feat Pending (+3 VP)'}
-            </span>
-            <span className="ww-help-badge is-gold">Both Complete = 9 VP Total</span>
-          </div>
-          <div className="ww-help-quest-blocks">
-            <div>
-              <strong>Battle Feat (+3 VP)</strong>
-              <p>{quest.feat}</p>
-            </div>
-            <div>
-              <strong>End-Game Objective (+3 VP)</strong>
-              <p>{quest.objective}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 };

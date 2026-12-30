@@ -1,984 +1,299 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Anchor,
-  BookOpen,
-  Compass,
-  HelpCircle,
-  Layers,
-  Map as MapIcon,
-  Radar,
-  RefreshCw,
-  Shield,
-  Sparkles,
-  Trophy,
-  Waves,
-  X,
-  ZoomIn,
-} from 'lucide-react';
-import {
-  DISC_ART,
-  DIVE_BACK_ART,
-  IMPACT_ART,
-  PLAYER_BOARD_ART,
-  SCENARIO_ART,
-  SUB_ART,
-  journalArt,
-  specialistArt,
-  zoneArt,
-} from './assets';
-import {
-  ATTR_META,
-  ATTRIBUTES,
-  COLUMN_LETTERS,
-  DEPTH_NAMES,
-  FACTION_META,
-  FIELD_META,
-  SCENARIOS,
-  SPECIALISTS,
-  TRACK_LEVEL,
-  TRACK_VP,
-  journalById,
-  rewardText,
-  scenarioById,
-  scenarioFor,
-  specialistById,
-  zoneFor,
-} from './data';
-import { useIsTouch } from '../../hub/useViewport';
-import { goalValueForPlayer } from './engine';
-import type {
-  ActionChoice,
-  ActionType,
-  AttributeId,
-  EndeavorState,
-  FactionId,
-  FieldSymbol,
-  PlacedZone,
-  ScenarioDef,
-} from './types';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
+import { journalArt, SCENARIO_ART, specialistArt, zoneArt } from './assets';
+import { Symbol, type SymbolName } from './components/Symbol';
+import { ATTR_META, ATTRIBUTES, FIELD_META, journalById, scenarioById, scenarioFor, specialistById, zoneById, zoneFor } from './data';
+import { crewText, goalText, journalText, linksText, pickedOption, rewardsText, spoken, zoneLines } from './tell';
+import type { AttributeId, EndeavorState, FactionId, FieldSymbol, ScenarioDef } from './types';
 
-export type HelpTab = 'inspect' | 'actions' | 'tracks' | 'scenario' | 'specialists';
+const PAGES = [
+  { id: 'round', label: 'A round' }, { id: 'actions', label: 'Actions' }, { id: 'symbols', label: 'Symbols' }, { id: 'tracks', label: 'Tracks' },
+  { id: 'crew', label: 'Your crew' }, { id: 'impact', label: 'Impact' }, { id: 'end', label: 'The end' }, { id: 'team', label: 'As a team' },
+] as const;
+type Page = (typeof PAGES)[number]['id'];
 
 export type HelpTarget =
-  | { kind: 'specialist'; defId: string; senior?: boolean; faction?: FactionId }
-  | { kind: 'zone'; placed: PlacedZone }
-  | { kind: 'zoneDef'; zoneId: string }
-  | { kind: 'journal'; journalId: string }
-  | { kind: 'track'; attr?: AttributeId }
-  | { kind: 'impact'; scenarioId: ScenarioDef['id'] }
-  | { kind: 'scenario'; scenarioId: ScenarioDef['id']; goalId?: string }
-  | { kind: 'guide'; tab?: Exclude<HelpTab, 'inspect'> };
+  | { kind: 'rules'; page?: Page }
+  | { kind: 'mission'; id?: ScenarioDef['id'] }
+  | { kind: 'zone'; zoneId: string }
+  | { kind: 'journal'; id: string }
+  | { kind: 'specialist'; defId: string; senior: boolean; faction?: FactionId };
 
-export const ACTION_META: Record<
-  ActionType,
-  { label: string; glyph: string; color: string; cost: string; summary: string }
-> = {
-  travel: {
-    label: 'Travel',
-    glyph: '⚓',
-    color: '#53d3e8',
-    cost: 'Free (uses Tech level)',
-    summary:
-      'Move 1 Submersible orthogonally up to your Ingenuity (Tech) level. Cannot enter or cross zones deeper than your Tech level. Gain the destination Arrival Bonus.',
-  },
-  sonar: {
-    label: 'Sonar',
-    glyph: '📡',
-    color: '#38bdf8',
-    cost: '1 Staging Disc + Vessel in zone',
-    summary:
-      'Place 1 Staging Disc on the next open space of a Sonar track in a zone with your Vessel. Triggers Discoveries (draw 2 zones, place 1) or immediate rewards.',
-  },
-  dive: {
-    label: 'Dive',
-    glyph: '🤿',
-    color: '#fbbf24',
-    cost: 'Free + Vessel in zone',
-    summary:
-      'Claim the top Dive Token from a zone with your Vessel (plus any Dive Bonus). Spend it immediately for Research, trigger its special effect, or Store 1 token on your mat.',
-  },
-  conserve: {
-    label: 'Conservation',
-    glyph: '🐢',
-    color: '#34d399',
-    cost: '1 Staging Disc + Research cost + Vessel',
-    summary:
-      'Spend Research and place 1 Staging Disc on an open Conservation site in a zone with your Vessel to gain Impact, Track advances, or Discoveries and complete Links.',
-  },
-  journal: {
-    label: 'Journal',
-    glyph: '📓',
-    color: '#f472b6',
-    cost: '1 Staging Disc + Research cost + Vessel',
-    summary:
-      'Match an open Journal site Field symbol with a face-up Journal card, pay its Research cost, and place 1 Disc. Gain VP, rewards, and permanent one-time action circles.',
-  },
-};
-
-export const ActionChoiceBadges: React.FC<{ actions: ActionChoice[]; compact?: boolean }> = ({
-  actions,
-  compact = false,
-}) => {
-  if (actions.length === 0) {
-    return <span className="eds-act-badge is-passive">Passive / Scoring</span>;
-  }
+/** A picture that fills the width, and grows with a tap so that the small print can be read */
+const BigPicture: React.FC<{ src: string; name: string }> = ({ src, name }) => {
+  const [large, setLarge] = useState(false);
   return (
-    <div className={`eds-act-badge-row ${compact ? 'is-compact' : ''}`}>
-      {actions.map((choice, idx) => {
-        let content: React.ReactNode;
-        if (choice.copySpecialist) {
-          content = (
-            <span className="eds-act-badge is-special">
-              <span>🤖</span> Copy Specialist
-            </span>
-          );
-        } else if (choice.promoteOnly) {
-          content = (
-            <span className="eds-act-badge is-special">
-              <span>⭐</span> Promote
-            </span>
-          );
-        } else {
-          content = (
-            <span className="eds-act-group">
-              {choice.options.map((opt, oi) => {
-                const m = ACTION_META[opt];
-                return (
-                  <React.Fragment key={opt}>
-                    {oi > 0 ? <span className="eds-act-sep">/</span> : null}
-                    <span
-                      className="eds-act-badge"
-                      style={{ '--ac': m.color } as React.CSSProperties}
-                      title={m.summary}
-                    >
-                      <span>{m.glyph}</span> {m.label}
-                      {choice.discount ? ` -${choice.discount}🧬` : ''}
-                      {choice.techBonus ? ` +${choice.techBonus} Tech` : ''}
-                      {choice.extraDive ? ' ×2' : ''}
-                    </span>
-                  </React.Fragment>
-                );
-              })}
-            </span>
-          );
-        }
-        return (
-          <React.Fragment key={idx}>
-            {idx > 0 ? <span className="eds-act-plus">+</span> : null}
-            {content}
-          </React.Fragment>
-        );
-      })}
+    <div className={`eds-big${large ? ' is-large' : ''}`}>
+      <button type="button" aria-label={large ? `${name}: make it smaller` : `${name}: make it larger`} onClick={() => setLarge(!large)}><img src={src} alt={name} /></button>
     </div>
   );
 };
 
-export interface EndeavorHelpCardProps {
-  target: HelpTarget | null;
-  state?: EndeavorState | null;
-  activeScenarioId: ScenarioDef['id'];
-  viewerFaction?: FactionId;
-  onClose: () => void;
-  onSelectTarget: (next: HelpTarget) => void;
-  onOpenFullSheet?: () => void;
-}
+const SymbolList: React.FC<{ of: readonly [SymbolName, string, string][] }> = ({ of }) => (
+  <ul className="eds-symbols">{of.map(([name, title, text]) => <li key={name}><Symbol name={name} /><span><b>{title}</b> {text}</span></li>)}</ul>
+);
 
-export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
-  target,
-  state,
-  activeScenarioId,
-  viewerFaction = 'sharks',
-  onClose,
-  onSelectTarget,
-  onOpenFullSheet,
-}) => {
-  const [activeTab, setActiveTab] = useState<HelpTab>('actions');
-  const [specSeniorPreview, setSpecSeniorPreview] = useState(false);
-  const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
+const ACTIONS: readonly [SymbolName, string, string][] = [
+  ['travel', 'Travel', 'moves one of your submarines. How far, and how deep, depends on your Ingenuity. You get what the zone gives to everybody who arrives.'],
+  ['sonar', 'Sonar', 'costs one more disc. It goes on the next free sonar space where your submarine is. Most spaces find a new zone: you see two, choose one, and place it. You get what it gives to its discoverer.'],
+  ['dive', 'Dive', 'costs nothing. You take the top Dive token of the zone: trade it for research, use what it shows, or keep it for later. You can keep one.'],
+  ['conserve', 'Conserve', 'costs one more disc, and the research that the space shows. You get what is on the space.'],
+  ['journal', 'Journal', 'costs one more disc, and the research on the card. You publish one of the four open journals, on a space with a symbol that the journal has too.'],
+];
 
-  const isTouch = useIsTouch();
+const FIELD_SYMBOLS = (Object.keys(FIELD_META) as FieldSymbol[]).map((field): [SymbolName, string, string] => [field, FIELD_META[field].name, '']);
 
-  useEffect(() => {
-    if (!target) return;
-    if (target.kind === 'guide') {
-      setActiveTab(target.tab ?? 'actions');
-    } else if (target.kind === 'track') {
-      setActiveTab('tracks');
-    } else if (target.kind === 'scenario' || target.kind === 'impact') {
-      setActiveTab('scenario');
-    } else {
-      setActiveTab('inspect');
-      if (target.kind === 'specialist') {
-        setSpecSeniorPreview(Boolean(target.senior));
-      }
-    }
-  }, [target]);
+const THINGS: readonly [SymbolName, string, string][] = [
+  ['research', 'Research', 'pays for Conserve and Journal. You can have 12 at most.'],
+  ['disc', 'A disc', 'is yours to use right away.'],
+  ['impact', 'An Impact marker', 'goes on the Impact board of the mission.'],
+  ['promote', 'A promotion', 'turns one card of your crew over. It can do more then.'],
+  ['anyTrack', 'Any track', 'goes one step up. You choose which.'],
+  ['lowestTrack', 'Your lowest track', 'goes one step up.'],
+  ['points', 'Points', 'count at the end.'],
+  ['you', 'One person', 'on a journal: what you get when you publish it.'],
+  ['others', 'More people', 'on a journal: what everybody else gets.'],
+];
 
-  const scenario = useMemo(() => {
-    const id =
-      target && (target.kind === 'scenario' || target.kind === 'impact') ? target.scenarioId : state?.scenarioId ?? activeScenarioId;
-    return state && state.scenarioId === id ? scenarioFor(state) : scenarioById(id);
-  }, [target, state, activeScenarioId]);
+const TRACK_USE: Record<AttributeId, string> = {
+  reputation: 'You can hire specialists up to this level.',
+  inspiration: 'You get this many new discs every round.',
+  coordination: 'You take back this many discs from your crew every round.',
+  ingenuity: 'You sail this many zones far, and down to this depth. A second submarine comes at step 2, a third at step 7.',
+};
 
-  const filteredSpecialists = useMemo(() => {
-    if (tierFilter === 'all') return SPECIALISTS;
-    return SPECIALISTS.filter((s) => s.tier === tierFilter);
-  }, [tierFilter]);
+const RulesPage: React.FC<{ page: Page; mission: ScenarioDef }> = ({ page, mission }) => {
+  switch (page) {
+    case 'round':
+      return (
+        <>
+          <p>A match has six rounds, or seven if you play alone. Every round has two parts.</p>
+          <h3>1. Everybody gets ready, one after the other</h3>
+          <ol>
+            <li><b>Hire</b> one specialist. Your Reputation says how good they can be.</li>
+            <li>You get <b>new discs</b>, as many as your Inspiration level.</li>
+            <li>You <b>take back discs</b> from your crew, as many as your Coordination level. Whoever has no disc is free, and can work again.</li>
+          </ol>
+          <h3>2. You take turns</h3>
+          <p>On your turn, put a disc on somebody who is free, and do what the card shows. Then the next player goes.</p>
+          <p>A Dive token that you have kept can be used at any time in your turn. Using it can also be your whole turn.</p>
+          <p>If you cannot or do not want to go on, pass. Then you are out until the next round. The others can still go on. When everybody has passed, the next round begins, and the next player starts it.</p>
+        </>
+      );
+    case 'actions':
+      return (
+        <>
+          <p>A card shows one or more circles. You do all of them, in any order. A slash between two symbols means: one of them.</p>
+          <SymbolList of={ACTIONS} />
+          <h3>Lines between two spaces</h3>
+          <p>As soon as both ends of a line are taken, the owners of both get what the line shows. Somebody with both ends gets it once.</p>
+        </>
+      );
+    case 'symbols':
+      return (
+        <>
+          <h3>The tracks</h3>
+          <SymbolList of={ATTRIBUTES.map((attr) => [attr, ATTR_META[attr].name, `goes one step up. ${TRACK_USE[attr]}`])} />
+          <h3>Actions</h3>
+          <SymbolList of={ACTIONS.map(([name, title]) => [name, title, ''])} />
+          <h3>What you get</h3>
+          <SymbolList of={THINGS} />
+          <h3>Fields of research</h3>
+          <p>A journal goes on a space with one of its symbols.</p>
+          <SymbolList of={FIELD_SYMBOLS} />
+        </>
+      );
+    case 'tracks':
+      return (
+        <>
+          <p>Every track has 12 steps and 5 levels. The level says what you can do, and it brings points at the end.</p>
+          <table className="eds-levels">
+            <thead><tr><th scope="col">Level</th><th scope="col">Steps</th><th scope="col">Points</th></tr></thead>
+            <tbody>{[['1', '0 to 1', 0], ['2', '2 to 3', 2], ['3', '4 to 6', 4], ['4', '7 to 9', 7], ['5', '10 to 12', 10]].map(([level, steps, points]) => <tr key={level}><td>{level}</td><td>{steps}</td><td>{points}</td></tr>)}</tbody>
+          </table>
+          <SymbolList of={ATTRIBUTES.map((attr) => [attr, ATTR_META[attr].name, TRACK_USE[attr]])} />
+          <p>At step 10 you get an Impact marker. After step 12 you go back to 10, and get another one.</p>
+        </>
+      );
+    case 'crew':
+      return (
+        <>
+          <p>You begin with your Team Leader, who can do any one action. Every round you hire one more.</p>
+          <ul>
+            <li><b>At once:</b> what stands at the top of a card, you get as soon as you hire somebody.</li>
+            <li><b>Can:</b> the circles are what this person does when you put a disc on the card.</li>
+            <li><b>Promotion:</b> the card turns over. You get what is on the new side, and it can do other things. A disc on the card goes away, and the person is free again.</li>
+            <li><b>Level 5:</b> of these there is only one each. After a promotion they do nothing more, but bring points at the end.</li>
+          </ul>
+        </>
+      );
+    case 'impact':
+      return (
+        <>
+          <p>An Impact marker goes on the board of the mission: on a space at the edge, or next to a space that is taken, no matter by whom. You get what the space shows, at once. Points on it count at the end.</p>
+          <p>Every space has room for one marker. The endless space has room for all.</p>
+          {(mission.printed?.rules.length ?? 0) > 0 && (<><h3>In {mission.name}</h3><ul>{mission.printed!.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul></>)}
+        </>
+      );
+    case 'end':
+      return (
+        <>
+          <p>After the last round the points are counted:</p>
+          <ul>
+            <li>your four tracks, up to 10 points each,</li>
+            <li>your markers on the Impact board,</li>
+            <li>the points on your journals,</li>
+            <li>promoted specialists of level 5,</li>
+            <li>1 point for every 3 discs and research that are left,</li>
+            <li>the three goals of the mission. Whoever is best at one gets more. If several are equally best, each of them gets it, and nobody is second.</li>
+          </ul>
+          <p>If there is a tie, more markers on the Impact board win.</p>
+        </>
+      );
+    case 'team':
+      return (
+        <>
+          <p>You can also play together, or alone. Then nobody wins points: you need 4, 5, 6 or 7 of 7 goals.</p>
+          <ul>
+            <li>One goal is about your points from the Impact board, journals and top specialists.</li>
+            <li>Three goals belong to the mission.</li>
+            <li>Three more come with cards, one at the start of each of the first three rounds.</li>
+          </ul>
+          <p>After that, every round begins with a setback. Read it, and plan around it.</p>
+        </>
+      );
+  }
+};
 
-  if (!target) return null;
+const MissionPage: React.FC<{ mission: ScenarioDef; state: EndeavorState | null }> = ({ mission, state }) => (
+  <>
+    <p>{mission.subtitle}</p>
+    <BigPicture src={SCENARIO_ART[mission.id]} name="The mission sheet" />
+    {(mission.printed?.rules.length ?? 0) > 0 && (<><h3>Its own rules</h3><ul>{mission.printed!.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul></>)}
+    <h3>Its goals</h3>
+    <ul>
+      {mission.goals.map((goal) => (
+        <li key={goal.id}>
+          <b>{goal.title}.</b> {goalText(goal, state?.mode ?? 'competitive', state?.players.length ?? 2, state && pickedOption(state, goal))}
+          {goal.options && !(state && pickedOption(state, goal)) && <ul>{goal.options.map((o) => <li key={o.id}><b>{o.label}:</b> {o.description}.</li>)}</ul>}
+        </li>
+      ))}
+    </ul>
+  </>
+);
 
-  const hasInspectContext =
-    target.kind === 'specialist' ||
-    target.kind === 'zone' ||
-    target.kind === 'zoneDef' ||
-    target.kind === 'journal';
-
-  const headerInfo = (() => {
-    if (activeTab === 'inspect') {
-      if (target.kind === 'specialist') {
-        const def = specialistById(target.defId);
-        return {
-          title: specSeniorPreview ? def.seniorName : def.juniorName,
-          subtitle:
-            def.tier === 0
-              ? 'Team Leader · Always Senior'
-              : `Tier ${def.tier} Specialist · ${specSeniorPreview ? 'Senior Side' : 'Junior Side'}`,
-        };
-      }
-      if (target.kind === 'zone' || target.kind === 'zoneDef') {
-        const zid = target.kind === 'zone' ? target.placed.zoneId : target.zoneId;
-        const def = zoneFor(state, zid);
-        return {
-          title: def.name,
-          subtitle: `Ocean Zone · Depth ${def.depth} — ${DEPTH_NAMES[def.depth]}`,
-        };
-      }
-      if (target.kind === 'journal') {
-        const def = journalById(target.journalId);
-        return {
-          title: def.title,
-          subtitle: `${def.anchor ? 'Anchor Journal' : 'Research Journal'} · Cost ${def.cost} Research · ${def.vp} VP`,
-        };
-      }
-    }
-    if (activeTab === 'actions') {
-      return {
-        title: 'Expedition Actions & Symbols',
-        subtitle: 'Travel, Sonar, Dive, Conservation, Journals & Scientific Fields',
-      };
-    }
-    if (activeTab === 'tracks') {
-      return {
-        title: 'Round Flow & Institute Tracks',
-        subtitle: 'Preparation, Recruitment, Activation & Attribute Level Brackets',
-      };
-    }
-    if (activeTab === 'scenario') {
-      return {
-        title: scenario.name,
-        subtitle: scenario.subtitle,
-      };
-    }
-    return {
-      title: 'Specialist Roster (Tiers 0–5)',
-      subtitle: `${isTouch ? 'Tap' : 'Click'} any Specialist to inspect Junior & Senior track bonuses and actions`,
-    };
-  })();
-
-  const focusedAttr = target.kind === 'track' ? target.attr : undefined;
-  const focusedGoalId = target.kind === 'scenario' ? target.goalId : undefined;
-
+const ZonePage: React.FC<{ zoneId: string; state: EndeavorState | null }> = ({ zoneId, state }) => {
+  const def = state ? zoneFor(state, zoneId) : zoneById(zoneId);
+  const placed = state?.zones.find((z) => z.zoneId === zoneId);
+  const empty = { zoneId, discs: {}, diveTokens: Array<string>(def.diveCount ?? 0).fill(''), diveTokenSites: def.diveSites?.flatMap((site) => Array<string>(site.count).fill(site.id)), completedLinks: [] };
+  const table = state ?? ({ scenarioId: 'mission-1', dataVersion: 2, players: [] } as unknown as EndeavorState);
+  const found = rewardsText(def.discoveryBonus);
+  const arrival = rewardsText(def.arrivalBonus);
+  const links = linksText(table, placed ?? empty);
   return (
-    <div
-      className="eds-modal-backdrop"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={headerInfo.title}
-    >
-      <div className="eds-help-modal" onClick={(e) => e.stopPropagation()}>
-        <header className="eds-modal-head">
-          <div className="eds-help-head-title">
-            <span className="eds-help-badge">
-              <HelpCircle size={14} /> Deep Sea Reference
-            </span>
-            <h3>{headerInfo.title}</h3>
-            <p>{headerInfo.subtitle}</p>
-          </div>
-          <div className="eds-modal-actions">
-            {onOpenFullSheet ? (
-              <button type="button" className="eds-btn eds-btn-sm" onClick={onOpenFullSheet}>
-                <ZoomIn size={13} /> Official Sheets
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="eds-modal-close"
-              onClick={onClose}
-              aria-label="Close reference"
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </header>
+    <>
+      <BigPicture src={zoneArt(zoneId)} name={def.name} />
+      <p>Depth {def.depth}.{found && ` Whoever discovers it gets ${spoken(found)}.`}{arrival && ` Whoever sails here gets ${spoken(arrival)}.`}</p>
+      <ul className="eds-symbols">{zoneLines(table, placed ?? empty).map((line) => <li key={line.id}><Symbol name={line.symbol} /><span><b>{line.title}</b> {line.text}</span></li>)}</ul>
+      {links && <p>{links}</p>}
+      {def.specialRule && <p>{def.specialRule}</p>}
+    </>
+  );
+};
 
-        <nav className="eds-help-tabs" aria-label="Reference sections">
-          {hasInspectContext ? (
-            <button
-              type="button"
-              className={activeTab === 'inspect' ? 'eds-tab is-on' : 'eds-tab'}
-              onClick={() => setActiveTab('inspect')}
-            >
-              <Sparkles size={14} /> Inspected Card
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={activeTab === 'actions' ? 'eds-tab is-on' : 'eds-tab'}
-            onClick={() => setActiveTab('actions')}
-          >
-            <Compass size={14} /> Actions &amp; Icons
-          </button>
-          <button
-            type="button"
-            className={activeTab === 'tracks' ? 'eds-tab is-on' : 'eds-tab'}
-            onClick={() => setActiveTab('tracks')}
-          >
-            <Waves size={14} /> Round Flow &amp; Tracks
-          </button>
-          <button
-            type="button"
-            className={activeTab === 'scenario' ? 'eds-tab is-on' : 'eds-tab'}
-            onClick={() => setActiveTab('scenario')}
-          >
-            <Trophy size={14} /> Mission &amp; Impact
-          </button>
-          <button
-            type="button"
-            className={activeTab === 'specialists' ? 'eds-tab is-on' : 'eds-tab'}
-            onClick={() => setActiveTab('specialists')}
-          >
-            <Layers size={14} /> Specialists
-          </button>
-        </nav>
-
-        <div className="eds-help-body">
-          {/* ===== TAB 1: CONTEXTUAL INSPECTOR ===== */}
-          {activeTab === 'inspect' && target.kind === 'specialist' && (() => {
-            const def = specialistById(target.defId);
-            const faction = target.faction ?? viewerFaction;
-            const img = specialistArt(def.id, specSeniorPreview, faction);
-            return (
-              <div className="eds-help-inspect-grid">
-                <div className="eds-help-art-col">
-                  <img src={img} alt={headerInfo.title} className="eds-help-art-card" />
-                  {def.tier > 0 ? (
-                    <button
-                      type="button"
-                      className="eds-btn eds-btn-sm is-accent"
-                      onClick={() => setSpecSeniorPreview((v) => !v)}
-                    >
-                      <RefreshCw size={13} />
-                      {specSeniorPreview ? 'Flip to Junior Side' : 'Flip to Senior Side'}
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="eds-help-detail-col">
-                  <div className={`eds-help-side-box ${!specSeniorPreview ? 'is-active' : ''}`}>
-                    <div className="eds-help-side-head">
-                      <strong>Junior: {def.juniorName}</strong>
-                      <span className="eds-pill">Tier {def.tier}</span>
-                    </div>
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Recruit Bonus</span>
-                      <div className="eds-chip-row">
-                        {def.juniorRewards.length > 0 ? (
-                          def.juniorRewards.map((r, i) => (
-                            <span key={i} className="eds-reward-chip">
-                              {rewardText(r)}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="eds-muted">None</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Actions (1 Disc)</span>
-                      <ActionChoiceBadges actions={def.juniorActions} />
-                    </div>
-                  </div>
-
-                  {def.tier > 0 ? (
-                    <div className={`eds-help-side-box is-senior ${specSeniorPreview ? 'is-active' : ''}`}>
-                      <div className="eds-help-side-head">
-                        <strong>Senior: {def.seniorName}</strong>
-                        <span className="eds-pill is-gold">Promoted</span>
-                      </div>
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">On Promotion</span>
-                        <div className="eds-chip-row">
-                          {def.seniorRewards.length > 0 ? (
-                            def.seniorRewards.map((r, i) => (
-                              <span key={i} className="eds-reward-chip">
-                                {rewardText(r)}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="eds-muted">None</span>
-                          )}
-                        </div>
-                      </div>
-                      {def.seniorScoreText ? (
-                        <div className="eds-help-row">
-                          <span className="eds-help-lbl">Endgame Scoring</span>
-                          <span className="eds-help-score-callout">★ {def.seniorScoreText}</span>
-                        </div>
-                      ) : (
-                        <div className="eds-help-row">
-                          <span className="eds-help-lbl">Actions (1 Disc)</span>
-                          <ActionChoiceBadges actions={def.seniorActions} />
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })()}
-
-          {activeTab === 'inspect' && (target.kind === 'zone' || target.kind === 'zoneDef') && (() => {
-            const placed = target.kind === 'zone' ? target.placed : null;
-            const zoneId = target.kind === 'zone' ? target.placed.zoneId : target.zoneId;
-            const def = zoneFor(state, zoneId);
-            return (
-              <div className="eds-help-inspect-grid">
-                <div className="eds-help-art-col">
-                  <img src={zoneArt(def.id)} alt={def.name} className="eds-help-art-zone" />
-                  <div className="eds-chip-row">
-                    <span className="eds-pill">Depth {def.depth}</span>
-                    {placed ? <span className="eds-pill">Column {COLUMN_LETTERS[placed.col]}</span> : null}
-                    <span className="eds-pill">Req. Tech ≥ {def.depth}</span>
-                  </div>
-                </div>
-
-                <div className="eds-help-detail-col">
-                  <div className="eds-help-side-box is-active">
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Discovery Bonus</span>
-                      <div className="eds-chip-row">
-                        {def.discoveryBonus.length > 0
-                          ? def.discoveryBonus.map((r, i) => (
-                              <span key={i} className="eds-reward-chip">
-                                {rewardText(r)}
-                              </span>
-                            ))
-                          : <span className="eds-muted">None</span>}
-                      </div>
-                    </div>
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Arrival Bonus</span>
-                      <div className="eds-chip-row">
-                        {def.arrivalBonus.length > 0
-                          ? def.arrivalBonus.map((r, i) => (
-                              <span key={i} className="eds-reward-chip">
-                                {rewardText(r)}
-                              </span>
-                            ))
-                          : <span className="eds-muted">None</span>}
-                      </div>
-                    </div>
-
-                    {def.diveCount ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">🤿 Dive Site</span>
-                        <span>
-                          {placed
-                            ? `${placed.diveTokens.length} / ${def.diveCount} Dive Tokens remaining`
-                            : `${def.diveCount} Dive Tokens`}
-                          {def.diveSites?.map((d, i) => (
-                            <React.Fragment key={d.id}>
-                              {' '}· Site {i + 1}: {d.count}
-                              {d.bonus ? ` (${d.bonus.map(rewardText).join(', ')})` : ''}
-                            </React.Fragment>
-                          ))}
-                          {def.diveBonus?.length
-                            ? ` · Bonus: ${def.diveBonus.map(rewardText).join(', ')}`
-                            : ''}
-                        </span>
-                      </div>
-                    ) : null}
-
-                    {def.sonarTracks.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">📡 Sonar Tracks</span>
-                        <div className="eds-help-site-list">
-                          {def.sonarTracks.map((tr, ti) => (
-                            <div key={tr.id} className="eds-help-site-item">
-                              <b>Track {ti + 1}:</b>{' '}
-                              {tr.spaces.map((sp, si) => {
-                                const filled = placed && placed.discs[sp.id] !== undefined;
-                                const txt = sp.discover
-                                  ? `Discover D${sp.discover[0]}–${sp.discover[1]}`
-                                  : (sp.rewards ?? []).map(rewardText).join(', ');
-                                return (
-                                  <span
-                                    key={sp.id}
-                                    className={`eds-site-step ${filled ? 'is-filled' : ''}`}
-                                  >
-                                    {si > 0 ? ' → ' : ''}
-                                    {txt}
-                                    {filled ? ' ✓' : ''}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {def.conserveSites.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">🐢 Conservation</span>
-                        <div className="eds-help-site-list">
-                          {def.conserveSites.map((cs, ci) => {
-                            const filled = placed && placed.discs[cs.id] !== undefined;
-                            const rw =
-                              cs.rewards.map(rewardText).join(', ') ||
-                              (cs.discover ? `Discover D${cs.discover[0]}–${cs.discover[1]}` : 'Link');
-                            return (
-                              <div key={cs.id} className={`eds-help-site-item ${filled ? 'is-filled' : ''}`}>
-                                <b>Site {ci + 1}</b> (Cost {cs.cost} 🧬): {rw}
-                                {filled ? ' ✓' : ''}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {def.journalSites.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">📓 Journal Sites</span>
-                        <div className="eds-chip-row">
-                          {def.journalSites.map((js) => {
-                            const fm = FIELD_META[js.field];
-                            const filled = placed && placed.discs[js.id] !== undefined;
-                            return (
-                              <span
-                                key={js.id}
-                                className="eds-field-chip"
-                                style={{ borderColor: fm.color, color: fm.color }}
-                              >
-                                {fm.glyph} {fm.name}
-                                {js.rewards ? ` ${js.rewards.map(rewardText).join(', ')}` : ''}
-                                {filled ? ' ✓' : ''}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {def.links.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">🔗 Zone Links</span>
-                        <div className="eds-chip-row">
-                          {def.links.map((lk, li) => (
-                            <span key={li} className="eds-reward-chip">
-                              Link #{li + 1}: {lk.rewards.map(rewardText).join(', ')}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {def.specialRule ? (
-                      <div className="eds-help-score-callout">★ {def.specialRule}</div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {activeTab === 'inspect' && target.kind === 'journal' && (() => {
-            const def = journalById(target.journalId);
-            return (
-              <div className="eds-help-inspect-grid">
-                <div className="eds-help-art-col">
-                  <img src={journalArt(def.id)} alt={def.title} className="eds-help-art-card" />
-                </div>
-                <div className="eds-help-detail-col">
-                  <div className="eds-help-side-box is-active">
-                    <div className="eds-help-side-head">
-                      <strong>{def.title}</strong>
-                      <span className="eds-pill is-gold">{def.vp} VP</span>
-                    </div>
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Research Cost</span>
-                      <b>🧬 {def.cost} Research</b>
-                    </div>
-                    <div className="eds-help-row">
-                      <span className="eds-help-lbl">Scientific Fields</span>
-                      <div className="eds-chip-row">
-                        {def.fields.map((f: FieldSymbol, i: number) => (
-                          <span
-                            key={i}
-                            className="eds-field-chip"
-                            style={{ borderColor: FIELD_META[f].color, color: FIELD_META[f].color }}
-                          >
-                            {FIELD_META[f].glyph} {FIELD_META[f].name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    {def.youRewards.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">You Gain</span>
-                        <div className="eds-chip-row">
-                          {def.youRewards.map((r, i) => (
-                            <span key={i} className="eds-reward-chip">
-                              {rewardText(r)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                    {def.otherRewards.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">Others Gain</span>
-                        <div className="eds-chip-row">
-                          {def.otherRewards.map((r, i) => (
-                            <span key={i} className="eds-reward-chip">
-                              {rewardText(r)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                    {def.actionSlots && def.actionSlots.length > 0 ? (
-                      <div className="eds-help-row">
-                        <span className="eds-help-lbl">Permanent Slots ({def.actionSlots.length}×)</span>
-                        <ActionChoiceBadges actions={def.actionSlots} />
-                      </div>
-                    ) : null}
-                    <p className="eds-muted" style={{ marginTop: 6 }}>
-                      {def.summary}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* ===== TAB 2: ACTIONS & ICONS ===== */}
-          {activeTab === 'actions' && (
-            <div className="eds-help-section-stack">
-              <div className="eds-help-action-grid">
-                {(['travel', 'sonar', 'dive', 'conserve', 'journal'] as ActionType[]).map((act) => {
-                  const meta = ACTION_META[act];
-                  return (
-                    <div
-                      key={act}
-                      className="eds-help-action-card"
-                      style={{ '--ac': meta.color } as React.CSSProperties}
-                    >
-                      <div className="eds-help-action-top">
-                        <span className="eds-help-action-glyph">{meta.glyph}</span>
-                        <div>
-                          <strong>{meta.label}</strong>
-                          <small>{meta.cost}</small>
-                        </div>
-                      </div>
-                      <p>{meta.summary}</p>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="eds-help-dual-strip">
-                <div className="eds-help-mini-box">
-                  <div className="eds-help-mini-head">
-                    <img src={DIVE_BACK_ART} alt="" className="eds-tiny-tok" />
-                    <strong>Dive Tokens</strong>
-                  </div>
-                  <p>
-                    Drawn when Diving. Choose immediately: gain its <b>Research</b>, trigger its{' '}
-                    <b>Special Effect</b>, or <b>Store 1</b> on your mat to spend anytime during your turn.
-                  </p>
-                </div>
-                <div className="eds-help-mini-box">
-                  <div className="eds-help-mini-head">
-                    <BookOpen size={15} />
-                    <strong>Scientific Fields (Journals)</strong>
-                  </div>
-                  <div className="eds-chip-row" style={{ marginTop: 6 }}>
-                    {(Object.keys(FIELD_META) as FieldSymbol[]).map((f) => (
-                      <span
-                        key={f}
-                        className="eds-field-chip"
-                        style={{ borderColor: FIELD_META[f].color, color: FIELD_META[f].color }}
-                      >
-                        {FIELD_META[f].glyph} {FIELD_META[f].name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ===== TAB 3: ROUND FLOW & ATTRIBUTE TRACKS ===== */}
-          {activeTab === 'tracks' && (
-            <div className="eds-help-section-stack">
-              <div className="eds-help-phase-row">
-                <div className="eds-help-phase-card">
-                  <span>1a · Recruit</span>
-                  <strong>Hire 1 Specialist</strong>
-                  <p>Take 1 Specialist up to your Reputation level (Tiers 1–5) &amp; gain its Junior bonus.</p>
-                </div>
-                <div className="eds-help-phase-card">
-                  <span>1b · Effort</span>
-                  <strong>Gain Staging Discs</strong>
-                  <p>Automatically receive Staging Discs equal to your Inspiration level (1–5).</p>
-                </div>
-                <div className="eds-help-phase-card">
-                  <span>1c · Reassign</span>
-                  <strong>Reclaim Crew Discs</strong>
-                  <p>Pull back up to your Coordination level discs from occupied Specialists.</p>
-                </div>
-                <div className="eds-help-phase-card">
-                  <span>2 · Action</span>
-                  <strong>Take Turns Until Pass</strong>
-                  <p>Spend 1 Staging Disc to activate a Specialist or Journal slot, use Dive Tokens, or Pass.</p>
-                </div>
-              </div>
-
-              <div className="eds-help-track-grid">
-                {ATTRIBUTES.map((attr) => {
-                  const meta = ATTR_META[attr];
-                  const isFocused = focusedAttr === attr;
-                  return (
-                    <div
-                      key={attr}
-                      className={`eds-help-track-card ${isFocused ? 'is-focused' : ''}`}
-                      style={{ '--tc': meta.color } as React.CSSProperties}
-                    >
-                      <div className="eds-help-track-head">
-                        <strong>{meta.name}</strong>
-                        <span className="eds-pill">{meta.short}</span>
-                      </div>
-                      <p>{meta.effect}</p>
-                      <div className="eds-help-brackets">
-                        {[
-                          ['0–1', 'Lvl 1', '0 VP'],
-                          ['2–3', 'Lvl 2', '2 VP'],
-                          ['4–6', 'Lvl 3', '4 VP'],
-                          ['7–9', 'Lvl 4', '7 VP'],
-                          ['10–12', 'Lvl 5 + ★Impact', '10 VP'],
-                        ].map(([rng, lvl, vp]) => (
-                          <div key={rng} className="eds-bracket-chip">
-                            <b>{rng}</b>
-                            <span>{lvl}</span>
-                            <small>{vp}</small>
-                          </div>
-                        ))}
-                      </div>
-                      {attr === 'ingenuity' ? (
-                        <small className="eds-help-subnote">
-                          <Anchor size={12} /> Unlocks Submersible #2 at space <b>2</b> &amp; Submersible #3 at space <b>7</b>.
-                        </small>
-                      ) : null}
-                      {attr === 'reputation' ? (
-                        <small className="eds-help-subnote">
-                          Reaching space 10 (or looping past 12) awards <b>+1 Impact</b>!
-                        </small>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="eds-help-mat-preview">
-                <img src={PLAYER_BOARD_ART[viewerFaction]} alt="Institute Mat" />
-                <div>
-                  <strong>Institute Board Brackets</strong>
-                  <p className="eds-muted">
-                    Every track shares the same 0–12 scale (Levels: {TRACK_LEVEL[0]}–{TRACK_LEVEL[12]}; VP: {TRACK_VP[0]}/{TRACK_VP[2]}/{TRACK_VP[4]}/{TRACK_VP[7]}/{TRACK_VP[10]}).
-                    Passing space 12 loops to 10 and grants another Impact placement.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ===== TAB 4: SCENARIO, GOALS & IMPACT BOARD ===== */}
-          {activeTab === 'scenario' && (
-            <div className="eds-help-section-stack">
-              <div className="eds-help-scenario-hero">
-                <img src={SCENARIO_ART[scenario.id]} alt={scenario.name} />
-                <div className="eds-help-scenario-meta">
-                  <div className="eds-chip-row">
-                    <span className="eds-pill is-gold">Mission {scenario.number}</span>
-                    <span className="eds-pill">
-                      <MapIcon size={11} /> {scenario.startingZones.length} Starting Zones
-                    </span>
-                    <span className="eds-pill">
-                      <Radar size={11} /> Launch:{' '}
-                      {scenario.launchZoneId === 'any-depth-1'
-                        ? 'Any Depth 1'
-                        : zoneFor(state, scenario.launchZoneId).name}
-                    </span>
-                  </div>
-                  <p className="eds-muted">{scenario.subtitle}</p>
-                  <div className="eds-help-impact-rule">
-                    <img src={IMPACT_ART[viewerFaction]} alt="" className="eds-tiny-tok" />
-                    {scenario.printed ? (
-                      <span>
-                        <b>Impact Board:</b>{' '}
-                        {scenario.printed.movingMarkers
-                          ? 'Your first marker starts in an Entry hex, then each Impact moves it.'
-                          : 'Place markers in Entry hexes (white arrows) or adjacent to any occupied hex.'}{' '}
-                        The frame of a hex shows its VP, see the key on the board.
-                        {scenario.printed.mustPlaceImpact ? '' : ' You may skip an Impact.'}
-                      </span>
-                    ) : (
-                      <span>
-                        <b>Impact Board:</b> Place markers on blue-rimmed Entry hexes or adjacent to any occupied hex.
-                        Yellow hexes = <b>1 VP</b>, Coral hexes = <b>2 VP</b>, ∞ hex holds unlimited markers.
-                      </span>
-                    )}
-                  </div>
-                  {scenario.printed && scenario.printed.rules.length > 0 ? (
-                    <ul className="eds-mission-rules">
-                      {scenario.printed.rules.map((rule) => (
-                        <li key={rule}>{rule}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="eds-help-goals-list">
-                {scenario.goals.map((g) => (
-                  <div
-                    key={g.id}
-                    className={`eds-help-goal-card ${focusedGoalId === g.id ? 'is-focused' : ''}`}
-                  >
-                    <div className="eds-help-goal-head">
-                      <strong>{g.title}</strong>
-                      {g.firstBonus > 0 ? (
-                        <span className="eds-pill is-gold">
-                          {g.fieldMajorityBonus
-                            ? `+${g.fieldMajorityBonus} VP per Field majority`
-                            : `+${g.firstBonus} / +${g.secondBonus} VP Leader`}
-                        </span>
-                      ) : null}
-                    </div>
-                    <p>{g.description}</p>
-                    {g.options ? (
-                      <ul className="eds-mission-rules">
-                        {g.options.map((o) => (
-                          <li key={o.id}>
-                            <b>{o.label}:</b> {o.description}
-                            {state?.mission?.goalChoices[g.id]?.optionId === o.id ? ' ✓ chosen' : ''}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    <div className="eds-chip-row">
-                      <small className="eds-muted">
-                        {(g.options && g.scoring?.coopCheck !== 'by-round' ? g.options : [null]).map((o) => {
-                          const t = (o ?? g).coopThresholds;
-                          const check = (o ?? g.scoring)?.coopCheck;
-                          return (
-                            <React.Fragment key={o?.id ?? 'goal'}>
-                              Co-op Targets{o ? ` ${o.label}` : ''} (1P/2P/3P/4P): {check === 'by-round' ? 'by round ' : ''}
-                              {t[1]} / {t[2]} / {t[3]} / {t[4]}
-                              {check === 'each-player' ? ' for each player' : ''}
-                              {check === 'ocean-zones' ? ' zones in the ocean' : ''}
-                              {check === 'shared-zones' ? ' zones that hold every player' : ''}
-                              {'. '}
-                            </React.Fragment>
-                          );
-                        })}
-                      </small>
-                    </div>
-                    {state ? (
-                      <div className="eds-goal-bars" style={{ marginTop: 4 }}>
-                        {state.players.map((p) => (
-                          <span
-                            key={p.id}
-                            style={{ borderColor: FACTION_META[p.faction].color }}
-                          >
-                            <img src={DISC_ART[p.faction]} alt="" className="eds-tiny-tok" />
-                            {p.name}: <b>{goalValueForPlayer(state, p.id, g)}</b>
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ===== TAB 5: SPECIALIST BROWSER ===== */}
-          {activeTab === 'specialists' && (
-            <div className="eds-help-section-stack">
-              <div className="eds-chip-row">
-                {(['all', 0, 1, 2, 3, 4, 5] as const).map((t) => (
-                  <button
-                    key={String(t)}
-                    type="button"
-                    className={`eds-btn eds-btn-xs ${tierFilter === t ? 'is-on' : ''}`}
-                    onClick={() => setTierFilter(t)}
-                  >
-                    {t === 'all' ? 'All Tiers' : t === 0 ? 'Leader' : `Tier ${t}`}
-                  </button>
-                ))}
-              </div>
-
-              <div className="eds-help-spec-grid">
-                {filteredSpecialists.map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    className="eds-help-spec-item"
-                    onClick={() =>
-                      onSelectTarget({
-                        kind: 'specialist',
-                        defId: sp.id,
-                        senior: sp.tier === 0,
-                        faction: viewerFaction,
-                      })
-                    }
-                  >
-                    <img
-                      src={specialistArt(sp.id, sp.tier === 0, viewerFaction)}
-                      alt={sp.juniorName}
-                      loading="lazy"
-                    />
-                    <div className="eds-help-spec-meta">
-                      <span className="eds-kicker">
-                        {sp.tier === 0 ? 'Leader' : `Tier ${sp.tier}`}
-                      </span>
-                      <strong>{sp.juniorName}</strong>
-                      <small>→ {sp.seniorName}</small>
-                      <ActionChoiceBadges actions={sp.juniorActions} compact />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+const JournalPage: React.FC<{ id: string }> = ({ id }) => {
+  const def = journalById(id);
+  const { you, others, slots } = journalText(def);
+  return (
+    <div className="eds-lookat">
+      <img src={journalArt(id)} alt="" />
+      <div>
+        <p>Costs {def.cost === 0 ? 'no research' : `${def.cost} research`}, and one disc.</p>
+        <p>Fits on a space for:</p>
+        <ul className="eds-symbols">{def.fields.map((field) => <li key={field}><Symbol name={field} /><b>{FIELD_META[field].name}</b></li>)}</ul>
+        {you && <p><Symbol name="you" /> You get {you}.</p>}
+        {others && <p><Symbol name="others" /> Everybody else gets {others}.</p>}
+        {slots && <p>{slots}. This is one more thing you can do on a turn.</p>}
       </div>
     </div>
   );
 };
 
-export const _helpCardVisuals = { SUB_ART, SCENARIOS, Shield };
+const SpecialistPage: React.FC<Extract<HelpTarget, { kind: 'specialist' }>> = ({ defId, senior, faction }) => {
+  const def = specialistById(defId);
+  // The Team Leader has one side only
+  const sides = def.tier === 0 ? [true] : [senior, !senior];
+  return (
+    <>
+      {sides.map((side, i) => {
+        const { once, can } = crewText(def, side);
+        return (
+          <div key={String(side)} className="eds-lookat">
+            <img src={specialistArt(defId, side, faction)} alt="" />
+            <div>
+              {i > 0 && <small>{side ? 'After a promotion' : 'Before the promotion'}</small>}
+              <h3>{side ? def.seniorName : def.juniorName}</h3>
+              {once && <p><b>At once:</b> {once}.</p>}
+              <p>{can ? <><b>{side && def.seniorScoreText ? 'Brings' : 'Can'}:</b> {can}.</> : side ? 'Has nothing more to do.' : 'Can do nothing before a promotion.'}</p>
+            </div>
+          </div>
+        );
+      })}
+      {def.tier > 0 && <p>Level {def.tier}: whoever hires needs Reputation level {def.tier}.</p>}
+    </>
+  );
+};
+
+const titleOf = (target: HelpTarget, state: EndeavorState | null, mission: ScenarioDef): string => {
+  switch (target.kind) {
+    case 'rules':
+      return 'All the rules';
+    case 'mission':
+      return mission.name;
+    case 'zone':
+      return (state ? zoneFor(state, target.zoneId) : zoneById(target.zoneId)).name;
+    case 'journal':
+      return journalById(target.id).title;
+    case 'specialist':
+      return target.senior ? specialistById(target.defId).seniorName : specialistById(target.defId).juniorName;
+  }
+};
+
+/** The rules, and a close look at one card or board. It works before a match as well. */
+export const EndeavorHelp: React.FC<{ target: HelpTarget; state: EndeavorState | null; onClose: () => void; onTarget: (target: HelpTarget) => void }> = ({ target, state, onClose, onTarget }) => {
+  const mission = target.kind === 'mission' && target.id ? scenarioById(target.id) : state ? scenarioFor(state) : scenarioById('mission-1');
+  const page = (target.kind === 'rules' && target.page) || 'round';
+  const title = titleOf(target, state, mission);
+  // Another page begins at its top.
+  const text = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { text.current?.closest('dialog')?.scrollTo(0, 0); }, [title, page]);
+  return (
+    <div className="tc-theme" data-theme="maritime">
+      <TableDialog label={title} onDismiss={onClose} maxWidth={target.kind === 'mission' || target.kind === 'rules' ? 860 : 640} className="bgh-dialog tc-dialog eds-help">
+        <header>
+          <h2>{title}</h2>
+          <button type="button" className="tc-close" onClick={onClose} aria-label={`Close: ${title}`}><X size={22} /></button>
+        </header>
+        {target.kind === 'rules' && (
+          <nav aria-label="Pages">
+            {PAGES.map(({ id, label }) => <button key={id} type="button" aria-pressed={id === page} onClick={() => onTarget({ kind: 'rules', page: id })}>{label}</button>)}
+            {state && <button type="button" onClick={() => onTarget({ kind: 'mission' })}>This mission</button>}
+          </nav>
+        )}
+        <div ref={text} className="eds-help-page">
+          {target.kind === 'rules' ? <RulesPage page={page} mission={mission} />
+            : target.kind === 'mission' ? <MissionPage mission={mission} state={target.id ? null : state} />
+            : target.kind === 'zone' ? <ZonePage zoneId={target.zoneId} state={state} />
+            : target.kind === 'journal' ? <JournalPage id={target.id} />
+            : <SpecialistPage {...target} />}
+        </div>
+        <footer>
+          {target.kind !== 'rules' && <button type="button" onClick={() => onTarget({ kind: 'rules', page: 'symbols' })}>What do the symbols mean?</button>}
+          <button type="button" className="is-go" onClick={onClose}>Back</button>
+        </footer>
+      </TableDialog>
+    </div>
+  );
+};
+

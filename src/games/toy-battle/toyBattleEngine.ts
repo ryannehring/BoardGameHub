@@ -4,18 +4,35 @@ import {
   resolveGameSeed,
   shuffleArray,
 } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import { TERRAINS, TROOP_DEFS, TROOP_LIST } from './data';
 import {
   BaseNodeDef,
   ToyBattleConfig,
+  ToyBattleHappening,
   ToyBattleLogEntry,
   ToyBattlePlayerState,
   ToyBattleState,
+  ToyPendingAction,
   TroopTile,
 } from './types';
 
 export const MAX_RACK_SIZE = 8;
 export const REMOVED_AT_SETUP = 4;
+/** More than the longest chain of Cap'ns in one turn needs. */
+const EVENTS_KEPT = 48;
+
+export const rivalOf = (playerIndex: 0 | 1): 0 | 1 => (playerIndex === 0 ? 1 : 0);
+/** Empty hand and empty bag, which everybody can see: the match ends as soon as this player has to move. */
+export const hasNoTroops = (state: ToyBattleState, seat: 0 | 1): boolean =>
+  state.players[seat].rack.length === 0 && state.players[seat].reserve.length === 0;
+/** "Skully (1)" */
+export function troopLabel(tile: TroopTile): string {
+  const { name, badge } = TROOP_DEFS[tile.kind];
+  return badge ? `${name} (${badge})` : name;
+}
+/** "1 medal", "2 medals" */
+export const counted = (n: number, thing: string): string => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
 function cloneToyState(state: ToyBattleState): ToyBattleState {
   return structuredClone(state);
@@ -33,6 +50,17 @@ function addToyLog(
     message,
   });
   if (state.log.length > 140) state.log.length = 140;
+}
+
+function addToyEvent(state: ToyBattleState, happening: ToyBattleHappening): void {
+  const events = (state.events ??= []);
+  events.push({
+    ...happening,
+    id: (events[events.length - 1]?.id ?? 0) + 1,
+    move: state.turn * 2 + (state.currentPlayerIndex === state.startingPlayerIndex ? 0 : 1),
+    by: state.currentPlayerIndex,
+  });
+  if (events.length > EVENTS_KEPT) events.splice(0, events.length - EVENTS_KEPT);
 }
 
 function buildArmyTiles(
@@ -128,6 +156,7 @@ export function createToyBattleGame(
     winnerIndex: null,
     winReason: null,
     lastPlayedBaseId: null,
+    events: [],
     log: [],
   };
 
@@ -137,7 +166,7 @@ export function createToyBattleGame(
   addToyLog(
     state,
     'system',
-    `Setup complete on ${terrain.name} (${specialBasesEnabled ? 'Special Bases ON' : 'Beginner Mode'}): 4 Troops removed face-down per army. ${starterName} goes first (3 Troops); ${secondName} starts with 4 Troops. Capture an enemy H.Q. or collect ${terrain.medalGoal} Medals to win!`
+    `How to win: take the enemy headquarters, or be first to ${terrain.medalGoal} medals. ${starterName} goes first with 3 troops, ${secondName} starts with 4.${specialBasesEnabled ? '' : ' Special bases do nothing in this match.'}`
   );
 
   return state;
@@ -203,6 +232,12 @@ export function getConnectedTargetableBaseIds(
 
   for (const hq of myHqSet) reachable.delete(hq);
   return reachable;
+}
+
+/** Whether the rival's line leads to this player's headquarters, so that the next troop could walk in. */
+export function isHqInReach(state: ToyBattleState, playerIndex: 0 | 1): boolean {
+  const reach = getConnectedTargetableBaseIds(state, rivalOf(playerIndex));
+  return state.players[playerIndex].hqBaseIds.some((id) => reach.has(id));
 }
 
 export function canTroopCoverTarget(
@@ -317,17 +352,16 @@ function checkRegionMedals(state: ToyBattleState): void {
         (bid) => getBaseController(state, bid) === pidx
       );
       if (ownsAll) {
+        const player = state.players[pidx];
         state.claimedRegions[region.id] = pidx;
-        state.players[pidx].medals += region.medals;
-        addToyLog(
-          state,
-          'medal',
-          `${state.players[pidx].name} surrounded ${region.name} and claimed ${region.medals} ${region.medals === 1 ? 'Medal' : 'Medals'}! (${state.players[pidx].medals}/${state.medalGoal})`
-        );
-        if (state.players[pidx].medals >= state.medalGoal) {
+        player.medals += region.medals;
+        addToyEvent(state, { kind: 'medals', owner: pidx, regionId: region.id, count: region.medals });
+        addToyLog(state, 'medal', `${player.name} won ${counted(region.medals, 'medal')} and has ${player.medals} now.`);
+        if (player.medals >= state.medalGoal) {
           state.winnerIndex = pidx;
-          state.winReason = `MEDAL VICTORY! ${state.players[pidx].name} reached ${state.players[pidx].medals} Medals on ${terrain.name}!`;
-          addToyLog(state, 'win', state.winReason);
+          state.winReason = `${player.name} is first to ${state.medalGoal} medals.`;
+          addToyEvent(state, { kind: 'won', owner: pidx, how: 'medals' });
+          addToyLog(state, 'win', `${player.name} wins! ${state.winReason}`);
           return;
         }
       }
@@ -364,11 +398,8 @@ function processDeferredSpecialBases(
       case 'clouds_draw': {
         const drawn = drawTilesForPlayer(state, pidx, 1);
         if (drawn > 0) {
-          addToyLog(
-            state,
-            'ability',
-            `${terrain.id === 'croisette' ? 'Ice Cream Kiosk' : 'City of Clouds'} (${node.label}): ${player.name} drew 1 bonus Troop!`
-          );
+          addToyEvent(state, { kind: 'drew', count: 1 });
+          addToyLog(state, 'ability', `${terrain.id === 'croisette' ? 'Ice cream' : 'Rainbow star'}: ${player.name} drew 1 troop.`);
         }
         break;
       }
@@ -379,11 +410,8 @@ function processDeferredSpecialBases(
           const pool = candidates.length > 0 ? candidates : opp.rack;
           const picked = pool[Math.floor(rng() * pool.length)];
           opp.pinnedTileId = picked.id;
-          addToyLog(
-            state,
-            'ability',
-            `${terrain.id === 'croisette' ? 'Police Station' : 'Battlefield Sniper'} (${node.label}): Pinned 1 Troop on ${opp.name}’s Rack face-down for their next turn!`
-          );
+          addToyEvent(state, { kind: 'pinned' });
+          addToyLog(state, 'ability', `${player.name} locked one of ${opp.name}’s troops for ${opp.name}’s next turn.`);
         }
         break;
       }
@@ -405,11 +433,6 @@ function processDeferredSpecialBases(
               validTargetBaseIds: retreatable,
               deferredSpecialBaseIds: remaining,
             };
-            addToyLog(
-              state,
-              'ability',
-              `Castle Watchtower (${node.label}): ${player.name} may retreat 1 other visible Troop back to Rack!`
-            );
             return true;
           }
         }
@@ -424,11 +447,6 @@ function processDeferredSpecialBases(
             sourceBaseId: baseId,
             deferredSpecialBaseIds: remaining,
           };
-          addToyLog(
-            state,
-            'ability',
-            `Cursed Pumpkin (${node.label}): ${player.name} may revive 1 Troop from Discard onto Rack!`
-          );
           return true;
         }
         break;
@@ -454,11 +472,6 @@ function processDeferredSpecialBases(
             validEnemyBaseIds: adjEnemyBases,
             deferredSpecialBaseIds: remaining,
           };
-          addToyLog(
-            state,
-            'ability',
-            `Volcanic Eruption (${node.label}): ${player.name} may push 1 adjacent enemy Troop to a neighboring base!`
-          );
           return true;
         }
         break;
@@ -488,20 +501,20 @@ function finishTurnAndAdvance(state: ToyBattleState): void {
   // Official Depletion End-of-Game Rule (Page 6):
   // If incoming player cannot Draw AND cannot Deploy, compare Medals; in a tie, the player who couldn't act LOSES!
   if (!canPlayerDraw(state, nextIdx) && !hasAnyLegalDeploy(state, nextIdx)) {
-    const m0 = state.players[0].medals;
-    const m1 = state.players[1].medals;
-    const otherIdx: 0 | 1 = nextIdx === 0 ? 1 : 0;
-    if (m0 > m1) {
-      state.winnerIndex = 0;
-      state.winReason = `DEPLETION VICTORY! ${state.players[nextIdx].name} has no legal moves left. ${state.players[0].name} wins on Medals (${m0} vs ${m1})!`;
-    } else if (m1 > m0) {
-      state.winnerIndex = 1;
-      state.winReason = `DEPLETION VICTORY! ${state.players[nextIdx].name} has no legal moves left. ${state.players[1].name} wins on Medals (${m1} vs ${m0})!`;
-    } else {
-      state.winnerIndex = otherIdx;
-      state.winReason = `TIEBREAKER VICTORY! Medals are tied (${m0}-${m1}), and ${state.players[nextIdx].name} has no legal actions left — ${state.players[otherIdx].name} wins!`;
-    }
-    addToyLog(state, 'win', state.winReason);
+    const otherIdx = rivalOf(nextIdx);
+    const stuck = state.players[nextIdx];
+    const other = state.players[otherIdx];
+    const tied = stuck.medals === other.medals;
+    const winnerIdx = stuck.medals > other.medals ? nextIdx : otherIdx;
+    const winner = state.players[winnerIdx];
+    state.winnerIndex = winnerIdx;
+    state.winReason = `${stuck.name} can neither draw nor place a troop. ${
+      tied
+        ? `The medals are tied at ${stuck.medals}, so ${winner.name} wins.`
+        : `${winner.name} has more medals (${winner.medals} to ${state.players[rivalOf(winnerIdx)].medals}).`
+    }`;
+    addToyEvent(state, { kind: 'won', owner: winnerIdx, how: tied ? 'tie' : 'stuck' });
+    addToyLog(state, 'win', `${winner.name} wins! ${state.winReason}`);
   }
 }
 
@@ -513,11 +526,8 @@ export function drawTwoTroops(state: ToyBattleState): ToyBattleState {
   const next = cloneToyState(state);
   const drawn = drawTilesForPlayer(next, pidx, 2);
   next.lastPlayedBaseId = null;
-  addToyLog(
-    next,
-    'draw',
-    `${next.players[pidx].name} drew ${drawn} ${drawn === 1 ? 'Troop' : 'Troops'} from Reserve (Rack: ${next.players[pidx].rack.length}/${MAX_RACK_SIZE}).`
-  );
+  addToyEvent(next, { kind: 'drew', count: drawn });
+  addToyLog(next, 'draw', `${next.players[pidx].name} drew ${counted(drawn, 'troop')}.`);
   finishTurnAndAdvance(next);
   return next;
 }
@@ -571,23 +581,33 @@ export function deployTroop(
     deferredSpecials.push(targetBaseId);
   }
 
-  addToyLog(
-    next,
-    'deploy',
-    `${nextPlayer.name} deployed ${def.emoji} ${def.name} (${def.badge}) to ${targetNode.label}${
-      prevTop && prevTop.ownerIndex === oppIdx
-        ? ` — crushed enemy ${TROOP_DEFS[prevTop.kind].name}!`
-        : ''
-    }${wasCapnBonus ? " (Cap'n bonus!)" : ''}`
-  );
+  addToyEvent(next, {
+    kind: 'placed',
+    tile: placedTile,
+    baseId: targetBaseId,
+    ...(prevTop && { covered: prevTop }),
+    ...(wasCapnBonus && { extra: true }),
+  });
 
   // 1. Check Multi-HQ Capture Victory!
   if (nextOpp.hqBaseIds.includes(targetBaseId)) {
     next.winnerIndex = pidx;
-    next.winReason = `HQ CAPTURED! ${nextPlayer.name}’s ${def.name} stormed ${nextOpp.name}’s Headquarters!`;
-    addToyLog(next, 'win', next.winReason);
+    next.winReason = `${nextPlayer.name}’s ${def.name} took ${nextOpp.name}’s headquarters.`;
+    addToyEvent(next, { kind: 'won', owner: pidx, how: 'hq', tile: placedTile });
+    addToyLog(next, 'win', `${nextPlayer.name} wins! ${next.winReason}`);
     return next;
   }
+
+  const who = `${nextPlayer.name}${wasCapnBonus ? ' also' : ''}`;
+  addToyLog(
+    next,
+    'deploy',
+    !prevTop
+      ? `${who} placed ${troopLabel(placedTile)}.`
+      : prevTop.ownerIndex === oppIdx
+      ? `${who} covered ${nextOpp.name}’s ${troopLabel(prevTop)} with ${troopLabel(placedTile)}.`
+      : `${who} placed ${troopLabel(placedTile)} on top of their own ${troopLabel(prevTop)}.`
+  );
 
   // 2. Check Region Medal Claims!
   checkRegionMedals(next);
@@ -596,11 +616,7 @@ export function deployTroop(
   // 3. Station Metal-X Anti-Effect Shield check
   const shielded = next.specialBasesEnabled && targetNode.special === 'metalx_shield';
   if (shielded && placedTile.kind !== 'roxy' && placedTile.kind !== 'kwak' && placedTile.kind !== 'hook') {
-    addToyLog(
-      next,
-      'ability',
-      `Anti-Effect Shield (${targetNode.label}): ${def.name}’s Troop effect was blocked!`
-    );
+    addToyLog(next, 'ability', `Tricks do not work on that base, so ${def.name} did nothing more.`);
   }
 
   // 4. Trigger Troop Ability (unless blocked by Metal-X Shield)
@@ -609,22 +625,16 @@ export function deployTroop(
       case 'skully': {
         const drawn = drawTilesForPlayer(next, pidx, 2);
         if (drawn > 0) {
-          addToyLog(
-            next,
-            'ability',
-            `Skully (1) effect: ${nextPlayer.name} drew ${drawn} ${drawn === 1 ? 'Troop' : 'Troops'}!`
-          );
+          addToyEvent(next, { kind: 'drew', count: drawn });
+          addToyLog(next, 'ability', `Skully: ${nextPlayer.name} drew ${counted(drawn, 'troop')}.`);
         }
         break;
       }
       case 'star': {
         const drawn = drawTilesForPlayer(next, pidx, 1);
         if (drawn > 0) {
-          addToyLog(
-            next,
-            'ability',
-            `Star (6) effect: ${nextPlayer.name} drew 1 Troop!`
-          );
+          addToyEvent(next, { kind: 'drew', count: 1 });
+          addToyLog(next, 'ability', `Star: ${nextPlayer.name} drew 1 troop.`);
         }
         break;
       }
@@ -634,11 +644,8 @@ export function deployTroop(
           const [zapped] = nextOpp.rack.splice(randIdx, 1);
           if (nextOpp.pinnedTileId === zapped.id) nextOpp.pinnedTileId = null;
           nextOpp.discard.push(zapped);
-          addToyLog(
-            next,
-            'ability',
-            `XB-42 (5) zapped ${TROOP_DEFS[zapped.kind].emoji} ${TROOP_DEFS[zapped.kind].name} (${TROOP_DEFS[zapped.kind].badge}) from ${nextOpp.name}’s Rack!`
-          );
+          addToyEvent(next, { kind: 'shot', tile: zapped, at: randIdx });
+          addToyLog(next, 'ability', `${nextPlayer.name}’s XB-42 shot ${troopLabel(zapped)} out of ${nextOpp.name}’s hand.`);
         }
         break;
       }
@@ -666,11 +673,6 @@ export function deployTroop(
             playerIndex: pidx,
             deferredSpecialBaseIds: deferredSpecials,
           };
-          addToyLog(
-            next,
-            'ability',
-            `Cap'n (2) rallies the squad — ${nextPlayer.name} may deploy 1 extra Troop!`
-          );
           return next;
         }
         break;
@@ -705,15 +707,15 @@ export function resolveJumboDiscard(
 
   const stack = next.baseStacks[targetBaseId];
   const popped = stack?.pop();
-  const node = TERRAINS[next.terrainId].bases.find((b) => b.id === targetBaseId);
   if (popped) {
     next.players[oppIdx].discard.push(popped);
-    const revealed = getTopTile(next, targetBaseId);
+    const under = getTopTile(next, targetBaseId);
+    addToyEvent(next, { kind: 'knocked', tile: popped, baseId: targetBaseId });
     addToyLog(
       next,
       'ability',
-      `Jumbo (3) knocked enemy ${TROOP_DEFS[popped.kind].name} off ${node?.label ?? targetBaseId}!${
-        revealed ? ` (${TROOP_DEFS[revealed.kind].name} underneath is now exposed!)` : ''
+      `${next.players[pidx].name}’s Jumbo knocked out ${next.players[oppIdx].name}’s ${troopLabel(popped)}.${
+        under ? ` ${next.players[under.ownerIndex].name}’s ${troopLabel(under)} under it holds the base now.` : ''
       }`
     );
   }
@@ -744,15 +746,11 @@ export function resolveCastleRetreat(
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
   const stack = next.baseStacks[targetBaseId];
   const popped = stack?.pop();
-  const node = TERRAINS[next.terrainId].bases.find((b) => b.id === targetBaseId);
 
   if (popped && next.players[pidx].rack.length < MAX_RACK_SIZE) {
     next.players[pidx].rack.push(popped);
-    addToyLog(
-      next,
-      'ability',
-      `Watchtower Retreat: ${next.players[pidx].name} returned ${TROOP_DEFS[popped.kind].name} from ${node?.label ?? targetBaseId} back to Rack!`
-    );
+    addToyEvent(next, { kind: 'called', tile: popped, baseId: targetBaseId });
+    addToyLog(next, 'ability', `${next.players[pidx].name} took ${troopLabel(popped)} from the board back into their hand.`);
   }
 
   next.pending = null;
@@ -785,11 +783,8 @@ export function resolveCemeteryRevive(
   const [revived] = player.discard.splice(idx, 1);
   if (player.rack.length < MAX_RACK_SIZE) {
     player.rack.push(revived);
-    addToyLog(
-      next,
-      'ability',
-      `Cursed Pumpkin Revive: ${player.name} brought ${TROOP_DEFS[revived.kind].name} (${TROOP_DEFS[revived.kind].badge}) back from Discard!`
-    );
+    addToyEvent(next, { kind: 'revived', tile: revived });
+    addToyLog(next, 'ability', `${player.name} took ${troopLabel(revived)} back from the lost troops.`);
   }
 
   next.pending = null;
@@ -843,17 +838,24 @@ export function resolveVolcanoPickDest(
   const pidx = state.pending.playerIndex;
   const enemyBaseId = state.pending.enemyBaseId;
   const deferred = state.pending.deferredSpecialBaseIds ?? [];
-  const terrain = TERRAINS[next.terrainId];
-  const fromNode = terrain.bases.find((b) => b.id === enemyBaseId);
-  const toNode = terrain.bases.find((b) => b.id === destBaseId);
 
   const moved = next.baseStacks[enemyBaseId]?.pop();
   if (moved) {
+    const under = getTopTile(next, destBaseId);
     next.baseStacks[destBaseId].push(moved);
+    addToyEvent(next, {
+      kind: 'pushed',
+      tile: moved,
+      baseId: enemyBaseId,
+      toBaseId: destBaseId,
+      ...(under && { covered: under }),
+    });
     addToyLog(
       next,
       'ability',
-      `Volcanic Eruption: Pushed enemy ${TROOP_DEFS[moved.kind].name} from ${fromNode?.label ?? enemyBaseId} onto ${toNode?.label ?? destBaseId}!`
+      `${next.players[pidx].name} pushed ${next.players[moved.ownerIndex].name}’s ${troopLabel(moved)} ${
+        under ? `on top of ${next.players[under.ownerIndex].name}’s ${troopLabel(under)}` : 'to an empty base'
+      }.`
     );
   }
 
@@ -878,7 +880,10 @@ export function skipPendingToyAction(
   const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = next.pending!.playerIndex;
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
+  const what = next.pending!.type;
   next.pending = null;
+  addToyEvent(next, { kind: 'skipped', what });
+  addToyLog(next, 'ability', `${next.players[pidx].name} ${SKIPPED[what]}.`);
 
   if (processDeferredSpecialBases(next, pidx, deferred, rng)) {
     return next;
@@ -888,7 +893,97 @@ export function skipPendingToyAction(
   return next;
 }
 
-// === TACTICAL AI BOT FOR SOLO PLAY (ALL 8 OFFICIAL TERRAINS + SPECIAL BASES!) ===
+/** After the name of the player who did not want an effect. */
+export const SKIPPED: Record<ToyPendingAction['type'], string> = {
+  jumbo_discard: 'knocked nobody out',
+  capn_extra_deploy: 'placed no second troop',
+  castle_retreat: 'took no troop back',
+  cemetery_revive: 'took no lost troop back',
+  volcano_erupt_pick_enemy: 'pushed nobody',
+  volcano_erupt_pick_dest: 'pushed nobody',
+};
+
+/** Who plays a seat: its person, or the computer while they are away. */
+export function setStandIn(state: ToyBattleState, playerId: string, on: boolean): ToyBattleState {
+  const seat = state.players.findIndex((p) => p.id === playerId);
+  if (seat < 0 || state.winnerIndex !== null) return state;
+  if (on ? state.players[seat].isAi : !state.players[seat].standIn) return state;
+  const next = cloneToyState(state);
+  const player = next.players[seat];
+  player.isAi = on;
+  if (on) player.standIn = true;
+  else delete player.standIn;
+  addToyLog(next, 'system', on ? `${player.name} is away. The computer plays for them.` : `${player.name} is back.`);
+  return next;
+}
+
+/** A friend who came late goes on for a computer player. */
+export function takeOverSeat(state: ToyBattleState, playerId: string, name: string): ToyBattleState {
+  const seat = state.players.findIndex((p) => p.id === playerId);
+  if (seat < 0 || !state.players[seat].isAi || state.winnerIndex !== null) return state;
+  const next = cloneToyState(state);
+  const player = next.players[seat];
+  const before = player.name;
+  player.name = distinctNames([next.players[seat === 0 ? 1 : 0].name, name.trim() || before])[1];
+  player.isAi = false;
+  delete player.standIn;
+  addToyLog(next, 'system', `${player.name} plays for ${before} now.`);
+  return next;
+}
+
+// === TACTICAL AI BOT FOR SOLO PLAY (ALL 9 TERRAINS + SPECIAL BASES) ===
+
+/** The board with one more troop on a base or, without a troop, with the top one gone. Tricks are left out. */
+function boardWith(state: ToyBattleState, baseId: string, tile?: TroopTile): ToyBattleState {
+  const stack = state.baseStacks[baseId];
+  return { ...state, baseStacks: { ...state.baseStacks, [baseId]: tile ? [...stack, tile] : stack.slice(0, -1) } };
+}
+
+/** What decides a match is worth more than anything else on the board. */
+const DECIDES = 1000;
+
+/** How good a board is for a player where it matters most: medals that go out now, and a headquarters the rival can walk into. */
+function stakes(state: ToyBattleState, pidx: 0 | 1): number {
+  let score = isHqInReach(state, pidx) ? -DECIDES : 0;
+  for (const owner of [0, 1] as const) {
+    const won = TERRAINS[state.terrainId].regions
+      .filter((r) => state.claimedRegions[r.id] === undefined && r.borderBaseIds.every((id) => getBaseController(state, id) === owner))
+      .reduce((n, r) => n + r.medals, 0);
+    if (won === 0) continue;
+    const worth = won * 10 + (state.players[owner].medals + won >= state.medalGoal ? 5 * DECIDES : 0);
+    score += owner === pidx ? worth : -worth;
+  }
+  return score;
+}
+
+/** How good it is for a player to push the enemy on one base to another one. */
+function pushScore(state: ToyBattleState, pidx: 0 | 1, fromId: string, toId: string): number {
+  const under = getTopTile(state, toId);
+  const after = boardWith(boardWith(state, fromId), toId, getTopTile(state, fromId)!);
+  // Best on top of the enemy's own troop, worst on one of ours
+  return stakes(after, pidx) - stakes(state, pidx) + (!under ? 0 : under.ownerIndex === pidx ? -10 : 8);
+}
+
+/** Whether a troop on this base, with its trick, keeps the rival out of this player's headquarters. */
+function closesTheWay(state: ToyBattleState, pidx: 0 | 1, tile: TroopTile, base: BaseNodeDef): boolean {
+  const after = boardWith(state, base.id, tile);
+  if (!isHqInReach(after, pidx)) return true;
+  if (state.specialBasesEnabled && base.special === 'metalx_shield') return false;
+  if (tile.kind === 'jumbo') {
+    return base.neighbors.some(
+      (id) => getTopTile(after, id)?.ownerIndex === rivalOf(pidx) && !isHqInReach(boardWith(after, id), pidx)
+    );
+  }
+  if (tile.kind === 'capn') {
+    return state.players[pidx].rack.some(
+      (friend) =>
+        friend.id !== tile.id &&
+        getValidTargetBaseIds(after, pidx, friend).some((id) => !isHqInReach(boardWith(after, id, friend), pidx))
+    );
+  }
+  return false;
+}
+
 export function takeAiTurn(
   state: ToyBattleState,
   customRng?: () => number
@@ -907,11 +1002,11 @@ export function takeAiTurn(
   // 1. Handle Pending Jumbo Discard
   if (state.pending?.type === 'jumbo_discard') {
     let bestTarget = state.pending.validTargetBaseIds[0];
-    let bestScore = -1;
+    let bestScore = -Infinity;
     for (const bid of state.pending.validTargetBaseIds) {
       const top = getTopTile(state, bid);
       const str = top ? TROOP_DEFS[top.kind].strength ?? 5 : 1;
-      const score = str * 2 + rng() * 0.2;
+      const score = stakes(boardWith(state, bid), pidx) + str * 2 + rng() * 0.2;
       if (score > bestScore) {
         bestScore = score;
         bestTarget = bid;
@@ -932,6 +1027,7 @@ export function takeAiTurn(
         top.kind === 'capn' ? 7 : top.kind === 'skully' ? 6 : top.kind === 'xb42' ? 6 : top.kind === 'hook' ? 5 : 1;
       // Avoid breaking supply if we only have a couple troops
       if (state.baseStacks[bid].length > 1) score += 2;
+      score += stakes(boardWith(state, bid), pidx) - stakes(state, pidx);
       if (score > bestScore) {
         bestScore = score;
         bestTarget = bid;
@@ -956,20 +1052,29 @@ export function takeAiTurn(
 
   // 4. Handle Pending Volcano Eruption Step 1 & Step 2
   if (state.pending?.type === 'volcano_erupt_pick_enemy') {
-    const enemyBaseId = state.pending.validEnemyBaseIds[0];
-    return resolveVolcanoPickEnemy(withRng(), enemyBaseId);
+    let bestEnemy = state.pending.validEnemyBaseIds[0];
+    let bestScore = -Infinity;
+    for (const bid of state.pending.validEnemyBaseIds) {
+      const picked = resolveVolcanoPickEnemy(state, bid);
+      if (picked.pending?.type !== 'volcano_erupt_pick_dest') continue;
+      const score = Math.max(...picked.pending.validDestBaseIds.map((dId) => pushScore(state, pidx, bid, dId)));
+      if (score > bestScore) {
+        bestScore = score;
+        bestEnemy = bid;
+      }
+    }
+    // Nothing good comes of any push: leave them where they are
+    if (bestScore < 0) return skipPendingToyAction(withRng(), customRng);
+    return resolveVolcanoPickEnemy(withRng(), bestEnemy);
   }
   if (state.pending?.type === 'volcano_erupt_pick_dest') {
-    // Prefer pushing enemy onto another enemy troop (covering their own unit!) or away from AI HQ
-    let bestDest = state.pending.validDestBaseIds[0];
-    let bestScore = -999;
-    for (const dId of state.pending.validDestBaseIds) {
-      const top = getTopTile(state, dId);
-      let s = 0;
-      if (top && top.ownerIndex === oppIdx) s += 8; // bury their own troop!
-      else if (top && top.ownerIndex === pidx) s -= 10; // don't push enemy onto our own troop!
-      if (s > bestScore) {
-        bestScore = s;
+    const { enemyBaseId, validDestBaseIds } = state.pending;
+    let bestDest = validDestBaseIds[0];
+    let bestScore = -Infinity;
+    for (const dId of validDestBaseIds) {
+      const score = pushScore(state, pidx, enemyBaseId, dId);
+      if (score > bestScore) {
+        bestScore = score;
         bestDest = dId;
       }
     }
@@ -978,6 +1083,7 @@ export function takeAiTurn(
 
   // 5. Evaluate every legal (tile, targetBase) pair
   let bestMove: { tileId: string; baseId: string; score: number } | null = null;
+  const inDanger = isHqInReach(state, pidx);
   const oppHqNodes = opp.hqBaseIds
     .map((id) => terrain.bases.find((b) => b.id === id))
     .filter(Boolean) as BaseNodeDef[];
@@ -995,6 +1101,10 @@ export function takeAiTurn(
 
       const node = terrain.bases.find((b) => b.id === baseId)!;
       const top = getTopTile(state, baseId);
+
+      // The last medals win the match, and an open way to the own HQ loses it
+      let medals = ai.medals;
+      if (inDanger && closesTheWay(state, pidx, tile, node)) score += DECIDES;
 
       // Covering an enemy troop
       if (top && top.ownerIndex === oppIdx) {
@@ -1020,11 +1130,13 @@ export function takeAiTurn(
           return t !== null && t.ownerIndex === pidx;
         }).length;
         if (ownedAfter === reg.borderBaseIds.length) {
+          medals += reg.medals;
           score += 22 + reg.medals * 8;
         } else {
           score += ownedAfter * 2.3 + reg.medals;
         }
       }
+      if (medals >= state.medalGoal) score += 5 * DECIDES;
 
       // Advancing closer to nearest Enemy HQ
       const minDist = Math.min(
@@ -1078,7 +1190,7 @@ export function takeAiTurn(
   // Decide between Drawing 2 vs Deploying best move
   if (
     canPlayerDraw(state, pidx) &&
-    (ai.rack.length <= 1 || !bestMove || (ai.rack.length <= 2 && bestMove.score < 8))
+    (!bestMove || (bestMove.score < DECIDES / 2 && (ai.rack.length <= 1 || (ai.rack.length <= 2 && bestMove.score < 8))))
   ) {
     return drawTwoTroops(withRng());
   }

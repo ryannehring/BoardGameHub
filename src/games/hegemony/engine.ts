@@ -1,11 +1,12 @@
 import { stepMulberry32 } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import {
   BUSINESS_DEAL_DECK_BASE,
   CAPITALIST_DECK_BASE,
   CAPITALIST_MARKET_COMPANIES,
   CAPITALIST_STARTER_COMPANIES,
-  CAPITALIST_WEALTH_THRESHOLDS,
   capitalToWealthLevel,
+  CLASSES_IN_PLAY,
   computeTaxMultiplier,
   COOP_FARM_DEF,
   ENDGAME_POLICY_VP_EXTREME,
@@ -24,7 +25,6 @@ import {
   MIDDLE_MARKET_COMPANIES,
   MIDDLE_PROSPERITY_VP,
   MIDDLE_STARTER_COMPANIES,
-  POLICY_DEFS,
   POLICY_ORDER,
   POLITICAL_AGENDA_DECK_BASE,
   PUBLIC_SECTOR_COMPANIES_2P,
@@ -37,8 +37,28 @@ import {
   WORKING_PROSPERITY_VP,
   workersToPopulation,
 } from './data';
+import {
+  CLASS_NAME,
+  GOOD_WORD,
+  lawChange,
+  lawName,
+  ledgerParts,
+  listed,
+  money,
+  outputOf,
+  plural,
+  points,
+  signed,
+  SKILL_WORD,
+  upper,
+  WAGE_WORD,
+} from './words';
 import type {
   BasicActionPayload,
+  BuySource,
+  CivicRole,
+  ClassLedger,
+  ClassScore,
   CompanyDef,
   CompanyInstance,
   ElectionState,
@@ -53,8 +73,7 @@ import type {
   PolicyId,
   PolicySection,
   RoleId,
-  RoundSummaryLine,
-  WageLevel,
+  VoteResult,
   WorkerSkill,
   WorkerToken,
 } from './types';
@@ -253,24 +272,74 @@ export function canFormUnion(state: HegemonyState, industry: Industry): boolean 
   return getWorkersInIndustry(state, 'working', industry) >= 4;
 }
 
+/** Companies the Working Class can stop with a strike: never its own, and nobody walks out on high wages. */
+export function canStrike(co: CompanyInstance): boolean {
+  return (
+    co.active &&
+    !co.strike &&
+    !co.automated &&
+    co.owner !== 'working' &&
+    co.wageLevel <= 2 &&
+    co.workers.some((w) => w.owner === 'working' && !w.committed)
+  );
+}
+
+export const takesMachine = (co: CompanyInstance): boolean =>
+  co.owner === 'capitalist' && co.active && !co.machinery && co.machineryBonus > 0;
+
+/** The unemployed workers who start in a new company at once. A job for anybody goes to an unskilled worker first. */
+export function firstStaff(state: HegemonyState, def: CompanyDef): { workers: WorkerToken[]; bonus: WorkerToken | null } {
+  const pool = [...state.unemployedWorkers];
+  const hire = (skill: WorkerSkill, from: ReadonlyArray<WorkerToken['owner']>): WorkerToken | null => {
+    const ours = (w: WorkerToken) => from.includes(w.owner);
+    let at = pool.findIndex((w) => ours(w) && w.skill === skill);
+    if (at < 0) at = pool.findIndex((w) => ours(w) && canWorkerFillSlot(w, skill));
+    return at < 0 ? null : pool.splice(at, 1)[0];
+  };
+  const owners: WorkerToken['owner'][] =
+    def.ownerType === 'middle' || def.ownerType === 'working' ? [def.ownerType] : ['working', 'middle'];
+  const workers = def.automated ? [] : def.slots.map((s) => hire(s, owners)).filter((w) => w !== null);
+  return { workers, bonus: def.middleBonusWcSkill ? hire(def.middleBonusWcSkill, ['working']) : null };
+}
+
+/** Whether this class could still take a free action this turn. */
+export function canTakeFreeAction(state: HegemonyState, role: RoleId): boolean {
+  const p = state.players[role];
+  if (p.usedFreeActionThisTurn) return false;
+  if (p.loans > 0 && p.money + p.revenue >= 50) return true;
+  if (role === 'capitalist' || role === 'middle') return true; // a price can always be changed
+  if (role === 'state') {
+    return (
+      getMinWageLevel(state.policies) < 3 &&
+      state.companies.some((c) => c.owner === 'state' && c.active && !c.automated)
+    );
+  }
+  const pop = getPopulation(state, role);
+  return (
+    p.goods.health >= pop ||
+    p.goods.luxury >= pop ||
+    (p.goods.education >= pop && state.unemployedWorkers.some((w) => w.owner === role && w.skill === 'unskilled'))
+  );
+}
+
 // ============================================================================
 // INTERNAL MUTATION HELPERS
 // ============================================================================
 
-function pushLog(state: HegemonyState, text: string): void {
-  state.log.unshift(`R${state.round} · ${text}`);
+/** One line of the story. `{working}` becomes a name, or "you" on that player's own device (see fillNames). */
+function pushLog(state: HegemonyState, role: RoleId | null, text: string): void {
+  const newest = state.log[0];
+  state.log.unshift({ id: typeof newest === 'object' ? newest.id + 1 : 1, round: state.round, role, text });
   if (state.log.length > 100) state.log.length = 100;
 }
 
-function emitCutscene(
-  state: HegemonyState,
-  kind: HegemonyCutsceneEvent['kind'],
-  role: RoleId,
-  summary: string
-): void {
-  const seq = (state.cutsceneSeq ?? 0) + 1;
-  state.cutsceneSeq = seq;
-  state.lastCutscene = { seq, kind, role, round: state.round, summary };
+/** Keeps the latest scenes, and the newest production and scoring pages so that they can be opened again. */
+function pushScene(state: HegemonyState, scene: Omit<HegemonyCutsceneEvent, 'seq' | 'round'>): void {
+  state.cutsceneSeq = (state.cutsceneSeq ?? 0) + 1;
+  const all = [...(state.cutscenes ?? []), { ...scene, seq: state.cutsceneSeq, round: state.round }];
+  const newest = (kind: HegemonyCutsceneEvent['kind']) => all.filter((e) => e.kind === kind).pop();
+  const pages = [newest('production'), newest('scoring')];
+  state.cutscenes = all.filter((e, i) => i >= all.length - 10 || pages.includes(e));
 }
 
 function gainProsperity(state: HegemonyState, role: 'working' | 'middle', delta: number): number {
@@ -295,7 +364,7 @@ function gainProsperity(state: HegemonyState, role: 'working' | 'middle', delta:
 
 function adjustLegitimacy(
   state: HegemonyState,
-  target: 'working' | 'middle' | 'capitalist',
+  target: CivicRole,
   delta: number
 ): void {
   if (state.playerCount < 4) return;
@@ -303,14 +372,16 @@ function adjustLegitimacy(
   state.players.state.legitimacy[target] = Math.max(1, Math.min(10, cur + delta));
 }
 
+/** Pays what must be paid, with loans if there is no other way. Returns how many loans that took. */
 function forcePayMandatory(
   state: HegemonyState,
   role: RoleId,
   amount: number,
   recipient: RoleId | 'supply' | 'state_treasury'
-): void {
-  if (amount <= 0) return;
+): number {
+  if (amount <= 0) return 0;
   const p = state.players[role];
+  const loansBefore = p.loans;
   let owed = amount;
 
   if (role === 'capitalist') {
@@ -321,7 +392,7 @@ function forcePayMandatory(
     while (p.money < owed) {
       p.loans += 1;
       p.money += 50;
-      pushLog(state, `${p.name} took a 50₻ Loan (Total: ${p.loans}).`);
+      pushLog(state, null, `{${role}} ran out of money and took a loan of 50. It costs 5 each round.`);
     }
     p.money -= owed;
   } else if (role === 'state' && state.playerCount < 4) {
@@ -330,7 +401,7 @@ function forcePayMandatory(
     while (p.money < owed) {
       p.loans += 1;
       p.money += 50;
-      pushLog(state, `${p.name} took a 50₻ Loan (Total: ${p.loans}).`);
+      pushLog(state, null, `{${role}} ran out of money and took a loan of 50. It costs 5 each round.`);
     }
     p.money -= owed;
   }
@@ -344,6 +415,7 @@ function forcePayMandatory(
       state.players[recipient].money += amount;
     }
   }
+  return p.loans - loansBefore;
 }
 
 function spendOptionalMoney(state: HegemonyState, role: RoleId, amount: number): boolean {
@@ -374,18 +446,23 @@ function drawCardsForPlayer(state: HegemonyState, role: RoleId, count: number): 
   }
 }
 
-function drawImmigration(state: HegemonyState, count: number, forRoles: ('working' | 'middle')[]): void {
+/** Returns who came, in words for the story. */
+function drawImmigration(state: HegemonyState, count: number, forRoles: ('working' | 'middle')[]): string[] {
+  const came: string[] = [];
   for (let i = 0; i < count; i++) {
     const card = state.immigrationDeck.shift();
     if (!card) break;
     state.immigrationDeck.push(card);
     if (forRoles.includes('working')) {
       state.unemployedWorkers.push(makeWorker(state, 'working', card.workingSkill));
+      came.push(`1 ${SKILL_WORD[card.workingSkill]} for {working}`);
     }
     if (forRoles.includes('middle') && state.playerCount >= 3) {
       state.unemployedWorkers.push(makeWorker(state, 'middle', card.middleSkill));
+      came.push(`1 ${SKILL_WORD[card.middleSkill]} for {middle}`);
     }
   }
+  return came;
 }
 
 function applyPolicyChangeEffects(state: HegemonyState, policyId: PolicyId): void {
@@ -427,13 +504,14 @@ function applyPolicyChangeEffects(state: HegemonyState, policyId: PolicyId): voi
   }
 }
 
-function triggerImfIntervention(state: HegemonyState, summary: RoundSummaryLine[]): void {
+/** Too many loans: the lenders take over, and the State starts again with their laws. */
+function triggerImfIntervention(state: HegemonyState): void {
   if (state.playerCount < 4) return;
   const st = state.players.state;
   const limit = getStateLoanLimit(state.policies);
   if (st.loans < limit) return;
 
-  // IMF Intervention! Force austerity policies (1C, 2C, 3A, 4B, 5C, 6B)
+  // The printed laws of the lenders: 1C, 2C, 3A, 4B, 5C, 6B
   state.policies.fiscal = 'C';
   state.policies.labor = 'C';
   state.policies.taxation = 'A';
@@ -455,14 +533,30 @@ function triggerImfIntervention(state: HegemonyState, summary: RoundSummaryLine[
   st.legitimacy.middle = Math.max(1, Math.floor(st.legitimacy.middle / 2));
   st.legitimacy.capitalist = Math.max(1, Math.floor(st.legitimacy.capitalist / 2));
 
-  const msg = 'IMF INTERVENTION! Austerity imposed (1C/2C/3A/4B/5C/6B), loans cleared, and State Legitimacy halved!';
-  summary.push({ role: 'state', text: msg });
-  pushLog(state, msg);
+  const summary = '{state} went broke. The lenders set six laws back, took what money there was, and every class trusts {state} only half as much.';
+  pushLog(state, null, summary);
+  pushScene(state, { kind: 'crisis', role: 'state', summary });
 }
 
 // ============================================================================
 // CREATE GAME
 // ============================================================================
+
+/** For people without a wish: the State, because the computer is strongest with it, then the classes that are easier to learn. */
+const DEAL_FIRST: readonly RoleId[] = ['state', 'working', 'capitalist', 'middle'];
+
+/** Who leads which class, seat by seat: people get what they wished for if they can, and the computers take the rest. */
+export function dealClasses(seats: ReadonlyArray<{ isAi: boolean; wish?: RoleId }>): RoleId[] {
+  const left = new Set(CLASSES_IN_PLAY[Math.max(2, Math.min(4, seats.length)) as 2 | 3 | 4]);
+  const got = seats.map(({ isAi, wish }) => (!isAi && wish && left.delete(wish) ? wish : null));
+  const next = (order: readonly RoleId[]) => {
+    const role = order.find((r) => left.has(r))!;
+    left.delete(role);
+    return role;
+  };
+  seats.forEach(({ isAi }, i) => { if (!isAi) got[i] ??= next(DEAL_FIRST); });
+  return got.map((role) => role ?? next(CLASSES_IN_PLAY[4]));
+}
 
 export interface CreateHegemonyOptions {
   playerCount: 2 | 3 | 4;
@@ -472,21 +566,13 @@ export interface CreateHegemonyOptions {
 
 export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
   const { playerCount, seats, seed } = opts;
-  const turnOrder: RoleId[] =
-    playerCount === 2
-      ? ['working', 'capitalist']
-      : playerCount === 3
-      ? ['working', 'middle', 'capitalist']
-      : ['working', 'middle', 'capitalist', 'state'];
+  const turnOrder = [...CLASSES_IN_PLAY[playerCount]];
 
   const makePlayer = (role: RoleId): HegemonyPlayer => {
-    const cfg = seats[role] ?? {
-      name: ROLE_META[role].name,
-      isAi: role !== turnOrder[0],
-    };
+    const cfg = seats[role] ?? { name: '', isAi: role !== turnOrder[0] };
     return {
       id: role,
-      name: cfg.name.trim() || ROLE_META[role].name,
+      name: cfg.name.trim() || upper(CLASS_NAME[role]),
       isAi: cfg.isAi,
       vp: 0,
       money: role === 'working' ? 30 : role === 'middle' ? 40 : role === 'state' ? 120 : 0,
@@ -554,11 +640,14 @@ export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
     votingBag: { working: 8, middle: 8, capitalist: 8 },
     proposedBills: [],
     activeElection: null,
-    lastPhaseSummary: [],
     log: [],
     winnerRole: null,
     finalBreakdown: null,
   };
+
+  distinctNames(turnOrder.map((r) => state.players[r].name)).forEach((name, i) => {
+    state.players[turnOrder[i]].name = name;
+  });
 
   // Shuffle decks
   state.players.working.deck = shuffleWithState(state, WORKING_DECK_BASE);
@@ -660,10 +749,10 @@ export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
     drawCardsForPlayer(state, r, 7);
   }
 
-  pushLog(
-    state,
-    `Hegemony started (${playerCount}P: ${turnOrder.map((r) => ROLE_META[r].shortName).join(' vs ')}). Policies: 1C/2B/3A/4B/5C/6B/7B (Tax Mult ×5).`
-  );
+  const computers = turnOrder.filter((r) => state.players[r].isAi);
+  const leads = turnOrder.filter((r) => !state.players[r].isAi).map((r) => `{${r}}: ${CLASS_NAME[r]}.`);
+  if (computers.length) leads.push(`The computer: ${listed(computers.map((r) => CLASS_NAME[r]))}.`);
+  pushLog(state, null, `The game starts. ${leads.join(' ')}`);
   return state;
 }
 
@@ -674,6 +763,7 @@ export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
 function advanceActionTurn(state: HegemonyState): void {
   const curRole = getActiveRole(state);
   state.players[curRole].usedFreeActionThisTurn = false;
+  state.mainDone = false;
 
   if (state.activeRoleIndex + 1 < state.turnOrder.length) {
     state.activeRoleIndex += 1;
@@ -691,16 +781,62 @@ function advanceActionTurn(state: HegemonyState): void {
   runProductionPhase(state);
 }
 
+/** After the main action. The free action may still follow it, so whoever can take one ends the turn by hand. */
+function finishMainAction(state: HegemonyState): void {
+  const role = getActiveRole(state);
+  if (!state.players[role].isAi && canTakeFreeAction(state, role)) state.mainDone = true;
+  else advanceActionTurn(state);
+}
+
+/** Ends a turn whose main action is done, without a free action. */
+export function endTurn(prevState: HegemonyState, role: RoleId): HegemonyState {
+  if (prevState.phase !== 'action' || prevState.activeElection || !prevState.mainDone) return prevState;
+  if (getActiveRole(prevState) !== role) return prevState;
+  const state = cloneState(prevState);
+  advanceActionTurn(state);
+  return state;
+}
+
+// ============================================================================
+// SOMEBODY LEAVES, COMES BACK, OR COMES LATE
+// ============================================================================
+
+/** The computer plays for somebody whose device is gone (and casts the vote the table waits for), until they are back. */
+export function setStandIn(prevState: HegemonyState, role: RoleId, on: boolean): HegemonyState {
+  const before = prevState.players[role];
+  if (prevState.phase === 'game_over' || !prevState.turnOrder.includes(role)) return prevState;
+  if (on ? before.isAi : !before.standIn) return prevState;
+  const state = cloneState(prevState);
+  Object.assign(state.players[role], { isAi: on, standIn: on });
+  pushLog(state, null, on ? `The computer plays for {${role}} now.` : `{${role}} came back and took over from the computer.`);
+  const el = state.activeElection;
+  if (on && el && !el.confirmedRoles.includes(role)) castVote(state, role, el.stances[role], 0);
+  return state;
+}
+
+/** Somebody who comes late plays a class that the computer has played until now. */
+export function takeOver(prevState: HegemonyState, role: RoleId, name: string): HegemonyState {
+  if (prevState.phase === 'game_over' || !prevState.turnOrder.includes(role) || !prevState.players[role].isAi) return prevState;
+  const state = cloneState(prevState);
+  const others = state.turnOrder.filter((r) => r !== role).map((r) => state.players[r].name);
+  const own = distinctNames([...others, name.trim() || 'Player']).pop()!;
+  Object.assign(state.players[role], { name: own, isAi: false, standIn: false });
+  pushLog(state, null, `{${role}} took over ${CLASS_NAME[role]} from the computer.`);
+  return state;
+}
+
 // ============================================================================
 // PLAY ACTION CARD FOR ITS PRINTED EFFECT
 // ============================================================================
 
+/** `companyUid`: where the machine goes or the strike happens. Without it the first company that fits is taken. */
 export function playActionCardEffect(
   prevState: HegemonyState,
   role: RoleId,
-  cardId: string
+  cardId: string,
+  companyUid?: string
 ): HegemonyState {
-  if (prevState.phase !== 'action' || prevState.activeElection) return prevState;
+  if (prevState.phase !== 'action' || prevState.activeElection || prevState.mainDone) return prevState;
   if (getActiveRole(prevState) !== role) return prevState;
 
   const state = cloneState(prevState);
@@ -710,6 +846,10 @@ export function playActionCardEffect(
 
   const [card] = p.hand.splice(idx, 1);
   p.discard.push(card);
+  /** What came of it, for the story. */
+  const got: string[] = [];
+  const pick = (fits: (c: CompanyInstance) => boolean) =>
+    state.companies.find((c) => fits(c) && (!companyUid || c.uid === companyUid));
 
   for (const eff of card.effects) {
     switch (eff.kind) {
@@ -720,33 +860,37 @@ export function playActionCardEffect(
         }
         if (role === 'capitalist') p.revenue += amt;
         else p.money += amt;
+        got.push(money(amt));
         break;
       }
       case 'tax_subsidy': {
         p.money += eff.amount ?? 0;
+        got.push(`${money(eff.amount ?? 0)} for the savings`);
         break;
       }
       case 'gain_influence': {
         p.goods.influence += eff.amount ?? 1;
+        got.push(`${eff.amount ?? 1} Influence`);
         break;
       }
       case 'gain_vp': {
         p.vp += eff.amount ?? 1;
+        got.push(points(eff.amount ?? 1));
         break;
       }
       case 'gain_good': {
         const g = eff.good ?? 'food';
-        if (g === 'influence') {
-          p.goods.influence += eff.amount ?? 1;
-        } else {
-          const cap = getStorageCap(p, g);
-          p.goods[g] = Math.min(cap, p.goods[g] + (eff.amount ?? 1));
-        }
+        const amount = eff.amount ?? 1;
+        const before = p.goods[g];
+        p.goods[g] = g === 'influence' ? before + amount : Math.min(getStorageCap(p, g), before + amount);
+        const lost = before + amount - p.goods[g];
+        got.push(`${amount - lost} ${GOOD_WORD[g]}${lost ? ` (no room for ${lost} more)` : ''}`);
         break;
       }
       case 'gain_prosperity': {
         if (role === 'working' || role === 'middle') {
-          gainProsperity(state, role, eff.amount ?? 1);
+          const vp = gainProsperity(state, role, eff.amount ?? 1);
+          got.push(`Prosperity ${p.prosperity} (${points(vp)})`);
         }
         break;
       }
@@ -754,10 +898,12 @@ export function playActionCardEffect(
         const amt = eff.amount ?? 1;
         if (eff.targetRole && eff.targetRole !== 'state') {
           adjustLegitimacy(state, eff.targetRole, amt);
+          got.push(`${amt} more trust from ${CLASS_NAME[eff.targetRole]}`);
         } else {
           adjustLegitimacy(state, 'working', amt);
           adjustLegitimacy(state, 'middle', amt);
           adjustLegitimacy(state, 'capitalist', amt);
+          got.push(`${amt} more trust from every class`);
         }
         break;
       }
@@ -766,6 +912,7 @@ export function playActionCardEffect(
           const toAdd = Math.min(p.votingCubesReserve, eff.amount ?? 3);
           p.votingCubesReserve -= toAdd;
           state.votingBag[role] += toAdd;
+          got.push(`${plural(toAdd, 'cube')} into the voting bag`);
         }
         break;
       }
@@ -774,17 +921,20 @@ export function playActionCardEffect(
           for (let k = 0; k < (eff.amount ?? 1); k++) {
             state.unemployedWorkers.push(makeWorker(state, role, 'unskilled'));
           }
+          got.push(plural(eff.amount ?? 1, 'new worker'));
         }
         break;
       }
       case 'install_machinery': {
-        const target = state.companies.find(
-          (c) => c.owner === 'capitalist' && c.active && !c.machinery && c.machineryBonus > 0
-        );
+        const target = pick(takesMachine);
         if (target) {
           target.machinery = true;
+          got.push(`a machine for ${target.name} (${target.machineryBonus} more every round)`);
+        } else if (state.companies.some(takesMachine)) {
+          return prevState;
         } else {
           p.revenue += 15;
+          got.push(`${money(15)}, because no company can take a machine`);
         }
         break;
       }
@@ -792,33 +942,24 @@ export function playActionCardEffect(
         const existingCoops = state.companies.filter((c) => c.defId === 'wc_coop_farm').length;
         if (existingCoops < 2) {
           const coop = instantiateCompany(COOP_FARM_DEF, `wc_coop_${existingCoops + 1}`, true);
-          // Auto-staff up to 3 unskilled unemployed WC workers if available
-          for (let k = 0; k < 3; k++) {
-            const wi = state.unemployedWorkers.findIndex((w) => w.owner === 'working');
-            if (wi >= 0) {
-              const [w] = state.unemployedWorkers.splice(wi, 1);
-              w.committed = true;
-              coop.workers.push(w);
-            }
-          }
+          staffNewCompany(state, coop, COOP_FARM_DEF);
           state.companies.push(coop);
+          got.push(`a Cooperative Farm with ${coop.workers.length} of 3 workers`);
         } else {
           p.goods.food += 2;
+          got.push('2 food, because there are two farms already');
         }
         break;
       }
       case 'strike_wave': {
-        const target = state.companies.find(
-          (c) =>
-            c.active &&
-            !c.strike &&
-            !c.automated &&
-            c.wageLevel <= 2 &&
-            c.workers.some((w) => w.owner === 'working' && !w.committed)
-        );
+        const target = pick(canStrike);
         if (target) {
           target.strike = true;
-          emitCutscene(state, 'strike', role, `Strike wave halted production at ${target.name}.`);
+          const summary = `{${role}} called a strike at ${target.name}.`;
+          pushScene(state, { kind: 'strike', role, summary, companies: [{ name: target.name, image: target.image }] });
+          got.push(`a strike at ${target.name}`);
+        } else if (state.companies.some(canStrike)) {
+          return prevState;
         }
         break;
       }
@@ -827,6 +968,7 @@ export function playActionCardEffect(
         state.publicServices.health = Math.min(18, state.publicServices.health + amt);
         state.publicServices.education = Math.min(18, state.publicServices.education + amt);
         state.publicServices.influence = Math.min(12, state.publicServices.influence + 2);
+        got.push(`${amt} health care, ${amt} education and 2 Influence for the public services`);
         break;
       }
       default:
@@ -834,10 +976,64 @@ export function playActionCardEffect(
     }
   }
 
-  pushLog(state, `${p.name} played "${card.title}" — ${card.effectText}`);
-  advanceActionTurn(state);
+  pushLog(state, role, `{${role}} played “${card.title}”: ${listed(got)}.`);
+  finishMainAction(state);
   return state;
 }
+
+/** Puts the unemployed workers who fit into a new company. They stay there until the end of the round. */
+function staffNewCompany(state: HegemonyState, co: CompanyInstance, def: CompanyDef): void {
+  const { workers, bonus } = firstStaff(state, def);
+  const starting = [...workers, ...(bonus ? [bonus] : [])];
+  for (const w of starting) w.committed = true;
+  co.workers = workers;
+  co.bonusWorker = bonus;
+  state.unemployedWorkers = state.unemployedWorkers.filter((w) => !starting.includes(w));
+}
+
+/** Pays one seller and takes the goods from the store. Returns the cost, or null when it cannot be done. */
+function buyFrom(
+  state: HegemonyState,
+  role: 'working' | 'middle',
+  good: MarketGoodType,
+  source: BuySource,
+  qty: number
+): number | null {
+  if (source === 'capitalist' || source === 'middle') {
+    if (source === role || !state.turnOrder.includes(source)) return null;
+    const seller = state.players[source];
+    const cost = seller.prices[good] * qty;
+    if (seller.goods[good] < qty || !spendOptionalMoney(state, role, cost)) return null;
+    seller.goods[good] -= qty;
+    if (source === 'capitalist') seller.revenue += cost;
+    else seller.money += cost;
+    return cost;
+  }
+  if (source === 'public') {
+    if ((good !== 'health' && good !== 'education') || state.publicServices[good] < qty) return null;
+    const price = getPublicServicePrice(state.policies, good);
+    if (!spendOptionalMoney(state, role, price * qty)) return null;
+    state.publicServices[good] -= qty;
+    addStateTreasury(state, price * qty);
+    // Official State welfare bonus
+    if (state.playerCount === 4) {
+      if (price === 5) state.players.state.vp += 1;
+      else if (price === 0) adjustLegitimacy(state, role, Math.max(1, Math.floor(qty / 3)));
+    }
+    return price * qty;
+  }
+  if (good !== 'food' && good !== 'luxury') return null;
+  const imp = getForeignImportPrice(state.policies, good);
+  if (!spendOptionalMoney(state, role, imp.total * qty)) return null;
+  addStateTreasury(state, imp.tariff * qty);
+  return imp.total * qty;
+}
+
+/** The classes, the one with the least trust in the State first. */
+export const lowestTrust = (state: HegemonyState): CivicRole[] =>
+  (['working', 'middle', 'capitalist'] as CivicRole[]).sort(
+    (a, b) => state.players.state.legitimacy[a] - state.players.state.legitimacy[b]
+  );
 
 // ============================================================================
 // DISCARD A CARD TO PERFORM A BASIC ACTION
@@ -849,7 +1045,7 @@ export function performBasicAction(
   discardCardId: string,
   action: BasicActionPayload
 ): HegemonyState {
-  if (prevState.phase !== 'action' || prevState.activeElection) return prevState;
+  if (prevState.phase !== 'action' || prevState.activeElection || prevState.mainDone) return prevState;
   if (getActiveRole(prevState) !== role) return prevState;
 
   const state = cloneState(prevState);
@@ -872,32 +1068,26 @@ export function performBasicAction(
 
       consumeCard();
       p.billMarkers -= 1;
+      const change = `${lawChange(action.policyId, current, action.target)} (${lawName(action.policyId, action.target)})`;
 
       if (action.immediateVote) {
         p.goods.influence -= 1;
-        pushLog(
-          state,
-          `${p.name} proposed ${POLICY_DEFS[action.policyId].name} → ${action.target} & spent 1 Influence for an IMMEDIATE VOTE!`
-        );
-        state.activeElection = createElection(state, action.policyId, action.target, role, true);
-        // Do NOT advance turn yet; turn advances once the Immediate Vote resolves!
+        pushLog(state, role, `{${role}} proposed ${change} and paid 1 Influence to vote at once.`);
+        // The turn goes on when the vote is over.
+        openElection(state, action.policyId, action.target, role, true);
         return state;
       }
 
       state.proposedBills.push({ policyId: action.policyId, target: action.target, proposer: role });
-      pushLog(
-        state,
-        `${p.name} proposed a Bill: ${POLICY_DEFS[action.policyId].name} (${current} → ${action.target}).`
-      );
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} proposed ${change}. The vote is at the end of the round.`);
+      finishMainAction(state);
       return state;
     }
 
     case 'assign_workers': {
       if (role !== 'working' && role !== 'middle') return prevState;
       if (action.assignments.length === 0 || action.assignments.length > 3) return prevState;
-      let moved = 0;
-
+      const moved = new Map<string, number>();
       for (const a of action.assignments) {
         const targetCo = state.companies.find((c) => c.uid === a.companyUid);
         if (!targetCo) continue;
@@ -946,13 +1136,14 @@ export function performBasicAction(
         worker.committed = true;
         if (slotCheck.asBonus) targetCo.bonusWorker = worker;
         else targetCo.workers.push(worker);
-        moved += 1;
+        moved.set(targetCo.name, (moved.get(targetCo.name) ?? 0) + 1);
       }
 
-      if (moved === 0) return prevState;
+      if (moved.size === 0) return prevState;
       consumeCard();
-      pushLog(state, `${p.name} assigned ${moved} Worker${moved > 1 ? 's' : ''} to companies.`);
-      advanceActionTurn(state);
+      const where = [...moved].map(([name, n], i) => `${i ? n : plural(n, 'worker')} to ${name}`);
+      pushLog(state, role, `{${role}} sent ${listed(where)}.`);
+      finishMainAction(state);
       return state;
     }
 
@@ -963,89 +1154,46 @@ export function performBasicAction(
       p.unions.push(action.industry);
       p.vp += 2;
       p.goods.influence += 1;
-      const summary = `${p.name} formed the ${action.industry.toUpperCase()} Trade Union! (+2 VP, +1 Influence)`;
-      pushLog(state, summary);
-      emitCutscene(state, 'union', role, summary);
-      advanceActionTurn(state);
+      const summary = `{${role}} founded the union of the ${SKILL_WORD[action.industry]}s: 2 points and 1 Influence.`;
+      pushLog(state, role, summary);
+      pushScene(state, { kind: 'union', role, summary, industry: action.industry });
+      finishMainAction(state);
       return state;
     }
 
     case 'buy_goods': {
       if (role !== 'working' && role !== 'middle') return prevState;
+      if (action.second?.source === action.source) return prevState;
       const pop = getPopulation(state, role);
-      const qty = Math.max(1, Math.min(pop, action.qty));
-      let unitPrice = 0;
-
-      if (action.source === 'capitalist') {
-        const cap = state.players.capitalist;
-        if (cap.goods[action.good] < qty) return prevState;
-        unitPrice = cap.prices[action.good];
-        if (!spendOptionalMoney(state, role, unitPrice * qty)) return prevState;
-        cap.goods[action.good] -= qty;
-        cap.revenue += unitPrice * qty;
-      } else if (action.source === 'middle') {
-        if (state.playerCount < 3 || role === 'middle') return prevState;
-        const mid = state.players.middle;
-        if (mid.goods[action.good] < qty) return prevState;
-        unitPrice = mid.prices[action.good];
-        if (!spendOptionalMoney(state, role, unitPrice * qty)) return prevState;
-        mid.goods[action.good] -= qty;
-        mid.money += unitPrice * qty;
-      } else if (action.source === 'public') {
-        if (action.good !== 'health' && action.good !== 'education') return prevState;
-        if (state.publicServices[action.good] < qty) return prevState;
-        unitPrice = getPublicServicePrice(state.policies, action.good);
-        if (!spendOptionalMoney(state, role, unitPrice * qty)) return prevState;
-        state.publicServices[action.good] -= qty;
-        addStateTreasury(state, unitPrice * qty);
-        // Official State Welfare bonus!
-        if (state.playerCount === 4) {
-          if (unitPrice === 5) state.players.state.vp += 1;
-          else if (unitPrice === 0) {
-            const legGain = Math.max(1, Math.floor(qty / 3));
-            adjustLegitimacy(state, role, legGain);
-          }
-        }
-      } else if (action.source === 'foreign') {
-        if (action.good !== 'food' && action.good !== 'luxury') return prevState;
-        const imp = getForeignImportPrice(state.policies, action.good);
-        unitPrice = imp.total;
-        if (!spendOptionalMoney(state, role, unitPrice * qty)) return prevState;
-        addStateTreasury(state, imp.tariff * qty);
-      } else {
-        return prevState;
+      const bought: string[] = [];
+      for (const order of [{ source: action.source, qty: action.qty }, ...(action.second ? [action.second] : [])]) {
+        const qty = Math.max(1, Math.min(pop, Math.floor(order.qty)));
+        const cost = buyFrom(state, role, action.good, order.source, qty);
+        if (cost === null) return prevState;
+        p.goods[action.good] += qty;
+        const seller =
+          order.source === 'public' ? 'the State' : order.source === 'foreign' ? 'abroad' : `{${order.source}}`;
+        bought.push(`${qty} ${GOOD_WORD[action.good]} from ${seller} for ${cost ? money(cost) : 'nothing'}`);
       }
 
       consumeCard();
-      p.goods[action.good] += qty;
-      pushLog(
-        state,
-        `${p.name} bought ${qty} ${action.good} from ${action.source} for ${unitPrice * qty}₻.`
-      );
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} bought ${listed(bought)}.`);
+      finishMainAction(state);
       return state;
     }
 
     case 'strike': {
       if (role !== 'working') return prevState;
-      const co = state.companies.find((c) => c.uid === action.companyUid);
-      if (
-        !co ||
-        !co.active ||
-        co.strike ||
-        co.automated ||
-        co.wageLevel > 2 ||
-        !co.workers.some((w) => w.owner === 'working' && !w.committed)
-      ) {
-        return prevState;
-      }
+      if (action.secondUid === action.companyUid) return prevState;
+      const uids = [action.companyUid, ...(action.secondUid ? [action.secondUid] : [])];
+      const struck = state.companies.filter((c) => uids.includes(c.uid) && canStrike(c));
+      if (struck.length !== uids.length) return prevState;
       consumeCard();
-      co.strike = true;
-      co.strike = true;
-      const summary = `${p.name} called a STRIKE at ${co.name}! (Production halted until wage L3 or bonus)`;
-      pushLog(state, summary);
-      emitCutscene(state, 'strike', role, summary);
-      advanceActionTurn(state);
+      for (const c of struck) c.strike = true;
+      const summary = `{${role}} called a strike at ${listed(struck.map((c) => c.name))}.`;
+      pushLog(state, role, summary);
+      pushScene(state, { kind: 'strike', role, summary, companies: struck.map((c) => ({ name: c.name, image: c.image })) });
+      finishMainAction(state);
       return state;
     }
 
@@ -1061,10 +1209,10 @@ export function performBasicAction(
       p.goods.influence += 2;
       p.vp += 2;
       if (state.playerCount === 4) adjustLegitimacy(state, 'working', -1);
-      const summary = `${p.name} organized a mass DEMONSTRATION! (+2 Influence, +2 VP)`;
-      pushLog(state, summary);
-      emitCutscene(state, 'demonstration', role, summary);
-      advanceActionTurn(state);
+      const summary = `{${role}} held a demonstration: 2 points and 2 Influence.`;
+      pushLog(state, role, summary);
+      pushScene(state, { kind: 'demonstration', role, summary });
+      finishMainAction(state);
       return state;
     }
 
@@ -1075,8 +1223,8 @@ export function performBasicAction(
       consumeCard();
       p.votingCubesReserve -= toAdd;
       state.votingBag[role] += toAdd;
-      pushLog(state, `${p.name} applied Political Pressure (+${toAdd} cubes into Voting Bag).`);
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} put ${plural(toAdd, 'cube')} into the voting bag.`);
+      finishMainAction(state);
       return state;
     }
 
@@ -1100,43 +1248,22 @@ export function performBasicAction(
       const newCo = instantiateCompany(def, uid, true);
       newCo.wageLevel = getMinWageLevel(state.policies);
 
-      // Auto-hire matching unemployed workers right away (just like the official Build Company rule!)
-      if (!newCo.automated) {
-        const preferredOwner: ('working' | 'middle')[] =
-          role === 'middle' ? ['middle'] : ['working', 'middle'];
-        for (const req of newCo.slots) {
-          const wi = state.unemployedWorkers.findIndex(
-            (w) => preferredOwner.includes(w.owner) && canWorkerFillSlot(w, req)
-          );
-          if (wi >= 0) {
-            const [w] = state.unemployedWorkers.splice(wi, 1);
-            w.committed = true;
-            newCo.workers.push(w);
-          }
-        }
-        // Middle Class can also hire a Working Class bonus worker if available
-        if (role === 'middle' && newCo.middleBonusWcSkill) {
-          const wi = state.unemployedWorkers.findIndex(
-            (w) => w.owner === 'working' && canWorkerFillSlot(w, newCo.middleBonusWcSkill!)
-          );
-          if (wi >= 0) {
-            const [w] = state.unemployedWorkers.splice(wi, 1);
-            w.committed = true;
-            newCo.bonusWorker = w;
-          }
-        }
-      }
-
+      staffNewCompany(state, newCo, def);
       state.companies.push(newCo);
+      const started = newCo.workers.length + (newCo.bonusWorker ? 1 : 0);
+      const missing = newCo.slots.length - newCo.workers.length;
       pushLog(
         state,
-        `${p.name} built ${newCo.name} (${def.cost}₻) — ${
+        role,
+        `{${role}} built ${newCo.name} for ${money(def.cost)}. ${
           newCo.automated
-            ? 'Automated!'
-            : `${newCo.workers.length}/${newCo.slots.length} workers staffed`
-        }.`
+            ? 'It runs without workers.'
+            : `${started ? `${plural(started, 'worker')} started there at once` : 'Nobody works there yet'}${
+                missing ? `, and it needs ${missing}${started ? ' more' : ''} to run.` : '.'
+              }`
+        }`
       );
-      advanceActionTurn(state);
+      finishMainAction(state);
       return state;
     }
 
@@ -1154,40 +1281,52 @@ export function performBasicAction(
         co.bonusWorker.committed = false;
         state.unemployedWorkers.push(co.bonusWorker);
       }
-      if (role === 'capitalist') p.money += co.cost;
-      else p.money += co.cost;
-      pushLog(state, `${p.name} sold ${co.name} for +${co.cost}₻.`);
-      advanceActionTurn(state);
+      p.money += co.cost;
+      const jobs = co.workers.length + (co.bonusWorker ? 1 : 0);
+      pushLog(
+        state,
+        role,
+        `{${role}} sold ${co.name} for ${money(co.cost)}.${jobs ? ` ${plural(jobs, 'worker')} lost the job.` : ''}`
+      );
+      finishMainAction(state);
       return state;
     }
 
     case 'export_goods': {
       if (role === 'working') return prevState;
-      const offer = state.exportCard.offers[action.good];
-      if (!offer) return prevState;
-      if (role === 'state') {
-        if (action.good !== 'health' && action.good !== 'education') return prevState;
-        if (state.publicServices[action.good] < offer.qty) return prevState;
-        consumeCard();
-        state.publicServices[action.good] -= offer.qty;
-        p.money += offer.payout;
-      } else {
-        if (p.goods[action.good] < offer.qty) return prevState;
-        consumeCard();
-        p.goods[action.good] -= offer.qty;
-        if (role === 'capitalist') p.revenue += offer.payout;
-        else {
-          p.money += offer.payout;
-          p.vp += 1; // Official MC Export +1 VP!
-        }
+      const goods = [...new Set([action.good, ...(action.more ?? [])])];
+      if (!goods.length) return prevState;
+      const sold: Array<{ good: MarketGoodType; qty: number; payout: number }> = [];
+      for (const good of goods) {
+        const offer = state.exportCard.offers[good];
+        if (!offer) return prevState;
+        if (role === 'state') {
+          if (good !== 'health' && good !== 'education') return prevState;
+          if (state.publicServices[good] < offer.qty) return prevState;
+        } else if (p.goods[good] < offer.qty) return prevState;
+        sold.push({ good, qty: offer.qty, payout: offer.payout });
       }
+      consumeCard();
+      let total = 0;
+      for (const { good, qty, payout } of sold) {
+        if (role === 'state') state.publicServices[good as 'health' | 'education'] -= qty;
+        else p.goods[good] -= qty;
+        total += payout;
+      }
+      if (role === 'capitalist') p.revenue += total;
+      else {
+        p.money += total;
+        if (role === 'middle') p.vp += sold.length; // Official MC Export +1 VP per transaction
+      }
+      const what = listed(sold.map(({ good, qty }) => `${qty} ${GOOD_WORD[good]}`));
       pushLog(
         state,
-        `${p.name} exported ${offer.qty} ${action.good} to Foreign Market for +${offer.payout}₻${
-          role === 'middle' ? ' (+1 VP)' : ''
+        role,
+        `{${role}} sold ${what} abroad for ${money(total)}${
+          role === 'middle' ? ` and ${points(sold.length)}` : ''
         }.`
       );
-      advanceActionTurn(state);
+      finishMainAction(state);
       return state;
     }
 
@@ -1206,15 +1345,15 @@ export function performBasicAction(
       }
       addStateTreasury(state, tariff);
 
+      const cargo: string[] = [];
       for (const [g, qty] of Object.entries(deal.goods) as Array<[MarketGoodType, number]>) {
         const cap = getStorageCap(p, g);
+        const lost = Math.max(0, p.goods[g] + qty - cap);
         p.goods[g] = Math.min(cap, p.goods[g] + qty);
+        cargo.push(`${qty - lost} ${GOOD_WORD[g]}${lost ? ` (no room for ${lost} more)` : ''}`);
       }
-      pushLog(
-        state,
-        `${p.name} completed Business Deal "${deal.name}" (${deal.cost}₻${tariff > 0 ? ` + ${tariff}₻ tariff` : ''}).`
-      );
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} made a business deal: ${listed(cargo)} from abroad for ${money(deal.cost + tariff)}.`);
+      finishMainAction(state);
       return state;
     }
 
@@ -1223,8 +1362,8 @@ export function performBasicAction(
       if (!spendOptionalMoney(state, 'capitalist', 30)) return prevState;
       consumeCard();
       p.goods.influence += 3;
-      pushLog(state, `${p.name} lobbied Parliament (-30₻, +3 Influence).`);
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} paid ${money(30)} for 3 Influence.`);
+      finishMainAction(state);
       return state;
     }
 
@@ -1243,13 +1382,18 @@ export function performBasicAction(
         const wage = co.wages[co.wageLevel - 1];
         forcePayMandatory(state, 'middle', wage, 'working');
       }
-      if (co.produces === 'influence') {
-        p.goods.influence += output;
-      } else {
-        p.goods[co.produces] = Math.min(getStorageCap(p, co.produces), p.goods[co.produces] + output);
-      }
-      pushLog(state, `${p.name} ran an Extra Shift at ${co.name} (+${output} ${co.produces}).`);
-      advanceActionTurn(state);
+      const before = p.goods[co.produces];
+      p.goods[co.produces] =
+        co.produces === 'influence' ? before + output : Math.min(getStorageCap(p, co.produces), before + output);
+      const lost = before + output - p.goods[co.produces];
+      pushLog(
+        state,
+        role,
+        `{${role}} ran an extra shift at ${co.name}: ${output - lost} ${GOOD_WORD[co.produces]}${
+          lost ? ` (no room for ${lost} more)` : ''
+        }.${co.bonusWorker ? ` {working} got ${money(co.wages[co.wageLevel - 1])} in wages.` : ''}`
+      );
+      finishMainAction(state);
       return state;
     }
 
@@ -1271,11 +1415,12 @@ export function performBasicAction(
       consumeCard();
       state.stateEvents.splice(evIdx, 1);
       p.vp += ev.rewardVp;
-      for (const [k, delta] of Object.entries(ev.rewardLegitimacy) as Array<['working' | 'middle' | 'capitalist', number]>) {
+      for (const [k, delta] of Object.entries(ev.rewardLegitimacy) as Array<[CivicRole, number]>) {
         adjustLegitimacy(state, k, delta);
       }
-      pushLog(state, `${p.name} resolved Event "${ev.title}" (+${ev.rewardVp} VP & Legitimacy).`);
-      advanceActionTurn(state);
+      const trust = (Object.entries(ev.rewardLegitimacy) as Array<[CivicRole, number]>).map(([k, n]) => `${ROLE_META[k].name} +${n}`);
+      pushLog(state, role, `{${role}} solved “${ev.title}” for ${points(ev.rewardVp)}. Trust: ${trust.join(', ')}.`);
+      finishMainAction(state);
       return state;
     }
 
@@ -1288,9 +1433,12 @@ export function performBasicAction(
       adjustLegitimacy(state, action.targetRole, 1);
       pushLog(
         state,
-        `${p.name} met with ${ROLE_META[action.targetRole].name} MPs (gave 2 Influence, +1 Legitimacy).`
+        role,
+        `{${role}} gave 2 Influence to {${action.targetRole}}. The trust of ${CLASS_NAME[action.targetRole]} is ${
+          p.legitimacy[action.targetRole]
+        } now.`
       );
-      advanceActionTurn(state);
+      finishMainAction(state);
       return state;
     }
 
@@ -1301,12 +1449,14 @@ export function performBasicAction(
         if (other !== 'state') forcePayMandatory(state, other, 10, 'state');
       }
       // Lose 1 Legitimacy with the 2 lowest legitimacy classes
-      const sorted: ('working' | 'middle' | 'capitalist')[] = ['working', 'middle', 'capitalist'];
-      sorted.sort((a, b) => p.legitimacy[a] - p.legitimacy[b]);
-      adjustLegitimacy(state, sorted[0], -1);
-      adjustLegitimacy(state, sorted[1], -1);
-      pushLog(state, `${p.name} levied an Extra Tax (+10₻ from each class, -1 Legitimacy to 2 lowest).`);
-      advanceActionTurn(state);
+      const lowest = lowestTrust(state).slice(0, 2);
+      for (const r of lowest) adjustLegitimacy(state, r, -1);
+      pushLog(
+        state,
+        role,
+        `{${role}} took an extra tax: 10 from every class. ${upper(listed(lowest.map((r) => CLASS_NAME[r])))} trust {state} less now.`
+      );
+      finishMainAction(state);
       return state;
     }
 
@@ -1317,8 +1467,8 @@ export function performBasicAction(
       consumeCard();
       state.publicServices.influence -= pull;
       p.goods.influence += pull;
-      pushLog(state, `${p.name} ran a Media Campaign (+${pull} personal Influence from Public Services).`);
-      advanceActionTurn(state);
+      pushLog(state, role, `{${role}} took ${pull} Influence from the public services.`);
+      finishMainAction(state);
       return state;
     }
   }
@@ -1338,104 +1488,124 @@ export function performFreeAction(
   if (prevState.players[role].usedFreeActionThisTurn) return prevState;
 
   const state = cloneState(prevState);
+  if (!applyFreeAction(state, role, action)) return prevState;
+  state.players[role].usedFreeActionThisTurn = true;
+  if (state.mainDone) advanceActionTurn(state);
+  return state;
+}
+
+/** False when it is not allowed. */
+function applyFreeAction(state: HegemonyState, role: RoleId, action: FreeActionPayload): boolean {
   const p = state.players[role];
 
   switch (action.kind) {
     case 'use_healthcare': {
-      if (role !== 'working' && role !== 'middle') return prevState;
+      if (role !== 'working' && role !== 'middle') return false;
       const pop = getPopulation(state, role);
-      if (p.goods.health < pop) return prevState;
+      if (p.goods.health < pop) return false;
       p.goods.health -= pop;
       state.unemployedWorkers.push(makeWorker(state, role, 'unskilled'));
       const vpGain = gainProsperity(state, role, 1);
       p.vp += 2;
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} used ${pop} Health (+1 Worker, +1 Prosperity, +${vpGain + 2} VP).`);
-      return state;
+      pushLog(state, role, `{${role}} used ${pop} health care: a new worker, Prosperity ${p.prosperity} and ${points(vpGain + 2)}.`);
+      return true;
     }
 
     case 'use_education': {
-      if (role !== 'working' && role !== 'middle') return prevState;
+      if (role !== 'working' && role !== 'middle') return false;
       const pop = getPopulation(state, role);
-      if (p.goods.education < pop) return prevState;
+      if (p.goods.education < pop) return false;
       const w =
         state.unemployedWorkers.find((x) => x.id === action.workerId && x.owner === role && x.skill === 'unskilled') ??
         state.unemployedWorkers.find((x) => x.owner === role && x.skill === 'unskilled');
-      if (!w) return prevState;
+      if (!w) return false;
       p.goods.education -= pop;
       w.skill = action.targetSkill;
       const vpGain = gainProsperity(state, role, 1);
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} used ${pop} Education (upgraded worker → ${action.targetSkill}, +${vpGain} VP).`);
-      return state;
+      pushLog(
+        state,
+        role,
+        `{${role}} used ${pop} education: a worker became a ${SKILL_WORD[action.targetSkill]}. Prosperity ${p.prosperity} and ${points(vpGain)}.`
+      );
+      return true;
     }
 
     case 'use_luxury': {
-      if (role !== 'working' && role !== 'middle') return prevState;
+      if (role !== 'working' && role !== 'middle') return false;
       const pop = getPopulation(state, role);
-      if (p.goods.luxury < pop) return prevState;
+      if (p.goods.luxury < pop) return false;
       p.goods.luxury -= pop;
       const vpGain = gainProsperity(state, role, 1);
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} used ${pop} Luxury (+1 Prosperity, +${vpGain} VP).`);
-      return state;
+      pushLog(state, role, `{${role}} used ${pop} luxury: Prosperity ${p.prosperity} and ${points(vpGain)}.`);
+      return true;
     }
 
     case 'adjust_price': {
-      if (role !== 'capitalist' && role !== 'middle') return prevState;
+      if (role !== 'capitalist' && role !== 'middle') return false;
       const valid = action.good === 'food' ? [9, 12, 15] : [5, 8, 10];
-      if (!valid.includes(action.price)) return prevState;
+      if (!valid.includes(action.price)) return false;
+      const before = p.prices[action.good];
       (p.prices as Record<MarketGoodType, number>)[action.good] = action.price;
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} set ${action.good} price to ${action.price}₻.`);
-      return state;
+      pushLog(state, role, `{${role}} changed the price of ${GOOD_WORD[action.good]} from ${before} to ${action.price}.`);
+      return true;
     }
 
     case 'adjust_wage': {
       const co = state.companies.find((c) => c.uid === action.companyUid && c.owner === role);
-      if (!co || !co.active || co.automated) return prevState;
+      if (!co || !co.active || co.automated || role === 'working') return false;
       const minW = getMinWageLevel(state.policies);
-      if (action.wageLevel < minW) return prevState;
+      if (action.wageLevel < minW) return false;
+      const before = co.wages[co.wageLevel - 1];
+      const ended = co.strike && action.wageLevel === 3;
       co.wageLevel = action.wageLevel;
       if (action.wageLevel === 3) {
         co.strike = false;
         for (const w of co.workers) w.committed = true;
       }
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} adjusted ${co.name} wage to L${action.wageLevel} (${co.wages[action.wageLevel - 1]}₻).`);
-      return state;
+      pushLog(
+        state,
+        role,
+        `{${role}} changed the wage at ${co.name} from ${before} to ${co.wages[action.wageLevel - 1]} (${WAGE_WORD[action.wageLevel]}).${
+          ended ? ' The strike is over.' : ''
+        }`
+      );
+      return true;
     }
 
     case 'give_bonus': {
-      if (role !== 'capitalist') return prevState;
+      if (role !== 'capitalist') return false;
       const co = state.companies.find((c) => c.uid === action.companyUid && c.owner === 'capitalist');
-      if (!co || co.workers.length === 0) return prevState;
-      if (!spendOptionalMoney(state, 'capitalist', 5)) return prevState;
+      if (!co || co.workers.length === 0) return false;
+      if (!spendOptionalMoney(state, 'capitalist', 5)) return false;
       const workerOwner = co.workers[0].owner;
       state.players[workerOwner].money += 5;
+      const ended = co.strike;
       co.strike = false;
       for (const w of co.workers) w.committed = true;
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} paid a 5₻ Bonus at ${co.name} (workers committed & strike cleared).`);
-      return state;
+      pushLog(
+        state,
+        role,
+        `{${role}} paid {${workerOwner}} a bonus of 5 at ${co.name}. ${
+          ended ? 'The strike is over.' : 'The workers stay there until the end of the round.'
+        }`
+      );
+      return true;
     }
 
     case 'buy_storage': {
-      if (role !== 'capitalist') return prevState;
-      if (!spendOptionalMoney(state, 'capitalist', 20)) return prevState;
+      if (role !== 'capitalist') return false;
+      if (!spendOptionalMoney(state, 'capitalist', 20)) return false;
       p.extraStorage[action.good] = (p.extraStorage[action.good] ?? 0) + 1;
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} expanded ${action.good} Storage (+8 capacity for 20₻).`);
-      return state;
+      pushLog(state, role, `{${role}} built a store for 8 more ${GOOD_WORD[action.good]}.`);
+      return true;
     }
 
     case 'pay_off_loan': {
-      if (p.loans <= 0) return prevState;
-      if (!spendOptionalMoney(state, role, 50)) return prevState;
+      if (p.loans <= 0) return false;
+      if (!spendOptionalMoney(state, role, 50)) return false;
       p.loans -= 1;
-      p.usedFreeActionThisTurn = true;
-      pushLog(state, `${p.name} paid off a 50₻ Loan! (Remaining: ${p.loans})`);
-      return state;
+      pushLog(state, role, `{${role}} paid back a loan of 50.`);
+      return true;
     }
   }
 }
@@ -1445,53 +1615,90 @@ export function performFreeAction(
 // ============================================================================
 
 function runProductionPhase(state: HegemonyState): void {
-  const summary: RoundSummaryLine[] = [];
-  summary.push({ role: 'system', text: `=== ROUND ${state.round} PRODUCTION PHASE ===` });
+  /** What it did to each class, for the page everybody reads afterwards. The automated State has none. */
+  const book: Partial<Record<RoleId, ClassLedger>> = {};
+  const cash = (r: RoleId) => state.players[r].money + state.players[r].revenue;
+  for (const r of state.turnOrder) {
+    book[r] = {
+      before: cash(r),
+      after: 0,
+      wagesIn: 0,
+      wagesOut: 0,
+      foodSold: 0,
+      foodBought: 0,
+      taxes: 0,
+      loans: 0,
+      unions: 0,
+      eaten: 0,
+      fromStore: 0,
+      goods: [],
+      onStrike: [],
+      noWorkers: [],
+    };
+  }
+  const pay = (from: RoleId, amount: number, to: RoleId | 'supply' | 'state_treasury', what: 'wages' | 'food' | 'taxes') => {
+    const loans = forcePayMandatory(state, from, amount, to);
+    const payer = book[from];
+    const taker = to === 'supply' ? undefined : book[to === 'state_treasury' ? 'state' : to];
+    if (payer) {
+      payer.loans += loans;
+      if (what === 'wages') payer.wagesOut += amount;
+      else if (what === 'food') payer.foodBought += amount;
+      else payer.taxes += amount;
+    }
+    if (taker) {
+      if (what === 'wages') taker.wagesIn += amount;
+      else if (what === 'food') taker.foodSold += amount;
+      else taker.taxes += amount;
+    }
+  };
 
   // 1. Companies produce & pay wages
   for (const co of state.companies) {
-    if (!isCompanyOperational(co)) continue;
+    if (!isCompanyOperational(co)) {
+      if (co.active) book[co.owner]?.[co.strike ? 'onStrike' : 'noWorkers'].push(co.name);
+      continue;
+    }
 
     // Pay wages
     if (!co.automated && co.owner !== 'working') {
       const wage = co.wages[co.wageLevel - 1];
       if (co.owner === 'middle') {
         if (co.bonusWorker && wage > 0) {
-          forcePayMandatory(state, 'middle', wage, 'working');
+          pay('middle', wage, 'working', 'wages');
         }
       } else if (co.workers.length > 0 && wage > 0) {
         // Split proportionally if mixed WC/MC, or pay single owner
         const wcCount = co.workers.filter((w) => w.owner === 'working').length;
         const mcCount = co.workers.filter((w) => w.owner === 'middle').length;
         if (wcCount > 0 && mcCount === 0) {
-          forcePayMandatory(state, co.owner, wage, 'working');
+          pay(co.owner, wage, 'working', 'wages');
         } else if (mcCount > 0 && wcCount === 0) {
-          forcePayMandatory(state, co.owner, wage, 'middle');
+          pay(co.owner, wage, 'middle', 'wages');
         } else {
           const wcShare = Math.round((wage * wcCount) / co.workers.length);
-          forcePayMandatory(state, co.owner, wcShare, 'working');
-          forcePayMandatory(state, co.owner, wage - wcShare, 'middle');
+          pay(co.owner, wcShare, 'working', 'wages');
+          pay(co.owner, wage - wcShare, 'middle', 'wages');
         }
       }
     }
 
     // Produce goods/services
-    let qty = co.baseOutput;
-    if (co.machinery) qty += co.machineryBonus;
-    if (co.owner === 'middle' && co.bonusWorker) qty += co.middleBonusOutput ?? 0;
-
-    if (co.owner === 'state') {
-      if (co.produces === 'health' || co.produces === 'education' || co.produces === 'influence') {
-        const cap = qty + 6;
-        state.publicServices[co.produces] = Math.min(cap, state.publicServices[co.produces] + qty);
-      }
-    } else {
-      const ownerP = state.players[co.owner];
-      if (co.produces === 'influence') {
-        ownerP.goods.influence += qty;
-      } else {
-        const cap = getStorageCap(ownerP, co.produces);
-        ownerP.goods[co.produces] = Math.min(cap, ownerP.goods[co.produces] + qty);
+    const qty = outputOf(co);
+    const store = co.owner === 'state' ? state.publicServices : state.players[co.owner].goods;
+    const good = co.owner === 'state' && (co.produces === 'food' || co.produces === 'luxury') ? null : co.produces;
+    if (good) {
+      const kept = store as Record<GoodType, number>;
+      const cap =
+        co.owner === 'state' ? qty + 6 : good === 'influence' ? Infinity : getStorageCap(state.players[co.owner], good);
+      const wanted = kept[good] + qty;
+      kept[good] = Math.min(cap, wanted);
+      const goods = book[co.owner]?.goods;
+      let line = goods?.find((g) => g.good === good);
+      if (goods && !line) goods.push((line = { good, made: 0, lost: 0 }));
+      if (line) {
+        line.made += qty;
+        line.lost += wanted - kept[good];
       }
     }
   }
@@ -1500,14 +1707,7 @@ function runProductionPhase(state: HegemonyState): void {
   const wc = state.players.working;
   if (wc.unions.length > 0) {
     wc.goods.influence += wc.unions.length;
-    summary.push({ role: 'working', text: `Trade Unions generated +${wc.unions.length} Influence.` });
-  }
-
-  // Clear strikes & committed workers after production
-  for (const co of state.companies) {
-    co.strike = false;
-    for (const w of co.workers) w.committed = false;
-    if (co.bonusWorker) co.bonusWorker.committed = false;
+    book.working!.unions = wc.unions.length;
   }
 
   // 2. Mandatory Food Needs for Middle Class & Working Class (auto-buy from cheapest market!)
@@ -1519,7 +1719,6 @@ function runProductionPhase(state: HegemonyState): void {
     const ownUsed = Math.min(p.goods.food, pop);
     p.goods.food -= ownUsed;
     let remaining = pop - ownUsed;
-    let spent = 0;
 
     while (remaining > 0) {
       // Find cheapest available Food source
@@ -1538,29 +1737,24 @@ function runProductionPhase(state: HegemonyState): void {
       if (best.src === 'capitalist') {
         const take = Math.min(remaining, state.players.capitalist.goods.food);
         state.players.capitalist.goods.food -= take;
-        forcePayMandatory(state, r, take * best.price, 'capitalist');
-        spent += take * best.price;
+        pay(r, take * best.price, 'capitalist', 'food');
         remaining -= take;
       } else if (best.src === 'middle') {
         const take = Math.min(remaining, state.players.middle.goods.food);
         state.players.middle.goods.food -= take;
-        forcePayMandatory(state, r, take * best.price, 'middle');
-        spent += take * best.price;
+        pay(r, take * best.price, 'middle', 'food');
         remaining -= take;
       } else {
-        forcePayMandatory(state, r, remaining * best.price, 'supply');
+        pay(r, remaining * best.price, 'supply', 'food');
         addStateTreasury(state, remaining * best.tariff);
-        spent += remaining * best.price;
+        if (book.state) book.state.taxes += remaining * best.tariff;
         remaining = 0;
       }
     }
-    summary.push({
-      role: r,
-      text: `Covered ${pop} Food needs (${ownUsed} stored, paid ${spent}₻ for rest).`,
-    });
+    Object.assign(book[r]!, { eaten: pop, fromStore: ownUsed });
   }
 
-  // 3. Pay Taxes to State Treasury
+  // 3. Pay Taxes to State Treasury. A company on strike does not run, so nobody pays employment tax for it.
   const taxMult = computeTaxMultiplier(state.policies);
   const incRate = INCOME_TAX_TABLE[state.policies.labor][state.policies.taxation];
 
@@ -1568,41 +1762,40 @@ function runProductionPhase(state: HegemonyState): void {
   const capOps = state.companies.filter((c) => c.owner === 'capitalist' && isCompanyOperational(c)).length;
   const capEmpTax = capOps * taxMult;
   const capCorpTax = getCorporateTax(state.players.capitalist.revenue, state.policies.taxation);
-  forcePayMandatory(state, 'capitalist', capEmpTax + capCorpTax, 'state_treasury');
-  summary.push({
-    role: 'capitalist',
-    text: `Paid ${capEmpTax}₻ Employment Tax (${capOps}×${taxMult}) + ${capCorpTax}₻ Corporate Tax.`,
-  });
+  pay('capitalist', capEmpTax + capCorpTax, 'state_treasury', 'taxes');
 
   // Middle Class Taxes
   if (state.playerCount >= 3) {
     const mcOwnOps = state.companies.filter((c) => c.owner === 'middle' && isCompanyOperational(c)).length;
     const mcExtCos = state.companies.filter(
-      (c) => c.owner !== 'middle' && c.active && c.workers.some((w) => w.owner === 'middle')
+      (c) => c.owner !== 'middle' && isCompanyOperational(c) && c.workers.some((w) => w.owner === 'middle')
     ).length;
     const mcTax = mcOwnOps * taxMult + mcExtCos * incRate;
-    forcePayMandatory(state, 'middle', mcTax, 'state_treasury');
-    summary.push({
-      role: 'middle',
-      text: `Paid ${mcTax}₻ Tax (${mcOwnOps}×${taxMult} Emp + ${mcExtCos}×${incRate} Inc).`,
-    });
+    pay('middle', mcTax, 'state_treasury', 'taxes');
   }
 
   // Working Class Income Tax
   const wcPop = getPopulation(state, 'working');
-  const wcTax = wcPop * incRate;
-  forcePayMandatory(state, 'working', wcTax, 'state_treasury');
-  summary.push({
-    role: 'working',
-    text: `Paid ${wcTax}₻ Income Tax (${wcPop} Pop × ${incRate}₻).`,
-  });
+  pay('working', wcPop * incRate, 'state_treasury', 'taxes');
 
-  // IMF Intervention check for 4P State
-  triggerImfIntervention(state, summary);
+  // Strikes are over, and everybody can move again
+  for (const co of state.companies) {
+    co.strike = false;
+    for (const w of co.workers) w.committed = false;
+    if (co.bonusWorker) co.bonusWorker.committed = false;
+  }
 
-  state.lastPhaseSummary = summary;
   state.phase = 'production';
-  pushLog(state, `Round ${state.round} Production & Taxes complete (Tax Multiplier ×${taxMult}).`);
+  pushLog(state, null, `Round ${state.round} is over: wages, goods, food and taxes.`);
+  for (const r of state.turnOrder) {
+    const l = book[r]!;
+    l.after = cash(r);
+    const parts = ledgerParts(r, l).map((part) => `${part.label} ${signed(part.amount)}`);
+    pushLog(state, null, `{${r}'s} money went from ${l.before} to ${l.after}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
+  }
+  pushScene(state, { kind: 'production', role: state.turnOrder[0], summary: '', ledger: book });
+
+  triggerImfIntervention(state);
 }
 
 // ============================================================================
@@ -1629,8 +1822,8 @@ export function defaultStanceForPolicy(
   return scoreSec(target) >= scoreSec(cur) ? 'favor' : 'against';
 }
 
-function draw5CubesFromBag(state: HegemonyState): ('working' | 'middle' | 'capitalist')[] {
-  const drawOne = (): 'working' | 'middle' | 'capitalist' | null => {
+function draw5CubesFromBag(state: HegemonyState): CivicRole[] {
+  const drawOne = (): CivicRole | null => {
     const total = state.votingBag.working + state.votingBag.middle + state.votingBag.capitalist;
     if (total <= 0) return null;
     const r = nextRand(state) * total;
@@ -1646,7 +1839,7 @@ function draw5CubesFromBag(state: HegemonyState): ('working' | 'middle' | 'capit
     return 'capitalist';
   };
 
-  const drawn: ('working' | 'middle' | 'capitalist')[] = [];
+  const drawn: CivicRole[] = [];
   for (let i = 0; i < 5; i++) {
     let c = drawOne();
     if (!c) {
@@ -1660,7 +1853,7 @@ function draw5CubesFromBag(state: HegemonyState): ('working' | 'middle' | 'capit
 }
 
 function refillVotingBag(state: HegemonyState): void {
-  const addCubes = (r: 'working' | 'middle' | 'capitalist', qty: number) => {
+  const addCubes = (r: CivicRole, qty: number) => {
     const p = state.players[r];
     const actual = Math.min(p.votingCubesReserve, qty);
     p.votingCubesReserve -= actual;
@@ -1679,45 +1872,47 @@ function refillVotingBag(state: HegemonyState): void {
   }
 }
 
-function createElection(
+/** Starts a vote. The computers have their votes ready at once, and nobody sees them before the count. */
+function openElection(
   state: HegemonyState,
   policyId: PolicyId,
   targetSection: PolicySection,
   proposer: RoleId,
   immediate: boolean
-): ElectionState {
-  const stances: Record<RoleId, 'favor' | 'against'> = {
-    working: defaultStanceForPolicy(state, 'working', policyId, targetSection, proposer),
-    middle: defaultStanceForPolicy(state, 'middle', policyId, targetSection, proposer),
-    capitalist: defaultStanceForPolicy(state, 'capitalist', policyId, targetSection, proposer),
-    state: defaultStanceForPolicy(state, 'state', policyId, targetSection, proposer),
-  };
-  const drawnCubes = draw5CubesFromBag(state);
-  const influenceBids: Partial<Record<RoleId, number>> = {};
-  const confirmedRoles: RoleId[] = [];
-
-  // Auto-decide AI influence bids right away!
-  for (const r of state.turnOrder) {
-    if (state.players[r].isAi) {
-      const p = state.players[r];
-      const wantsPass = stances[r] === 'favor';
-      const wantsSpend = p.goods.influence > 0 && (r === proposer || (wantsPass && p.goods.influence >= 2));
-      influenceBids[r] = wantsSpend ? Math.min(2, p.goods.influence) : 0;
-      confirmedRoles.push(r);
-    }
-  }
-
-  return {
+): void {
+  const stance = (r: RoleId) => defaultStanceForPolicy(state, r, policyId, targetSection, proposer);
+  const el: ElectionState = {
     policyId,
     fromSection: state.policies[policyId],
     targetSection,
     proposer,
-    stances,
-    drawnCubes,
-    influenceBids,
-    confirmedRoles,
+    stances: { working: stance('working'), middle: stance('middle'), capitalist: stance('capitalist'), state: stance('state') },
+    drawnCubes: draw5CubesFromBag(state),
+    influenceBids: {},
+    confirmedRoles: [],
     immediate,
   };
+  const cubes = getElectionTally(state, el);
+  for (const r of state.turnOrder) {
+    if (!state.players[r].isAi) continue;
+    el.influenceBids[r] = computerBid(state, r, el, cubes);
+    el.confirmedRoles.push(r);
+  }
+  state.activeElection = el;
+  if (state.turnOrder.every((r) => el.confirmedRoles.includes(r))) resolveActiveElection(state);
+}
+
+/** A computer pays up to 2 Influence, for or against, unless the cubes have as good as decided it. */
+function computerBid(
+  state: HegemonyState,
+  role: RoleId,
+  el: ElectionState,
+  cubes: { favor: number; against: number }
+): number {
+  const have = state.players[role].goods.influence;
+  if (role === el.proposer) return Math.min(2, have);
+  const ahead = el.stances[role] === 'favor' ? cubes.favor - cubes.against : cubes.against - cubes.favor;
+  return have >= 2 && Math.abs(ahead) < 3 ? 2 : 0;
 }
 
 export function getElectionTally(state: HegemonyState, el: ElectionState): { favor: number; against: number; ignoredMiddle: number } {
@@ -1750,31 +1945,20 @@ export function submitElectionVote(
   stance: 'favor' | 'against',
   influenceBid: number
 ): HegemonyState {
-  if (!prevState.activeElection) return prevState;
+  const open = prevState.activeElection;
+  if (!open || open.confirmedRoles.includes(role) || !prevState.turnOrder.includes(role)) return prevState;
   const state = cloneState(prevState);
-  const el = state.activeElection!;
-  const p = state.players[role];
-  const clampedBid = Math.max(0, Math.min(p.goods.influence, Math.floor(influenceBid)));
-
-  el.stances[role] = role === el.proposer ? 'favor' : stance;
-  el.influenceBids[role] = clampedBid;
-  if (!el.confirmedRoles.includes(role)) {
-    el.confirmedRoles.push(role);
-  }
-
-  // If all active roles have confirmed, resolve immediately!
-  const allConfirmed = state.turnOrder.every((r) => el.confirmedRoles.includes(r));
-  if (allConfirmed) {
-    resolveActiveElection(state);
-  }
+  castVote(state, role, stance, influenceBid);
   return state;
 }
 
-export function forceResolveElection(prevState: HegemonyState): HegemonyState {
-  if (!prevState.activeElection) return prevState;
-  const state = cloneState(prevState);
-  resolveActiveElection(state);
-  return state;
+/** The last vote brings the result. */
+function castVote(state: HegemonyState, role: RoleId, stance: 'favor' | 'against', influenceBid: number): void {
+  const el = state.activeElection!;
+  el.stances[role] = role === el.proposer ? 'favor' : stance;
+  el.influenceBids[role] = Math.max(0, Math.min(state.players[role].goods.influence, Math.floor(influenceBid)));
+  el.confirmedRoles.push(role);
+  if (state.turnOrder.every((r) => el.confirmedRoles.includes(r))) resolveActiveElection(state);
 }
 
 function resolveActiveElection(state: HegemonyState): void {
@@ -1796,6 +1980,20 @@ function resolveActiveElection(state: HegemonyState): void {
     tieBrokenByProposer = true;
   }
 
+  const result: VoteResult = {
+    policyId: el.policyId,
+    from: el.fromSection,
+    to: el.targetSection,
+    cubes: el.drawnCubes,
+    stances: el.stances,
+    influence: el.influenceBids,
+    favor: tally.favor,
+    against: tally.against,
+    passed,
+    ...(tally.favor === tally.against ? { tie: tieBrokenByProposer ? ('won' as const) : ('lost' as const) } : {}),
+    points: {},
+  };
+
   // Return losing cubes back into Voting Bag; winning cubes return to player reserves!
   for (const cube of el.drawnCubes) {
     if (cube === 'middle' && state.playerCount === 2) {
@@ -1815,31 +2013,32 @@ function resolveActiveElection(state: HegemonyState): void {
   if (passed) {
     state.policies[el.policyId] = el.targetSection;
     applyPolicyChangeEffects(state, el.policyId);
-    state.players[el.proposer].vp += 3;
+    result.points[el.proposer] = 3;
 
     // Award +1 VP to supporting players who contributed at least 1 vote
     for (const r of state.turnOrder) {
       if (r === el.proposer || el.stances[r] !== 'favor') continue;
       const contributedCube = r !== 'state' && el.drawnCubes.includes(r);
       const contributedInf = (el.influenceBids[r] ?? 0) > 0;
-      if (contributedCube || contributedInf) {
-        state.players[r].vp += 1;
-      }
+      if (contributedCube || contributedInf) result.points[r] = 1;
     }
-    const summary = `BILL PASSED (${tally.favor}–${tally.against}${tieBrokenByProposer ? ', tie broken with 1 Influence' : ''}): ${POLICY_DEFS[el.policyId].name} shifted ${el.fromSection} → ${el.targetSection}! ${state.players[el.proposer].name} +3 VP.`;
-    pushLog(state, summary);
-    emitCutscene(state, 'election', el.proposer, summary);
-  } else {
-    const summary = `BILL REJECTED (${tally.favor}–${tally.against}): ${POLICY_DEFS[el.policyId].name} stays at ${el.fromSection}.`;
-    pushLog(state, summary);
-    emitCutscene(state, 'election', el.proposer, summary);
+    for (const [r, vp] of Object.entries(result.points) as Array<[RoleId, number]>) state.players[r].vp += vp;
   }
+  const what = lawChange(el.policyId, el.fromSection, el.targetSection);
+  const count = `${tally.favor} to ${tally.against}`;
+  const summary = passed
+    ? `{${el.proposer}} won the vote for ${what}, ${count}${tieBrokenByProposer ? ', and paid 1 Influence to win the tie' : ''}. ${upper(
+        listed((Object.entries(result.points) as Array<[RoleId, number]>).map(([r, vp], i) => `{${r}}${i ? '' : ' got'} ${points(vp)}`))
+      )}.`
+    : `{${el.proposer}} lost the vote for ${what}, ${count}. ${lawName(el.policyId, el.fromSection)} stays.`;
+  pushLog(state, null, summary);
+  pushScene(state, { kind: 'election', role: el.proposer, summary, vote: result });
 
   const wasImmediate = el.immediate;
   state.activeElection = null;
 
   if (wasImmediate) {
-    advanceActionTurn(state);
+    finishMainAction(state);
     return;
   }
 
@@ -1855,11 +2054,7 @@ function startNextElectionOrScore(state: HegemonyState): void {
     );
     const next = state.proposedBills.shift()!;
     state.phase = 'elections';
-    state.activeElection = createElection(state, next.policyId, next.target, next.proposer, false);
-    // If all players are AI (e.g., automated test / AI-only), resolve right away
-    if (state.turnOrder.every((r) => state.activeElection!.confirmedRoles.includes(r))) {
-      resolveActiveElection(state);
-    }
+    openElection(state, next.policyId, next.target, next.proposer, false);
     return;
   }
 
@@ -1884,88 +2079,73 @@ export function continueFromProduction(prevState: HegemonyState): HegemonyState 
 // ============================================================================
 
 function runScoringPhase(state: HegemonyState): void {
-  const summary: RoundSummaryLine[] = [];
-  summary.push({ role: 'system', text: `=== ROUND ${state.round} SCORING PHASE ===` });
+  const before = Object.fromEntries(state.turnOrder.map((r) => [r, state.players[r].vp])) as Record<RoleId, number>;
+  const why: Partial<Record<RoleId, Omit<ClassScore, 'gained' | 'total'>>> = {};
 
   // Working Class: +2 VP per Trade Union
   const wc = state.players.working;
-  const wcUnionVp = wc.unions.length * 2;
-  wc.vp += wcUnionVp;
-  summary.push({
-    role: 'working',
-    text: `Trade Unions (${wc.unions.length}): +${wcUnionVp} VP (Prosperity Lv ${wc.prosperity}).`,
-  });
+  wc.vp += wc.unions.length * 2;
+  why.working = { unions: wc.unions.length };
 
   // Middle Class: If operational MC companies > Prosperity, +1 Prosperity (+VP!)
   if (state.playerCount >= 3) {
     const mc = state.players.middle;
-    const mcOps = state.companies.filter((c) => c.owner === 'middle' && isCompanyOperational(c)).length;
-    if (mcOps > mc.prosperity) {
-      const gained = gainProsperity(state, 'middle', 1);
-      summary.push({
-        role: 'middle',
-        text: `${mcOps} operational firms > Prosperity ${mc.prosperity - 1} → +1 Prosperity (+${gained} VP)!`,
-      });
-    } else {
-      summary.push({
-        role: 'middle',
-        text: `${mcOps} operational firms (Prosperity Lv ${mc.prosperity}).`,
-      });
-    }
+    const shops = state.companies.filter((c) => c.owner === 'middle' && isCompanyOperational(c)).length;
+    const prosperityUp = shops > mc.prosperity;
+    if (prosperityUp) gainProsperity(state, 'middle', 1);
+    why.middle = { shops, prosperity: mc.prosperity, prosperityUp };
   }
 
   // Capitalist Class: Transfer Revenue -> Capital, score Wealth Track + (+3 VP per new space advanced!)
   const cap = state.players.capitalist;
   cap.money += cap.revenue;
   cap.revenue = 0;
-  const newWealthLvl = capitalToWealthLevel(cap.money);
-  const advanceSpaces = Math.max(0, newWealthLvl - cap.wealthTrackPos);
-  if (advanceSpaces > 0) cap.wealthTrackPos = newWealthLvl;
-  const capRoundVp = newWealthLvl + advanceSpaces * 3;
-  cap.vp += capRoundVp;
-  summary.push({
-    role: 'capitalist',
-    text: `Capital ${cap.money}₻ (Lv ${newWealthLvl} ≥ ${CAPITALIST_WEALTH_THRESHOLDS[newWealthLvl]}₻): +${newWealthLvl} VP${
-      advanceSpaces > 0 ? ` + ${advanceSpaces * 3} VP Wealth advance` : ''
-    }!`,
-  });
+  const step = capitalToWealthLevel(cap.money);
+  const newSteps = Math.max(0, step - cap.wealthTrackPos);
+  cap.wealthTrackPos += newSteps;
+  cap.vp += step + newSteps * 3;
+  why.capitalist = { saved: cap.money, step, newSteps };
 
   // State (4P): Unresolved Event penalties, 2-lowest Legitimacy VP, halve Legitimacy, Political Agenda!
   if (state.playerCount === 4) {
     const st = state.players.state;
     for (const ev of state.stateEvents) {
-      for (const [k, delta] of Object.entries(ev.penaltyLegitimacy) as Array<['working' | 'middle' | 'capitalist', number]>) {
+      for (const [k, delta] of Object.entries(ev.penaltyLegitimacy) as Array<[CivicRole, number]>) {
         adjustLegitimacy(state, k, delta);
       }
-      summary.push({ role: 'state', text: `Unresolved Event "${ev.title}" penalized Legitimacy!` });
     }
+    const missedEvents = state.stateEvents.map((ev) => ev.title);
     state.stateEvents = [];
 
-    const vals = [st.legitimacy.working, st.legitimacy.middle, st.legitimacy.capitalist].sort((a, b) => a - b);
-    const legVp = vals[0] + vals[1];
-    st.vp += legVp;
+    const trust = { ...st.legitimacy };
+    const vals = Object.values(trust).sort((a, b) => a - b);
+    st.vp += vals[0] + vals[1];
 
     // Halve all 3 legitimacy tracks rounded up
-    st.legitimacy.working = Math.max(1, Math.ceil(st.legitimacy.working / 2));
-    st.legitimacy.middle = Math.max(1, Math.ceil(st.legitimacy.middle / 2));
-    st.legitimacy.capitalist = Math.max(1, Math.ceil(st.legitimacy.capitalist / 2));
+    for (const k of Object.keys(trust) as CivicRole[]) st.legitimacy[k] = Math.max(1, Math.ceil(trust[k] / 2));
 
-    let agendaVp = 0;
+    let agendaPoints = 0;
     if (state.stateAgenda) {
       for (const [pid, target] of Object.entries(state.stateAgenda.targets) as Array<[PolicyId, PolicySection]>) {
-        if (state.policies[pid] === target) agendaVp += 1;
+        if (state.policies[pid] === target) agendaPoints += 1;
       }
-      st.vp += agendaVp;
+      st.vp += agendaPoints;
     }
-    summary.push({
-      role: 'state',
-      text: `Legitimacy (2 lowest = ${vals[0]}+${vals[1]}): +${legVp} VP • Political Agenda: +${agendaVp} VP.`,
-    });
+    why.state = { trust, missedEvents, agendaPoints };
   }
 
-  state.lastPhaseSummary = summary;
+  const scores: Partial<Record<RoleId, ClassScore>> = {};
+  for (const r of state.turnOrder) {
+    const total = state.players[r].vp;
+    scores[r] = { ...why[r], gained: total - before[r], total };
+  }
   state.phase = 'scoring';
-  pushLog(state, `Round ${state.round} Scoring complete.`);
+  pushLog(
+    state,
+    null,
+    `Points of round ${state.round}: ${state.turnOrder.map((r) => `{${r}} ${signed(scores[r]!.gained)}`).join(', ')}.`
+  );
+  pushScene(state, { kind: 'scoring', role: state.turnOrder[0], summary: '', scores });
 }
 
 export function continueFromScoring(prevState: HegemonyState): HegemonyState {
@@ -1984,11 +2164,13 @@ export function continueFromScoring(prevState: HegemonyState): HegemonyState {
   state.phase = 'action';
   state.demonstrationActive = false;
 
-  // Pay 5₻ loan interest per active loan
+  // Pay 5 interest per active loan
   for (const r of state.turnOrder) {
     const p = state.players[r];
     if (p.loans > 0) {
-      forcePayMandatory(state, r, p.loans * 5, 'supply');
+      const interest = p.loans * 5;
+      pushLog(state, null, `{${r}} paid ${interest} for ${p.loans === 1 ? 'a loan' : `${p.loans} loans`}.`);
+      forcePayMandatory(state, r, interest, 'supply');
     }
     // Draw 5 cards (up to 7 hand)
     const need = Math.max(0, 7 - p.hand.length);
@@ -1998,9 +2180,7 @@ export function continueFromScoring(prevState: HegemonyState): HegemonyState {
 
   // Immigration (Policy #7: A=0, B=1, C=2)
   const immCount = state.policies.immigration === 'A' ? 0 : state.policies.immigration === 'B' ? 1 : 2;
-  if (immCount > 0) {
-    drawImmigration(state, immCount, state.playerCount >= 3 ? ['working', 'middle'] : ['working']);
-  }
+  const came = drawImmigration(state, immCount, state.playerCount >= 3 ? ['working', 'middle'] : ['working']);
 
   // Refresh Export card
   if (state.exportDeck.length > 0) {
@@ -2020,7 +2200,13 @@ export function continueFromScoring(prevState: HegemonyState): HegemonyState {
     state.stateAgenda = state.stateAgendaDeck.shift() ?? null;
   }
 
-  pushLog(state, `=== ROUND ${state.round}/5 BEGINS === (+${immCount} Immigration, new Export & cards drawn).`);
+  pushLog(
+    state,
+    null,
+    `Round ${state.round} starts, with new cards for everybody. ${
+      came.length ? `New workers came from abroad: ${listed(came)}.` : 'No new workers came from abroad.'
+    }`
+  );
   return state;
 }
 
@@ -2048,42 +2234,37 @@ function finalizeGame(state: HegemonyState): void {
     }
 
     let policyVp = 0;
-    let assetVp = 0;
+    let goodsVp = 0;
+    let moneyVp = 0;
 
     if (r === 'working') {
       policyVp = ENDGAME_POLICY_VP_EXTREME[countSection('A')];
-      assetVp = Math.min(15, Math.floor(p.money / 10));
-    } else if (r === 'middle') {
-      policyVp = ENDGAME_POLICY_VP_MIDDLE[countSection('B')];
-      const goodsVp =
-        Math.floor(p.goods.food / 2) +
-        Math.floor(p.goods.luxury / 3) +
-        Math.floor(p.goods.health / 3) +
-        Math.floor(p.goods.education / 3);
-      assetVp = goodsVp + Math.floor(p.money / 15);
-    } else if (r === 'capitalist') {
-      policyVp = ENDGAME_POLICY_VP_EXTREME[countSection('C')];
-      assetVp =
-        Math.floor(p.goods.food / 2) +
-        Math.floor(p.goods.luxury / 3) +
-        Math.floor(p.goods.health / 3) +
-        Math.floor(p.goods.education / 3);
-    } else {
-      assetVp =
+      moneyVp = Math.min(15, Math.floor(p.money / 10));
+    } else if (r === 'state') {
+      goodsVp =
         Math.floor(state.publicServices.health / 3) +
         Math.floor(state.publicServices.education / 3) +
-        Math.floor(state.publicServices.influence / 3) +
-        Math.floor(p.money / 30);
+        Math.floor(state.publicServices.influence / 3);
+      moneyVp = Math.floor(p.money / 30);
+    } else {
+      policyVp = r === 'middle' ? ENDGAME_POLICY_VP_MIDDLE[countSection('B')] : ENDGAME_POLICY_VP_EXTREME[countSection('C')];
+      goodsVp =
+        Math.floor(p.goods.food / 2) +
+        Math.floor(p.goods.luxury / 3) +
+        Math.floor(p.goods.health / 3) +
+        Math.floor(p.goods.education / 3);
+      if (r === 'middle') moneyVp = Math.floor(p.money / 15);
     }
 
+    const assetVp = goodsVp + moneyVp;
     const total = Math.max(0, baseVp + policyVp + assetVp - loanPenalty);
     p.vp = total;
-    breakdown[r] = { baseVp, policyVp, assetVp, loanPenalty, total };
+    breakdown[r] = { baseVp, policyVp, assetVp, goodsVp, moneyVp, loanPenalty, total };
   }
 
   const ranked = [...state.turnOrder].sort((a, b) => state.players[b].vp - state.players[a].vp);
   state.winnerRole = ranked[0];
   state.finalBreakdown = breakdown;
   state.phase = 'game_over';
-  pushLog(state, `GAME OVER! ${state.players[ranked[0]].name} wins Hegemony with ${state.players[ranked[0]].vp} VP!`);
+  pushLog(state, null, `The game is over. {${ranked[0]}} won with ${points(state.players[ranked[0]].vp)}.`);
 }

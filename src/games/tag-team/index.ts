@@ -9,19 +9,20 @@ const TagTeamApp = React.lazy(() =>
 export const tagTeamModule: GameModule = {
   id: 'tag-team',
   name: 'Tag Team',
-  shortBadge: 'TAG TEAM',
-  category: 'AUTO-BATTLER DUEL',
+  shortBadge: 'Two against two',
+  category: 'Card fight for two',
   genreGroup: 'deckbuilder',
   coverImage: '/assets/hub/cover_tagteam.webp',
   architectureSummary:
-    'Full-Bleed Arena Stage + Clash Step Engine + CardHandFan Deck Builder + Contextual Board/Card Inspector',
-  playersLabel: '2 Players / vs AI',
+    'All 12 fighters with their boards and 120 cards, six more fighters from Arthur’s Legacy, and a computer opponent.',
+  playersLabel: '2 players',
   description:
-    'Draft a duo of legendary Fighters in this fast-paced deck-programming brawler! Never shuffle your deck—secretly slide 1 new card into your exact turn order each round to block combos, build Power Cubes, and score a Knockout.',
+    'Lead a team of two fighters, each with their own cards and their own trick. Both teams turn over their cards at the same time, and after each fight you add one card to your row. Knock out one fighter of the other team, and you win.',
   features: [
-    '12 Official Fighters • 120 Cards (+6 Arthur’s Legacy optional)',
-    'Fanned Deck Programming & Board Inspector',
-    'LAN 2P / Local / AI',
+    '12 fighters, and 6 more from Arthur’s Legacy',
+    'Two good teams are ready for your first match',
+    'Every turn is told step by step',
+    'Online, on one device, or against the computer',
   ],
   ctaLabel: 'Play Tag Team',
   turnLabel: 'Round',

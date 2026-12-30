@@ -162,7 +162,7 @@ export const DuneBoard: React.FC<DuneBoardProps> = ({
                         </text>
                         {step === 2 && (
                           <text x={22} y={14} fill="#fde68a" fontSize={9.5} fontWeight={700}>
-                            ★ +1 VP
+                            ★ +1 point
                           </text>
                         )}
                         {step === 4 && (

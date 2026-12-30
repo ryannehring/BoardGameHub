@@ -323,6 +323,7 @@ function enterAppointTeam(state: FeedTheKrakenState): void {
   state.lieutenantId = null;
   state.navigatorId = null;
   state.mutinyBids = {};
+  state.mutinyThresholdBonus = 0;
   state.mutinyTiedIds = [];
   state.tieChooserId = null;
   state.pendingNav = null;
@@ -453,7 +454,8 @@ export function submitMutinyBid(
 
 function resolveMutinyReveal(state: FeedTheKrakenState): FeedTheKrakenState {
   const voters = getEligibleMutinyVoters(state);
-  const threshold = getMutinyThreshold(state.players.length);
+  const threshold = Math.max(1, getMutinyThreshold(state.players.length) + (state.mutinyThresholdBonus ?? 0));
+  state.mutinyThresholdBonus = 0;
   const oldCaptain = getPlayer(state, state.captainId);
 
   const reveal = voters.map((p) => ({
@@ -1454,4 +1456,125 @@ export function getActiveActors(state: FeedTheKrakenState): string[] {
     case 'game_over':
       return [];
   }
+}
+
+/** Look up a character ability card definition by ID. */
+export function getCharacterDef(id: PlayerState['characterId']) {
+  if (!id) return null;
+  return CHARACTER_CATALOG.find((c) => c.id === id) ?? null;
+}
+
+/** Check whether a player can currently activate their once-per-voyage character ability. */
+export function canUseCharacterAbility(
+  state: FeedTheKrakenState,
+  playerId: string
+): { allowed: boolean; reason?: string } {
+  const player = getPlayer(state, playerId);
+  if (!player || !player.characterId) return { allowed: false, reason: 'No character card.' };
+  if (player.characterUsed) return { allowed: false, reason: 'Already used.' };
+  if (player.overboard) return { allowed: false, reason: 'Overboard.' };
+  if (state.phase === 'game_over') return { allowed: false, reason: 'Game over.' };
+  if (state.phase === 'role_briefing') return { allowed: false, reason: 'Wait for Round 1.' };
+
+  switch (player.characterId) {
+    case 'bosun':
+      if (state.phase !== 'mutiny') return { allowed: false, reason: 'Use during Mutiny.' };
+      if (!state.lieutenantId || !state.navigatorId) return { allowed: false, reason: 'Needs both officers.' };
+      return { allowed: true };
+    case 'archivist': {
+      const canCaptain = state.phase === 'nav_captain' && state.captainId === playerId && Boolean(state.pendingNav?.captainDraw.length);
+      const canLt = state.phase === 'nav_lieutenant' && state.lieutenantId === playerId && Boolean(state.pendingNav?.lieutenantDraw.length);
+      const canNav = state.phase === 'nav_navigator' && state.navigatorId === playerId && Boolean(state.pendingNav?.navigatorOptions.length);
+      if (!canCaptain && !canLt && !canNav) return { allowed: false, reason: 'Use on your navigation draw.' };
+      return { allowed: true };
+    }
+    case 'chief_cook':
+      if (state.phase !== 'mutiny') return { allowed: false, reason: 'Use during Mutiny.' };
+      if (!selectNextDrunkCaptain(state, state.captainId)) return { allowed: false, reason: 'No other captain.' };
+      return { allowed: true };
+    case 'quartermaster':
+      if (state.phase !== 'appoint_team') return { allowed: false, reason: 'Use before Mutiny.' };
+      return { allowed: true };
+    case 'lookout':
+      if (state.phase !== 'appoint_team') return { allowed: false, reason: 'Use during team appointment.' };
+      return { allowed: true };
+    case 'agitator':
+      if (state.phase !== 'mutiny') return { allowed: false, reason: 'Use during Mutiny.' };
+      return { allowed: true };
+  }
+}
+
+/** Activate a player's once-per-voyage character ability. */
+export function useCharacterAbility(
+  state: FeedTheKrakenState,
+  playerId: string
+): FeedTheKrakenState {
+  if (!canUseCharacterAbility(state, playerId).allowed) return state;
+  const next = cloneState(state);
+  const player = getPlayer(next, playerId)!;
+  player.characterUsed = true;
+
+  switch (player.characterId) {
+    case 'bosun': {
+      const oldLt = next.lieutenantId;
+      next.lieutenantId = next.navigatorId;
+      next.navigatorId = oldLt;
+      const ltName = next.lieutenantId ? getPlayer(next, next.lieutenantId)?.name : 'Lieutenant';
+      const navName = next.navigatorId ? getPlayer(next, next.navigatorId)?.name : 'Navigator';
+      pushLog(next, 'action', `${player.name} used Bosun (Swap Officers): ${ltName} is now Lieutenant and ${navName} is now Navigator.`);
+      break;
+    }
+    case 'archivist': {
+      const nav = next.pendingNav!;
+      ensureNavDeck(next, 2);
+      if (next.phase === 'nav_captain') {
+        next.navDiscard.push(...nav.captainDraw);
+        nav.captainDraw = drawNavCards(next, 2);
+      } else if (next.phase === 'nav_lieutenant') {
+        next.navDiscard.push(...nav.lieutenantDraw);
+        nav.lieutenantDraw = drawNavCards(next, 2);
+      } else if (next.phase === 'nav_navigator') {
+        next.navDiscard.push(...nav.navigatorOptions);
+        nav.navigatorOptions = drawNavCards(next, 2);
+      }
+      pushLog(next, 'action', `${player.name} used Archivist (Fresh Charts) and drew 2 new navigation cards.`);
+      break;
+    }
+    case 'chief_cook': {
+      const oldCap = getPlayer(next, next.captainId)!;
+      const newCap = selectNextDrunkCaptain(next, next.captainId)!;
+      next.captainId = newCap.id;
+      pushLog(next, 'action', `${player.name} used Chief Cook (Spiced Rum): ${oldCap.name} steps down and ${newCap.name} becomes Captain!`);
+      tell(next, { kind: 'captain_drunk', fromId: oldCap.id, toId: newCap.id, turns: 1, after: { captainId: newCap.id } });
+      enterAppointTeam(next);
+      break;
+    }
+    case 'quartermaster': {
+      player.guns += 1;
+      pushLog(next, 'action', `${player.name} used Quartermaster (Hidden Pistol) and claimed +1 gun.`);
+      tell(next, { kind: 'gun_change', playerId: player.id, change: 1, after: { guns: { [player.id]: player.guns } } });
+      break;
+    }
+    case 'lookout': {
+      ensureNavDeck(next, 1);
+      const topCard = next.navDeck[0];
+      if (topCard) {
+        pushIntel(next, player.id, {
+          kind: 'telescope',
+          title: 'Lookout peeked at the deck',
+          detail: `The next navigation card on top is ${topCard.color} (${topCard.title}).`,
+          cards: [topCard],
+        });
+      }
+      pushLog(next, 'action', `${player.name} used Lookout (Crow’s Nest) to peek at the top navigation card.`);
+      break;
+    }
+    case 'agitator': {
+      next.mutinyThresholdBonus = (next.mutinyThresholdBonus ?? 0) - 1;
+      const newThreshold = Math.max(1, getMutinyThreshold(next.players.length) + next.mutinyThresholdBonus);
+      pushLog(next, 'mutiny', `${player.name} used Agitator (Rally Crew): mutiny threshold is lowered to ${newThreshold} gun${newThreshold === 1 ? '' : 's'} this round!`);
+      break;
+    }
+  }
+  return next;
 }

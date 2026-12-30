@@ -89,6 +89,8 @@ export interface PlayerState {
   name: string;
   clan: ClanId;
   ai: boolean;
+  /** The computer plays for a person who is away. */
+  standIn?: boolean;
   score: number;
   /** Hand of tiles (normally 1; 3 when Draw-3 Tower Bonus triggered!) */
   hand: TileKind[];
@@ -106,6 +108,33 @@ export interface PlayerState {
   /** Whether player already scored the 13-point 3-Tower set (Ireland) */
   scoredSet13: boolean;
 }
+
+/** What one tile brought, kept so that every screen can tell it in its own words. */
+export interface MoveRecord {
+  /** Counts up through the whole match. */
+  n: number;
+  seat: number;
+  hexId: string;
+  kind: TileKind;
+  /** The extra tile from a round tower. */
+  second?: boolean;
+  /** Points for the farms that belong together. */
+  farm?: number;
+  /** One extra point for a port or an offshore farm. */
+  port?: boolean;
+  /** The settlement this tile filled, the winner first. */
+  settlement?: { id: string; shares: { seat: number; houses: number; points: number }[] };
+  castles?: { hexId: string; from: number | null }[];
+  /** Cathedrals that brought a secret mission. */
+  cathedrals?: string[];
+  missions?: { id: string; points: number; first: boolean; doubled: boolean }[];
+  /** Round towers reached for the first time. `count`: how many of a set. `idle`: a second tile, but only one is allowed. */
+  towers?: { hexId: string; points?: number; count?: number; idle?: boolean }[];
+  /** The public mission that got the ×2 marker. */
+  doubled?: string;
+}
+
+export type LogEntry = string | MoveRecord;
 
 export interface FinalScoreBreakdown {
   seat: number;
@@ -145,7 +174,8 @@ export interface RebirthState {
   pendingDraw3: boolean;
   /** Last placed hexId for crisp visual highlight */
   lastPlacedHex: string | null;
-  log: string[];
+  /** Newest first. */
+  log: LogEntry[];
   finalScores: FinalScoreBreakdown[];
   winners: number[];
   seed?: number;
@@ -154,7 +184,11 @@ export interface RebirthState {
 
 export type RebirthAction =
   | { type: 'place-tile'; hexId: string; handIndex?: number }
-  | { type: 'pick-double-mission'; missionId: string | null };
+  | { type: 'pick-double-mission'; missionId: string | null }
+  /** Somebody is away, or back. Allowed at any time, also in the middle of a choice. */
+  | { type: 'stand-in'; seat: number; on: boolean }
+  /** Somebody who comes late goes on for a computer player. */
+  | { type: 'take-over'; seat: number; name: string };
 
 export interface CreateRebirthOptions {
   players: { name: string; clan: ClanId; ai: boolean }[];

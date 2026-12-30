@@ -138,48 +138,45 @@ export const HABITAT_TILES: readonly HabitatTileDef[] = [
   { id: 74, edges: ["river", "river", "river", "prairie", "prairie", "prairie"], animals: ["fox", "hawk"], keystone: false, count: 1, image: '/assets/cascadia/tiles/tile-74.webp' },
 ];
 
+/** What every animal wants on its card, and what that is worth. */
 export const SCORING_CARDS: readonly ScoringCardDef[] = [
   // Bears
-  { animal: 'bear', variant: 'A', title: 'Mating Pairs', shortRule: 'Score for total pairs of adjacent Bears with no other Bears next to them: 1→4, 2→11, 3→19, 4+→27.', image: '/assets/cascadia/cards/card-00.webp' },
-  { animal: 'bear', variant: 'B', title: 'Mother & Cubs', shortRule: 'Score 10 pts for each group of exactly 3 Bears with no other Bears adjacent.', image: '/assets/cascadia/cards/card-01.webp' },
-  { animal: 'bear', variant: 'C', title: 'Families', shortRule: 'Score per isolated group of Bears: size 1→2, 2→5, 3→8. +3 bonus if you have all 3 sizes (groups of 4+ score 0).', image: '/assets/cascadia/cards/card-02.webp' },
-  { animal: 'bear', variant: 'D', title: 'Big Groups', shortRule: 'Score per isolated group of Bears: size 2→5, 3→8, 4→13 (1 or 5+ score 0).', image: '/assets/cascadia/cards/card-04.webp' },
-  { animal: 'bear', variant: 'intermediate', title: 'Equal Groups', shortRule: 'Choose one group size (1, 2, 3, or 4) and score only isolated Bear groups of that exact size: 1→2, 2→5, 3→9, 4→13.', image: '/assets/cascadia/cards/card-03.webp' },
+  { animal: 'bear', variant: 'A', wish: 'Bears want to live in pairs, with no third bear next to them.', points: [['1 pair', 4], ['2 pairs', 11], ['3 pairs', 19], ['4 pairs', 27]], image: '/assets/cascadia/cards/card-00.webp' },
+  { animal: 'bear', variant: 'B', wish: 'Bears want to live in threes: exactly three side by side.', points: [['each group of 3', 10]], image: '/assets/cascadia/cards/card-01.webp' },
+  { animal: 'bear', variant: 'C', wish: 'Bears want to live alone, in pairs or in threes.', points: [['1 alone', 2], ['a pair', 5], ['a group of 3', 8], ['all three kinds: extra', 3]], image: '/assets/cascadia/cards/card-02.webp' },
+  { animal: 'bear', variant: 'D', wish: 'Bears want to live in groups of two, three or four.', points: [['a pair', 5], ['a group of 3', 8], ['a group of 4', 13]], image: '/assets/cascadia/cards/card-04.webp' },
+  { animal: 'bear', variant: 'intermediate', wish: 'Bears want groups that are all the same size. Only your best size counts.', points: [['each bear alone', 2], ['each pair', 5], ['each group of 3', 9], ['each group of 4', 13]], image: '/assets/cascadia/cards/card-03.webp' },
   // Elk
-  { animal: 'elk', variant: 'A', title: 'Lines', shortRule: 'Score for each straight line of Elk (each Elk scores in at most 1 line): 1→2, 2→5, 3→9, 4+→13.', image: '/assets/cascadia/cards/card-05.webp' },
-  { animal: 'elk', variant: 'B', title: 'Formations', shortRule: 'Score for non-overlapping exact formations: 1→2, pair→5, triangle of 3→9, diamond/fan of 4→13.', image: '/assets/cascadia/cards/card-06.webp' },
-  { animal: 'elk', variant: 'C', title: 'Herds', shortRule: 'Score per connected group of Elk of any shape: 1→2, 2→4, 3→7, 4→10, 5→14, 6→18, 7→23, 8+→28.', image: '/assets/cascadia/cards/card-07.webp' },
-  { animal: 'elk', variant: 'D', title: 'Rings', shortRule: 'Score per Elk group arranged in a circular ring around one center hex: 1→2, 2→5, 3→8, 4→12, 5→16, 6→21.', image: '/assets/cascadia/cards/card-08.webp' },
-  { animal: 'elk', variant: 'intermediate', title: 'Oriented Pairs', shortRule: 'Score for pairs of adjacent Elk that all share the same axis orientation: 1→5, 2→12, 3→20, 4+→29.', image: '/assets/cascadia/cards/card-09.webp' },
+  { animal: 'elk', variant: 'A', wish: 'Elk want to stand side by side in a straight line, up to four.', points: [['1 elk', 2], ['2 in a line', 5], ['3 in a line', 9], ['4 in a line', 13]], image: '/assets/cascadia/cards/card-05.webp' },
+  { animal: 'elk', variant: 'B', wish: 'Elk want to stand close together: a pair, a triangle or a diamond.', points: [['1 elk', 2], ['a pair', 5], ['a triangle of 3', 9], ['a diamond of 4', 13]], image: '/assets/cascadia/cards/card-06.webp' },
+  { animal: 'elk', variant: 'C', wish: 'Elk want to live in big herds, in any shape.', points: [['1 elk', 2], ['2', 4], ['3', 7], ['4', 10], ['5', 14], ['6', 18], ['7', 23], ['8', 28]], image: '/assets/cascadia/cards/card-07.webp' },
+  { animal: 'elk', variant: 'D', wish: 'Elk want to stand in a circle around one tile.', points: [['1 elk', 2], ['2', 5], ['3', 8], ['4', 12], ['5', 16], ['the full circle of 6', 21]], image: '/assets/cascadia/cards/card-08.webp' },
+  { animal: 'elk', variant: 'intermediate', wish: 'Elk want to stand in pairs that all point the same way.', points: [['1 pair', 5], ['2 pairs', 12], ['3 pairs', 20], ['4 pairs', 29]], image: '/assets/cascadia/cards/card-09.webp' },
   // Salmon
-  { animal: 'salmon', variant: 'A', title: 'Long Run', shortRule: 'Valid run: each Salmon touches ≤2 other Salmon and no other Salmon touch the run. 1→2, 2→5, 3→8, 4→12, 5→16, 6→20, 7+→25.', image: '/assets/cascadia/cards/card-10.webp' },
-  { animal: 'salmon', variant: 'B', title: 'Short Run', shortRule: 'Valid run (≤2 Salmon neighbors each): 1→2, 2→4, 3→9, 4→11, 5+→17.', image: '/assets/cascadia/cards/card-11.webp' },
-  { animal: 'salmon', variant: 'C', title: 'Families', shortRule: 'Valid runs of 3→10, 4→12, 5+→15 (runs of 1–2 score 0).', image: '/assets/cascadia/cards/card-12.webp' },
-  { animal: 'salmon', variant: 'D', title: 'Surrounded', shortRule: 'For each valid run of 3+ Salmon, score 1 pt per Salmon in the run + 1 pt per adjacent non-Salmon animal token.', image: '/assets/cascadia/cards/card-14.webp' },
-  { animal: 'salmon', variant: 'intermediate', title: 'Gathering', shortRule: 'For each valid run of 3+ Salmon, score for each adjacent animal type count: 1→1, 2→3, 3+→5.', image: '/assets/cascadia/cards/card-13.webp' },
+  { animal: 'salmon', variant: 'A', wish: 'Salmon want to swim in a chain. A salmon that touches three others spoils it.', points: [['1 salmon', 2], ['2', 5], ['3', 8], ['4', 12], ['5', 16], ['6', 20], ['7', 25]], image: '/assets/cascadia/cards/card-10.webp' },
+  { animal: 'salmon', variant: 'B', wish: 'Salmon want to swim in short chains. A salmon that touches three others spoils it.', points: [['1 salmon', 2], ['2', 4], ['3', 9], ['4', 11], ['5', 17]], image: '/assets/cascadia/cards/card-11.webp' },
+  { animal: 'salmon', variant: 'C', wish: 'Salmon want to swim in chains of three to five. A salmon that touches three others spoils it.', points: [['3 salmon', 10], ['4', 12], ['5', 15]], image: '/assets/cascadia/cards/card-12.webp' },
+  { animal: 'salmon', variant: 'D', wish: 'Salmon want to swim in a chain of three or more, with other animals beside it.', points: [['each salmon in the chain', 1], ['each other animal beside it', 1]], image: '/assets/cascadia/cards/card-14.webp' },
+  { animal: 'salmon', variant: 'intermediate', wish: 'Salmon want to swim in a chain of three or more, with groups of other animals beside it.', points: [['1 animal beside it', 1], ['a group of 2', 3], ['a group of 3 or more', 5]], image: '/assets/cascadia/cards/card-13.webp' },
   // Fox
-  { animal: 'fox', variant: 'A', title: 'Nearby Animals', shortRule: 'For each Fox, score 1 pt per unique adjacent animal species (Foxes count): 1..5.', image: '/assets/cascadia/cards/card-15.webp' },
-  { animal: 'fox', variant: 'B', title: 'Nearby Pairs', shortRule: 'For each Fox, count unique adjacent pairs of non-Fox animals: 1 pair→3, 2 pairs→5, 3+ pairs→7.', image: '/assets/cascadia/cards/card-16.webp' },
-  { animal: 'fox', variant: 'C', title: 'Nearby Related', shortRule: 'For each Fox, score for the highest count of a single adjacent non-Fox species: 1→1, 2→2, 3→3, 4→4, 5→5, 6→6.', image: '/assets/cascadia/cards/card-17.webp' },
-  { animal: 'fox', variant: 'D', title: 'Dynamic Duos', shortRule: 'For each adjacent pair of Foxes, count unique adjacent non-Fox animal pairs touching the duo: 1→5, 2→7, 3→9, 4+→11.', image: '/assets/cascadia/cards/card-18.webp' },
-  { animal: 'fox', variant: 'intermediate', title: 'Nearby Diversity', shortRule: 'For each Fox, score per single (1 pt), pair (2 pts), or triple+ (2 pts) of adjacent unique non-Fox species.', image: '/assets/cascadia/cards/card-19.webp' },
+  { animal: 'fox', variant: 'A', wish: 'A fox wants many different animals around it. Another fox counts too.', points: [['each kind of animal next to it', 1]], image: '/assets/cascadia/cards/card-15.webp' },
+  { animal: 'fox', variant: 'B', wish: 'A fox wants pairs of other animals around it, such as two bears and two elk.', points: [['1 pair', 3], ['2 different pairs', 5], ['3 different pairs', 7]], image: '/assets/cascadia/cards/card-16.webp' },
+  { animal: 'fox', variant: 'C', wish: 'A fox wants many animals of one kind around it, but no foxes.', points: [['each animal of the kind it has most of', 1]], image: '/assets/cascadia/cards/card-17.webp' },
+  { animal: 'fox', variant: 'D', wish: 'Two foxes side by side want pairs of other animals around them.', points: [['1 pair around them', 5], ['2 different pairs', 7], ['3', 9], ['4', 11]], image: '/assets/cascadia/cards/card-18.webp' },
+  { animal: 'fox', variant: 'intermediate', wish: 'A fox wants different animals around it, best two of each kind. Foxes do not count.', points: [['1 of a kind', 1], ['2 or more of a kind', 2]], image: '/assets/cascadia/cards/card-19.webp' },
   // Hawk
-  { animal: 'hawk', variant: 'A', title: 'Solitary', shortRule: 'Count Hawks with NO adjacent Hawks: 1→2, 2→5, 3→8, 4→11, 5→14, 6→18, 7→22, 8+→26.', image: '/assets/cascadia/cards/card-20.webp' },
-  { animal: 'hawk', variant: 'B', title: 'Connected', shortRule: 'Count isolated Hawks that have direct line-of-sight along a hex axis to another Hawk: 2→5, 3→9, 4→12, 5→16, 6→20, 7→24, 8+→28.', image: '/assets/cascadia/cards/card-23.webp' },
-  { animal: 'hawk', variant: 'C', title: 'Network', shortRule: 'Score 3 pts for each direct unobstructed line-of-sight between two non-adjacent Hawks.', image: '/assets/cascadia/cards/card-24.webp' },
-  { animal: 'hawk', variant: 'D', title: 'Territorial', shortRule: 'Pair up non-adjacent Hawks (each Hawk used once) and score per unique animal species strictly along the line between them: 1→4, 2→7, 3+→9.', image: '/assets/cascadia/cards/card-21.webp' },
-  { animal: 'hawk', variant: 'intermediate', title: 'On the Edge', shortRule: 'Score for total unoccupied spaces (no habitat tile) adjacent to all Hawks: 3+→2, 6+→4, 9+→7, 12+→10, 16+→14, 20+→18, 25+→22, 30+→27.', image: '/assets/cascadia/cards/card-22.webp' },
+  { animal: 'hawk', variant: 'A', wish: 'Hawks want to be alone, with no other hawk next to them.', points: [['1 hawk', 2], ['2', 5], ['3', 8], ['4', 11], ['5', 14], ['6', 18], ['7', 22], ['8', 26]], image: '/assets/cascadia/cards/card-20.webp' },
+  { animal: 'hawk', variant: 'B', wish: 'Hawks want to see another hawk in a straight line, but none next to them.', points: [['2 hawks', 5], ['3', 9], ['4', 12], ['5', 16], ['6', 20], ['7', 24], ['8', 28]], image: '/assets/cascadia/cards/card-23.webp' },
+  { animal: 'hawk', variant: 'C', wish: 'Hawks want to see each other in a straight line, with some space between them.', points: [['each line between two hawks', 3]], image: '/assets/cascadia/cards/card-24.webp' },
+  { animal: 'hawk', variant: 'D', wish: 'Two hawks want to see each other in a straight line, with different animals between them.', points: [['1 kind of animal between them', 4], ['2 kinds', 7], ['3 kinds', 9]], image: '/assets/cascadia/cards/card-21.webp' },
+  { animal: 'hawk', variant: 'intermediate', wish: 'Hawks want to live at the edge of your land, next to empty spaces.', points: [['3 empty spaces', 2], ['6', 4], ['9', 7], ['12', 10], ['16', 14], ['20', 18], ['25', 22], ['30', 27]], image: '/assets/cascadia/cards/card-22.webp' },
 ];
 
-export const FAMILY_VARIANT_CARD: ScoringCardDef = {
-  animal: 'bear',
-  variant: 'family',
-  title: 'Family Variant',
-  shortRule: 'Every animal scores per connected group of that species (any shape): size 1→2, 2→5, 3+→9.',
-  image: '/assets/cascadia/cards/card-25.webp',
-};
+const FAMILY_POINTS: ScoringCardDef['points'] = [['1 alone', 2], ['2 together', 5], ['3 or more', 9]];
 
 export function getScoringCard(animal: Animal, variant: ScoringVariant): ScoringCardDef {
-  if (variant === 'family') return FAMILY_VARIANT_CARD;
+  if (variant === 'family') {
+    return { animal, variant, wish: 'Animals of one kind want to be together.', points: FAMILY_POINTS, image: '/assets/cascadia/cards/card-25.webp' };
+  }
   return SCORING_CARDS.find((c) => c.animal === animal && c.variant === variant) ?? SCORING_CARDS[0];
 }

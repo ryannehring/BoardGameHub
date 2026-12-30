@@ -5,13 +5,12 @@ import {
   applyArnakAction,
   createArnakGame,
   findPayment,
-  runRivalTurn,
   scorePlayer,
   scoreRival,
   travelCovers,
   soloOutcome,
 } from './engine/arnakEngine';
-import { chooseAiAction } from './engine/ai';
+import { computerStep } from './engine/ai';
 import type { ArnakState, PlayerColor } from './types';
 
 const COLORS: PlayerColor[] = ['red', 'blue', 'yellow', 'green'];
@@ -85,7 +84,7 @@ describe('main actions', () => {
     s = act(s, { t: 'dig', site: 0, space: 0, pay });
     expect(s.players[0].res.coin).toBe(4);
     expect(s.players[0].hand).toHaveLength(4);
-    expect(s.board.sites[0].spaces[0]).toEqual({ player: 0 });
+    expect(s.board.sites[0].spaces[0]).toMatchObject({ player: 0 });
     expect(() => act(s, { t: 'research', token: 'glass', dest: 'r1L' })).toThrow(/main action/);
     s = act(s, { t: 'endTurn' });
     expect(s.turn.player).toBe(1);
@@ -248,20 +247,9 @@ describe('solo tiebreak (rulebook: Lost Temple first, then research, else tied)'
 function playOut(state: ArnakState, maxSteps = 6000): ArnakState {
   let s = state;
   for (let step = 0; step < maxSteps && !s.gameOver; step++) {
-    if (s.rivalTurn) {
-      s = runRivalTurn(s);
-      continue;
-    }
-    const a = chooseAiAction(s);
-    const res = applyArnakAction(s, s.turn.player, a);
-    if (res.error) {
-      // Fall back to safe moves so a bad AI choice never stalls the game.
-      const fb = s.pending
-        ? applyArnakAction(s, s.turn.player, { t: 'answer', value: { kind: 'skip' } })
-        : applyArnakAction(s, s.turn.player, s.turn.mainDone ? { t: 'endTurn' } : { t: 'pass' });
-      if (fb.error) throw new Error(`AI stuck: ${res.error} / ${fb.error} (${JSON.stringify(a)})`);
-      s = fb.state;
-    } else s = res.state;
+    const next = computerStep(s);
+    if (next === s) throw new Error('The computer stands still.');
+    s = next;
   }
   return s;
 }
@@ -280,35 +268,22 @@ describe('AI self-play', () => {
 });
 
 describe('UI render smoke test', () => {
-  it('renders setup screen and active match board without hook order errors', async () => {
-    const store = new Map<string, string>();
-    Object.defineProperty(globalThis, 'sessionStorage', {
-      value: {
-        getItem: (k: string) => store.get(k) ?? null,
-        setItem: (k: string, v: string) => store.set(k, v),
-      },
-      configurable: true,
-    });
+  it('draws the first page and the board without hook order errors', async () => {
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { LostRuinsOfArnakApp } = await import('./LostRuinsOfArnakApp');
+    const { ArnakSetup, firstChoices } = await import('./components/ArnakSetup');
     const { ArnakBoard } = await import('./components/ArnakBoard');
+    const nothing = () => {};
     const setupHtml = renderToStaticMarkup(
-      React.createElement(LostRuinsOfArnakApp, {
-        initialRoomCode: null,
-        onBackHome: () => {},
+      React.createElement(ArnakSetup, {
+        choices: firstChoices(), onChoose: nothing, error: null, unfinished: null,
+        onOpenRoom: async () => {}, onJoin: async () => {}, onTv: nothing, onStart: nothing, onRules: nothing, onBackHome: nothing,
       })
     );
     expect(setupHtml).toContain('Lost Ruins of Arnak');
-    expect(setupHtml).toContain('Start Expedition');
+    expect(setupHtml).toContain('Open a room');
 
-    const boardHtml = renderToStaticMarkup(
-      React.createElement(ArnakBoard, {
-        state: game(2),
-        targets: {},
-        handlers: {},
-      })
-    );
+    const boardHtml = renderToStaticMarkup(React.createElement(ArnakBoard, { state: game(2), targets: {}, handlers: {} }));
     expect(boardHtml).toContain('arnak-board');
   });
 });

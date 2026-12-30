@@ -1,671 +1,400 @@
+/**
+ * The computer players. They know what a person in their seat knows: everything hidden is replaced by an
+ * average card (`blur`), then they try out what they could do and take what leaves them best off (`standing`).
+ */
+import { createSeededRng } from '../../hub/random';
+import { COUNCIL_IDS, HQ_CARDS, LOCATION_ORDER, LOCATIONS, REGION_IDS, REGIONS } from './data';
+import { applyOkcAction, forecast } from './engine';
+import { nextStep, placeWorth, Power, powerFor, usablePowers, wants } from './powers';
 import {
-  ALL_KINGDOM_CARDS,
-  FACTIONS,
-  FACTION_CARDS,
-  HQ_CARDS,
-  LOCATIONS,
-  REGION_IDS,
-  REGIONS,
-} from './data';
-import {
-  canStealKingdomSlot,
-  computeClashStrength,
+  currentRegion,
   getCardCommands,
   getCardLore,
   getCardTraits,
   getCardVotes,
   getCouncilVotes,
   getEffectiveCardDef,
-  playerHasKingdom,
-} from './engine';
-import {
-  CouncilId,
-  LocationId,
-  OkcAction,
-  OkcPlayerState,
-  OkcState,
-  RegionId,
-} from './types';
+  placedCards,
+  playerOf,
+  rivalsOf,
+  supportersIn,
+  whoMustAct,
+  whyNotSteal,
+} from './rules';
+import { CardInstance, LocationId, OkcAction, OkcPlayerState, OkcState, RegionId, Step } from './types';
 
-function scoreKingdomCard(defId: string, round: number): number {
-  const def = ALL_KINGDOM_CARDS[defId];
-  if (!def) return 0;
-  if (defId === 'kg_the_beacon') return 14;
-  if (defId === 'wkg_the_sun_vault') return 15 - round;
-  if (defId === 'wkg_a_last_gift') return 13;
-  if (defId === 'wkg_once_crown_found') return 14;
-  if (defId === 'kg_old_kings_signet') return 13;
-  if (defId === 'kg_white_watchtowers') return 12;
-  if (defId === 'kg_adventuring_party') return 11;
-  if (defId === 'kg_glittering_caves') return 11;
-  if (defId === 'kg_endless_library') return 10;
-  if (defId === 'wkg_the_wyrm') return 11;
-  if (defId === 'wkg_blood_seeking_box') return 10;
-  if (defId === 'kg_mustering_banner') return 9;
-  if (defId === 'kg_remote_bothies') return 9;
-  if (defId === 'kg_monument_builders') return 9;
-  if (def.acquireMode === 'location' || def.acquireMode === 'supply') return 8;
-  return 7;
+/** Stands for a card that this player cannot see. */
+const AVERAGE = 'uprising_cap6';
+
+/** The computer seat that has to do something now. */
+export const computerToMove = (state: OkcState): string | null =>
+  whoMustAct(state).find((id) => playerOf(state, id).isAi) ?? null;
+
+/** What this player knows about the match. */
+function blur(state: OkcState, id: string): OkcState {
+  const world = structuredClone(state);
+  world.rng = (state.rng ^ 0x5bd1e995) >>> 0;
+  const hide = (cards: CardInstance[]) => cards.forEach((c) => (c.defId = AVERAGE));
+  for (const p of world.players) {
+    hide(p.deck);
+    if (p.id === id) continue;
+    hide(p.hand);
+    if (p.bidCard && world.phase === 'spring_bids') hide([p.bidCard]);
+    hide(placedCards(world, p.id).filter(({ rc }) => !rc.revealed).map(({ rc }) => rc.card));
+  }
+  return world;
+}
+
+// ---------------------------------------------------------------------------
+// How good a position is. 3 is about as much as 1 Influence.
+
+const strengthOf = (card: CardInstance) => getEffectiveCardDef(card).strength;
+
+/** What winning here now would bring. */
+function regionWorth(state: OkcState, me: OkcPlayerState, region: RegionId): number {
+  const eclipse = state.regionAttachments[region].some((a) => a.defId === 'wkg_sudden_eclipse');
+  return Math.max(
+    ...REGIONS.find((r) => r.id === region)!.locations.map((place) => {
+      const herald =
+        me.heraldLocation === place && !state.unnaturalAbundanceThisRound
+          ? 3 * (1 + rivalsOf(state, me.id).filter((r) => r.heraldLocation === place && r.influence > 0).length) +
+            2 * getCouncilVotes(state, 'relics', me.id)
+          : 0;
+      return (eclipse ? 0 : 2 * placeWorth(state, me, place)) + herald;
+    }),
+  );
+}
+
+/** How likely it is to win here, from 0 to 1. */
+function chance(state: OkcState, id: string, region: RegionId): number {
+  const { totalOf, lowestWins } = forecast(state, region);
+  const mine = totalOf(id);
+  if (mine <= 0) return 0;
+  const theirs = rivalsOf(state, id).map((r) => totalOf(r.id)).filter((n) => n > 0);
+  if (!theirs.length) return 0.97;
+  const lead = lowestWins ? Math.min(...theirs) - mine : mine - Math.max(...theirs);
+  return 1 / (1 + Math.exp(-lead / (region === currentRegion(state) ? 1.5 : 3)));
+}
+
+/** Everything a player owns, for the years that are left. */
+function wealth(state: OkcState, p: OkcPlayerState): number {
+  const left = state.maxRounds - state.round;
+  const thisYear = state.phase === 'autumn_actions' ? 0 : 0.6;
+  const future = left + thisYear;
+  const site = p.siteOfPowerCards.length + p.siteOfPowerHqs.length;
+  let sum = 3 * p.influence + p.lore * (site === 0 ? 1.5 : left > 0 ? 1.4 : 0.1);
+  if (future === 0) return sum;
+
+  const card = (c: CardInstance) => {
+    const def = getEffectiveCardDef(c);
+    const plain = 0.5 + 0.22 * def.strength + 0.3 * (def.lore + def.votes + def.commands.length);
+    return Math.max(plain, def.loreCost ? 1.4 * def.loreCost + 1 : 0);
+  };
+  const cards = (list: CardInstance[], share: number) => list.reduce((n, c) => n + card(c) * share, 0);
+  const later = left > 0 ? 0.4 : 0;
+  sum += cards(p.hand, Math.min(1, future)) + cards(p.deck, later) + cards(p.discard, later);
+  for (const { rc } of placedCards(state, p.id)) sum += card(rc.card) * (rc.card.deployInfluence > 0 ? 1.3 : later);
+  for (const slot of p.occupiedKingdom) {
+    sum += 0.5 * wants(state, p, slot.kingdomDefId) + (slot.occupyingCard ? 0.3 * card(slot.occupyingCard) : 0);
+  }
+  for (const { defId } of p.supplyKingdom) sum += 0.5 * wants(state, p, defId);
+  for (const place of LOCATION_ORDER) {
+    for (const a of state.locationAttachments[place]) if (a.ownerId === p.id) sum += 0.5 * wants(state, p, a.defId);
+  }
+  sum += 2 * p.handSize * Math.min(left, 2);
+  for (let n = 0; n < p.supportersReady; n++) sum += n < left ? 1.1 : 0.3;
+  sum += p.hqs.reduce((n, h) => n + 1.4 * HQ_CARDS[h.defId].loreCost + 1.5 * left, 0);
+  for (const t of p.tactics) if (!t.exhausted && !t.burned) sum += t.markers > 0 ? 0.6 * t.markers : 1.5;
+  if (state.favourHolderId === p.id) sum += 0.9 * state.favourUses;
+  if (left > 0) {
+    for (const council of COUNCIL_IDS) sum += 1.2 * getCouncilVotes(state, council, p.id);
+    for (const place of LOCATION_ORDER) sum += 0.6 * (p.secretMarkersByLocation[place] ?? 0);
+  }
+  return sum;
+}
+
+function standing(state: OkcState, id: string): number {
+  const me = playerOf(state, id);
+  const rivals = rivalsOf(state, id);
+  let sum = wealth(state, me) - (0.6 * rivals.reduce((n, r) => n + wealth(state, r), 0)) / rivals.length;
+  if (state.phase.startsWith('spring') || state.phase.startsWith('summer')) {
+    const done = state.clashOrder ? state.currentClashIndex + (state.phase === 'summer_claim_reward' ? 1 : 0) : 0;
+    const open = state.clashOrder ? state.clashOrder.slice(done) : REGION_IDS;
+    for (const region of open) {
+      sum += chance(state, id, region) * regionWorth(state, me, region);
+      if (state.regionAttachments[region].some((a) => a.defId === 'wkg_sudden_eclipse' && a.ownerId === id)) sum += 4;
+    }
+  }
+  return sum;
+}
+
+// ---------------------------------------------------------------------------
+// Answering the steps of a power
+
+/** Some sensible answers to one step, the best liked one first. */
+function answersTo(step: Step, wide: number): string[][] {
+  if (step.max === 0) return [[]];
+  const liked = [...step.choices].sort((a, b) => (b.worth ?? 0.5) - (a.worth ?? 0.5));
+  if (step.max === 1) {
+    const few = liked.slice(0, wide).map((c) => [c.id]);
+    if (step.min > 0) return few;
+    return (liked[0].worth ?? 0.5) > 0 ? [...few, []] : [[], ...few];
+  }
+  const good = liked.filter((c) => (c.worth ?? 0.5) > 0).slice(0, step.max);
+  const least = liked.slice(0, step.min);
+  const many = good.length > step.min ? good : least;
+  return (many === least ? [least] : [many, least]).map((picks) => picks.map((c) => c.id)).slice(0, wide);
+}
+
+function waysToUse(power: Power, wide: number): string[][][] {
+  const ways: string[][][] = [];
+  const walk = (given: string[][], width: number) => {
+    const { step, picks } = nextStep(power, given);
+    if (!step) ways.push(picks);
+    else for (const answer of answersTo(step, width)) walk([...picks, answer], Math.max(1, width - 2));
+  };
+  walk([], wide);
+  return ways;
+}
+
+const use = (me: { id: string }, power: string, picks: string[][]): OkcAction => ({
+  type: 'USE_POWER',
+  playerId: me.id,
+  power,
+  picks,
+});
+
+/** The way everybody would answer at first sight. */
+const firstWay = (state: OkcState, id: string, power: string) =>
+  waysToUse(powerFor(state, playerOf(state, id), power)!, 1)[0];
+
+/** Open questions are answered at once, to see where a move leads. */
+function answerAll(state: OkcState): OkcState {
+  let now = state;
+  for (let i = 0; i < 8 && now.questions?.length; i++) {
+    const { id, playerId } = now.questions[0];
+    now = applyOkcAction(now, use({ id: playerId }, `q:${id}`, firstWay(now, playerId, `q:${id}`)));
+  }
+  return now;
+}
+
+/** These only allow another card to do something: what counts is that next move. */
+const LEADS_TO_A_COMMAND = [
+  'tactic:tac_safehouses',
+  'tactic:tac_sea_lanes',
+  'hq:hq_door_in_the_night',
+  'kingdom:kg_swansong_horn',
+  'kingdom:kg_smugglers_pass',
+];
+
+/** What a player could do in this phase, besides stopping. */
+function options(world: OkcState, me: OkcPlayerState, wide: number): OkcAction[] {
+  const list: OkcAction[] = usablePowers(world, me).flatMap((id) =>
+    waysToUse(powerFor(world, me, id)!, wide).map((picks) => use(me, id, picks)),
+  );
+  if (world.phase === 'spring_actions' && me.supportersReady > 0) {
+    for (const region of REGION_IDS) list.push({ type: 'PLACE_SUPPORTERS', playerId: me.id, region, count: 1 });
+  }
+  if (world.phase === 'autumn_actions') {
+    if (!me.governedThisRound) {
+      for (const card of me.hand.filter((c) => getCardVotes(world, me, c) > 0)) {
+        for (const council of COUNCIL_IDS) list.push({ type: 'AUTUMN_GOVERN', playerId: me.id, cardUid: card.uid, council });
+      }
+    }
+    if (!me.journeyedThisRound) {
+      const cards = [...me.hand, ...placedCards(world, me.id).map(({ rc }) => rc.card)];
+      for (const card of cards.filter((c) => getCardLore(world, me, c) > 0)) {
+        list.push({ type: 'AUTUMN_JOURNEY', playerId: me.id, cardUid: card.uid });
+      }
+    }
+  }
+  return list;
+}
+
+// ---------------------------------------------------------------------------
+// The choices of a year
+
+function chooseBid(state: OkcState, me: OkcPlayerState, strong: boolean, random: () => number): string {
+  const byStrength = [...me.hand].sort((a, b) => strengthOf(b) - strengthOf(a));
+  if (strong) {
+    // a Champion steals whatever its guard is
+    const champion = me.hand.find((c) => getEffectiveCardDef(c).archetype === 'champion');
+    const loot = rivalsOf(state, me.id).flatMap((r) =>
+      r.occupiedKingdom.flatMap((s, i) => (champion && !whyNotSteal(state, me, champion, r, i) ? [wants(state, me, s.kingdomDefId)] : [])),
+    );
+    if (champion && Math.max(0, ...loot) >= 9) return champion.uid;
+  }
+  // the best cards are for the battles
+  const from = me.occupiedKingdom.length < 2 ? 1 : 3;
+  const index = from + Math.floor(random() * (strong ? 2 : 3)) - (strong ? 0 : 1);
+  return byStrength[Math.min(byStrength.length - 1, index)].uid;
+}
+
+function choosePlace(state: OkcState, me: OkcPlayerState, strong: boolean, random: () => number): LocationId {
+  const score = (place: LocationId) => {
+    const { region } = LOCATIONS[place];
+    const meet = rivalsOf(state, me.id).filter((r) => r.heraldLocation === place && r.influence > 0).length;
+    const near = rivalsOf(state, me.id).filter((r) => r.heraldLocation && LOCATIONS[r.heraldLocation].region === region).length;
+    const mine = placedCards(state, me.id).filter((c) => c.region === region).length;
+    const lore = place === 'wilderness' && me.lore < 3 ? 0.6 : 0;
+    return placeWorth(state, me, place) + (strong ? 0.9 * meet - 0.7 * near : 0) + mine + lore + 1.6 * random();
+  };
+  return LOCATION_ORDER.map((place) => ({ place, score: score(place) })).sort((a, b) => b.score - a.score)[0].place;
+}
+
+/** Tries every way to lay three cards against what rivals usually have. */
+function layCards(state: OkcState, me: OkcPlayerState, strong: boolean, random: () => number): Partial<Record<RegionId, string>> {
+  const n = Math.min(3, me.hand.length);
+  const might = (card: CardInstance) => {
+    const commands = getCardCommands(state, me, card);
+    return (
+      strengthOf(card) +
+      (commands.includes('deadly') ? 4 : 0) +
+      (commands.includes('ambush') && me.hand.length > 3 ? 4 : 0) +
+      (getCardTraits(state, me, card).includes('invulnerable') ? 1 : 0)
+    );
+  };
+  const fields = REGION_IDS.map((region) => {
+    const { totalOf } = forecast(state, region);
+    const rival = Math.max(...rivalsOf(state, me.id).map((r) => totalOf(r.id) + (state.regionCards[region].some((c) => c.ownerId === r.id && !c.revealed) ? 0 : 6)));
+    return { region, lead: totalOf(me.id) - rival - 0.8 * (state.players.length - 2), worth: regionWorth(state, me, region) };
+  });
+  let best: { score: number; laid: Partial<Record<RegionId, string>> } = { score: -Infinity, laid: {} };
+  const walk = (at: number, laid: Partial<Record<RegionId, string>>, used: string[], score: number) => {
+    if (used.length === n || at === 3) {
+      if (used.length < n) return;
+      const total = score + (strong ? 0.8 : 5) * random();
+      if (total > best.score) best = { score: total, laid };
+      return;
+    }
+    const { region, lead, worth } = fields[at];
+    for (const card of me.hand) {
+      if (used.includes(card.uid)) continue;
+      const wins = worth / (1 + Math.exp(-(lead + might(card)) / 3));
+      walk(at + 1, { ...laid, [region]: card.uid }, [...used, card.uid], score + wins);
+    }
+    if (n < 3) walk(at + 1, laid, used, score);
+  };
+  walk(0, {}, [], 0);
+  return best.laid;
 }
 
 export function chooseAiAction(state: OkcState): OkcAction | null {
-  if (state.phase === 'game_over') return null;
+  const id = computerToMove(state);
+  if (!id) return null;
+  const world = blur(state, id);
+  const me = playerOf(world, id);
+  // whoever is away for a while should not fall behind
+  const strong = me.aiDifficulty === 'veteran' || Boolean(me.standIn);
+  const seat = state.players.findIndex((p) => p.id === id);
+  const { next: random } = createSeededRng((state.seed ^ Math.imul(state.round * 97 + state.log.length * 13 + seat + 1, 0x9e3779b1)) >>> 0);
 
-  // 1. Simultaneous Spring Bids
-  if (state.phase === 'spring_bids') {
-    const ai = state.players.find(
-      (p) => p.isAi && !p.bidCard && !p.bidResolved && p.hand.length > 0,
-    );
-    if (!ai) return null;
-    // Prefer a Champion (for stealing) if opponents have Occupied Kingdom cards, else a mid-strength card (4..7)
-    const oppHasOccupied = state.players.some(
-      (o) => o.id !== ai.id && o.occupiedKingdom.some((s) => !s.isMoonshineSlot),
-    );
-    const champ = ai.hand.find(
-      (c) => getEffectiveCardDef(c).archetype === 'champion',
-    );
-    if (oppHasOccupied && champ && ai.hand.length >= 4) {
-      return { type: 'SUBMIT_BID', playerId: ai.id, cardUid: champ.uid };
-    }
-    const sorted = [...ai.hand].sort(
-      (a, b) => getEffectiveCardDef(b).strength - getEffectiveCardDef(a).strength,
-    );
-    // Keep top 1-2 cards for Summer Clashes; bid 2nd or 3rd strongest
-    const pick =
-      ai.occupiedKingdom.length < 2
-        ? sorted[Math.min(1, sorted.length - 1)]
-        : sorted[Math.min(sorted.length - 1, 3)];
-    return { type: 'SUBMIT_BID', playerId: ai.id, cardUid: pick.uid };
-  }
+  const asked = world.questions?.find((q) => q.playerId === id);
+  if (asked) return use(me, `q:${asked.id}`, firstWay(world, id, `q:${asked.id}`));
 
-  // 2. Simultaneous Spring Region Card Placement
-  if (state.phase === 'spring_region_cards') {
-    const ai = state.players.find(
-      (p) =>
-        p.isAi &&
-        !p.passedStep &&
-        p.hand.length > 0 &&
-        !REGION_IDS.some((r) =>
-          state.regionCards[r].some((rc) => rc.ownerId === p.id && !rc.revealed),
-        ),
-    );
-    if (!ai) return null;
-
-    const sorted = [...ai.hand].sort(
-      (a, b) => getEffectiveCardDef(b).strength - getEffectiveCardDef(a).strength,
-    );
-    const heraldRegion: RegionId = ai.heraldLocation
-      ? LOCATIONS[ai.heraldLocation].region
-      : 'plateau';
-    const otherRegions = REGION_IDS.filter((r) => r !== heraldRegion);
-    const orderedRegions: RegionId[] = [heraldRegion, ...otherRegions];
-    const assignments: Record<RegionId, string> = {
-      highlands: '',
-      plateau: '',
-      lowlands: '',
-    };
-    for (let i = 0; i < orderedRegions.length && i < sorted.length; i++) {
-      assignments[orderedRegions[i]] = sorted[i].uid;
-    }
-    return {
-      type: 'SUBMIT_REGION_CARDS',
-      playerId: ai.id,
-      assignments,
-    };
-  }
-
-  // All remaining phases use state.activePlayerId
-  const active = state.players.find((p) => p.id === state.activePlayerId);
-  if (!active || !active.isAi) return null;
-
-  switch (state.phase) {
-    case 'spring_resolve_bids': {
-      const bidCard = active.bidCard;
-      if (!bidCard) return null;
-
-      // Try stealing high-value Kingdom Card if legal
-      for (const opp of state.players) {
-        if (opp.id === active.id) continue;
-        for (let sIdx = 0; sIdx < opp.occupiedKingdom.length; sIdx++) {
-          if (canStealKingdomSlot(state, active, bidCard, opp, sIdx)) {
-            return {
-              type: 'RESOLVE_BID',
-              playerId: active.id,
-              choice: 'steal',
-              stealTargetPlayerId: opp.id,
-              stealSlotIndex: sIdx,
-            };
-          }
-        }
-      }
-
-      // Otherwise evaluate the 4 Great Road options
-      const roadOptions: { slot: 'deck_top' | 0 | 1 | 2; id: string; score: number }[] = [];
-      if (state.kingdomDeck[0]) {
-        roadOptions.push({
-          slot: 'deck_top',
-          id: state.kingdomDeck[0],
-          score: scoreKingdomCard(state.kingdomDeck[0], state.round),
-        });
-      }
-      ([0, 1, 2] as const).forEach((idx) => {
-        const kid = state.greatRoad[idx];
-        if (kid) {
-          roadOptions.push({
-            slot: idx,
-            id: kid,
-            score: scoreKingdomCard(kid, state.round),
-          });
-        }
-      });
-      roadOptions.sort((a, b) => b.score - a.score);
-
-      if (
-        roadOptions.length > 0 &&
-        (active.occupiedKingdom.length < 2 || roadOptions[0].score >= 11)
-      ) {
-        return {
-          type: 'RESOLVE_BID',
-          playerId: active.id,
-          choice: 'take_road',
-          roadSlot: roadOptions[0].slot,
-          targetRegion: 'plateau',
-          targetLocation: 'battlefield',
-        };
-      }
-
-      return {
-        type: 'RESOLVE_BID',
-        playerId: active.id,
-        choice: 'return_hand',
-      };
-    }
-
-    case 'spring_heralds': {
-      // Pick Harvest Field if Favour is unclaimed, Battlefield for +2i, or contest leader's Herald!
-      let target: LocationId = 'battlefield';
-      if (!state.favourHolderId) {
-        target = 'harvest_field';
-      } else {
-        const leader = [...state.players]
-          .filter((p) => p.id !== active.id && p.heraldLocation && p.influence > 0)
-          .sort((a, b) => b.influence - a.influence)[0];
-        if (leader?.heraldLocation && active.aiDifficulty === 'veteran') {
-          target = leader.heraldLocation;
-        } else if (active.lore < 2 && active.siteOfPowerCards.length > 0) {
-          target = 'wilderness';
-        }
-      }
-      return { type: 'PLACE_HERALD', playerId: active.id, location: target };
-    }
-
-    case 'spring_actions': {
-      return chooseSpringAction(state, active);
-    }
-
+  switch (world.phase) {
+    case 'spring_bids':
+      return { type: 'SUBMIT_BID', playerId: id, cardUid: chooseBid(world, me, strong, random) };
+    case 'spring_heralds':
+      return { type: 'PLACE_HERALD', playerId: id, location: choosePlace(world, me, strong, random) };
+    case 'spring_region_cards':
+      return { type: 'SUBMIT_REGION_CARDS', playerId: id, assignments: layCards(world, me, strong, random) };
     case 'summer_clash_order': {
-      const scored = [...REGION_IDS].sort((a, b) => {
-        const myA =
-          state.regionCards[a]
-            .filter((rc) => rc.ownerId === active.id)
-            .reduce((s, rc) => s + getEffectiveCardDef(rc.card).strength, 0) +
-          (state.regionSupporters[a][active.id] ?? 0);
-        const myB =
-          state.regionCards[b]
-            .filter((rc) => rc.ownerId === active.id)
-            .reduce((s, rc) => s + getEffectiveCardDef(rc.card).strength, 0) +
-          (state.regionSupporters[b][active.id] ?? 0);
-        return myB - myA;
-      }) as [RegionId, RegionId, RegionId];
-      return {
-        type: 'SET_CLASH_ORDER',
-        playerId: active.id,
-        order: scored,
-      };
+      const order = [...REGION_IDS].sort((a, b) => chance(world, id, b) - chance(world, id, a));
+      return { type: 'SET_CLASH_ORDER', playerId: id, order: order as [RegionId, RegionId, RegionId] };
     }
-
-    case 'summer_clash_day': {
-      return chooseDayAction(state, active);
-    }
-
     case 'summer_clash_tiebreak': {
-      if (active.hand.length === 0) {
-        return { type: 'SUBMIT_TIEBREAK', playerId: active.id, cardUid: null };
-      }
-      const best = [...active.hand].sort(
-        (a, b) => getEffectiveCardDef(b).strength - getEffectiveCardDef(a).strength,
-      )[0];
-      if (getEffectiveCardDef(best).strength >= 3) {
-        return {
-          type: 'SUBMIT_TIEBREAK',
-          playerId: active.id,
-          cardUid: best.uid,
-        };
-      }
-      return { type: 'SUBMIT_TIEBREAK', playerId: active.id, cardUid: null };
+      const best = [...me.hand].sort((a, b) => strengthOf(b) - strengthOf(a))[0];
+      return { type: 'SUBMIT_TIEBREAK', playerId: id, cardUid: best && strengthOf(best) >= 3 ? best.uid : null };
     }
+  }
 
-    case 'summer_claim_reward': {
-      if (!state.clashOrder) return null;
-      const curRegion = state.clashOrder[state.currentClashIndex];
-      const locs = REGIONS.find((r) => r.id === curRegion)!.locations;
-      // Prefer Location where AI has its Herald!
-      let chosenLoc: LocationId = locs.includes(active.heraldLocation as LocationId)
-        ? (active.heraldLocation as LocationId)
-        : locs[1]; // battlefield / wilderness / necropolis
-
-      if (
-        locs.includes('harvest_field') &&
-        state.favourHolderId !== active.id &&
-        active.heraldLocation !== 'battlefield'
-      ) {
-        chosenLoc = 'harvest_field';
-      }
-
-      const relicCards = state.councils.relics.filter(
-        (e) => e.ownerId === active.id,
-      ).length;
-
-      // Optional secondary choices for Castle / Wilderness
-      let castleCardUid: string | undefined;
-      let castleCouncil: CouncilId | undefined;
-      if (chosenLoc === 'castle') {
-        const govCard = active.hand.find((c) => getCardVotes(state, active, c) > 0);
-        const bestOppCouncil = (['relics', 'secrets', 'oaths'] as CouncilId[]).find(
-          (cid) => state.councils[cid].some((e) => e.ownerId !== active.id),
-        );
-        if (govCard && bestOppCouncil) {
-          castleCardUid = govCard.uid;
-          castleCouncil = bestOppCouncil;
+  const stop: OkcAction = world.phase === 'spring_resolve_bids' ? { type: 'KEEP_BID', playerId: id } : { type: 'PASS_STEP', playerId: id };
+  const worthOf = (action: OkcAction): number => {
+    const after = applyOkcAction(world, action);
+    if (after === world) return -Infinity;
+    const calm = answerAll(after);
+    let value = standing(calm, id);
+    if (action.type === 'USE_POWER' && LEADS_TO_A_COMMAND.includes(action.power)) {
+      const then = playerOf(calm, id);
+      for (const power of usablePowers(calm, then).filter((p) => p.startsWith('cmd:'))) {
+        for (const picks of waysToUse(powerFor(calm, then, power)!, 2)) {
+          value = Math.max(value, standing(answerAll(applyOkcAction(calm, use(then, power, picks))), id));
         }
       }
-
-      let wildernessCardUid: string | undefined;
-      if (chosenLoc === 'wilderness') {
-        const jCard = [...active.hand]
-          .filter((c) => getCardLore(state, active, c) > 0)
-          .sort(
-            (a, b) => getCardLore(state, active, b) - getCardLore(state, active, a),
-          )[0];
-        if (jCard) wildernessCardUid = jCard.uid;
-      }
-
-      return {
-        type: 'CLAIM_CLASH_REWARD',
-        playerId: active.id,
-        location: chosenLoc,
-        spendRelicVotes: relicCards,
-        castleCardUid,
-        castleCouncil,
-        wildernessCardUid,
-        claimFavour: true,
-      };
     }
-
-    case 'autumn_actions': {
-      return chooseAutumnAction(state, active);
-    }
+    return value;
+  };
+  const now =
+    world.phase === 'summer_claim_reward'
+      ? -Infinity
+      : world.phase === 'spring_resolve_bids'
+        ? worthOf(stop)
+        : standing(world, id);
+  // small gains are not worth a card; an easy rival also misses some of the good ones
+  let best: { action: OkcAction; value: number } = { action: stop, value: now + (strong ? 0.3 : 0.8) };
+  for (const action of options(world, me, strong ? 4 : 3)) {
+    const value = worthOf(action) + (strong ? 0.2 : 2) * (random() - 0.5);
+    if (value > best.value) best = { action, value };
   }
-  return null;
+  return best.action;
 }
 
-function chooseSpringAction(
-  state: OkcState,
-  ai: OkcPlayerState,
-): OkcAction {
-  // 1. Place Supporters on Herald's Region + strongest Region (keep 1-2 in reserve early)
-  if (ai.supportersReady >= 2) {
-    const hReg: RegionId = ai.heraldLocation
-      ? LOCATIONS[ai.heraldLocation].region
-      : 'plateau';
-    const curThere = state.regionSupporters[hReg][ai.id] ?? 0;
-    if (curThere < 2) {
-      return {
-        type: 'PLACE_SUPPORTERS',
-        playerId: ai.id,
-        region: hReg,
-        count: Math.min(2 - curThere, ai.supportersReady),
-      };
+/** What is always allowed, the least first: a computer player never stands still. */
+function simplest(state: OkcState, id: string): OkcAction[] {
+  const me = playerOf(state, id);
+  const least = (power: string): OkcAction[] => {
+    const rule = powerFor(state, me, power);
+    if (!rule) return [];
+    let picks: string[][] = [];
+    for (;;) {
+      const next = nextStep(rule, picks);
+      picks = next.picks;
+      if (!next.step) return [use(me, power, picks)];
+      picks = [...picks, next.step.choices.slice(0, next.step.min).map((c) => c.id)];
     }
+  };
+  if (state.questions?.length) return state.questions.filter((q) => q.playerId === id).flatMap((q) => least(`q:${q.id}`));
+  const hand = me.hand.map((c) => c.uid);
+  switch (state.phase) {
+    case 'spring_bids':
+      return hand.map((cardUid) => ({ type: 'SUBMIT_BID', playerId: id, cardUid }));
+    case 'spring_resolve_bids':
+      return [{ type: 'KEEP_BID', playerId: id }];
+    case 'spring_heralds':
+      return [{ type: 'PLACE_HERALD', playerId: id, location: 'battlefield' }];
+    case 'spring_region_cards':
+      return [
+        {
+          type: 'SUBMIT_REGION_CARDS',
+          playerId: id,
+          assignments: Object.fromEntries(REGION_IDS.slice(0, hand.length).map((r, i) => [r, hand[i]])),
+        },
+      ];
+    case 'summer_clash_order':
+      return [{ type: 'SET_CLASH_ORDER', playerId: id, order: ['highlands', 'plateau', 'lowlands'] }];
+    case 'summer_clash_tiebreak':
+      return [{ type: 'SUBMIT_TIEBREAK', playerId: id, cardUid: null }];
+    case 'summer_claim_reward':
+      return LOCATION_ORDER.flatMap((place) => least(`place:${place}`));
+    default:
+      return [{ type: 'PASS_STEP', playerId: id }];
   }
-  if (state.round === state.maxRounds && ai.supportersReady > 0) {
-    return {
-      type: 'PLACE_SUPPORTERS',
-      playerId: ai.id,
-      region: 'plateau',
-      count: ai.supportersReady,
-    };
-  }
-
-  // 2. Kingdom's Favour (Spring: Nobility / Uprising)
-  const holdsFavour = state.favourHolderId === ai.id;
-  const hasSplendid = playerHasKingdom(ai, 'kg_splendid_guard');
-  const maxFav = holdsFavour ? (hasSplendid ? 2 : 1) : hasSplendid ? 1 : 0;
-  if (
-    ai.usedFavourThisRound < maxFav &&
-    FACTIONS[ai.faction].favourSeason === 'spring'
-  ) {
-    return {
-      type: 'USE_FAVOUR',
-      playerId: ai.id,
-      option: 'influence',
-    };
-  }
-
-  // 3. Spring Kingdom Cards
-  for (const slot of ai.occupiedKingdom) {
-    if (slot.usedThisRound) continue;
-    if (
-      slot.kingdomDefId === 'kg_monument_builders' ||
-      slot.kingdomDefId === 'kg_remote_bothies' ||
-      slot.kingdomDefId === 'kg_forged_royal_pardons' ||
-      slot.kingdomDefId === 'kg_grand_tourney'
-    ) {
-      return {
-        type: 'USE_KINGDOM_CARD',
-        playerId: ai.id,
-        kingdomDefId: slot.kingdomDefId,
-      };
-    }
-  }
-
-  // 4. Spring HQ (New Havens Harbour)
-  const harbour = ai.hqs.find(
-    (h) => h.defId === 'hq_new_havens_harbour' && !h.usedThisRound,
-  );
-  if (harbour && ai.supportersLost > 0) {
-    return {
-      type: 'USE_HQ',
-      playerId: ai.id,
-      hqDefId: 'hq_new_havens_harbour',
-      targetRegion: 'plateau',
-    };
-  }
-
-  // 5. High-impact Spring Tactic in Round >= 2
-  if (state.round >= 2) {
-    for (const tid of [
-      'tac_school_of_stones',
-      'tac_school_of_streets',
-      'tac_school_of_storms',
-      'tac_night_raids',
-    ]) {
-      const tac = ai.tactics.find(
-        (t) => t.defId === tid && !t.exhausted && !t.burned,
-      );
-      if (tac && (tid !== 'tac_night_raids' || ai.occupiedKingdom.length > 0)) {
-        return { type: 'USE_TACTIC', playerId: ai.id, tacticDefId: tid };
-      }
-    }
-  }
-
-  return { type: 'PASS_STEP', playerId: ai.id };
 }
 
-function chooseDayAction(
-  state: OkcState,
-  ai: OkcPlayerState,
-): OkcAction {
-  if (!state.clashOrder) return { type: 'PASS_STEP', playerId: ai.id };
-  const curRegion = state.clashOrder[state.currentClashIndex];
-
-  // Clans Kingdom's Favour (Prophet of the Waves)
-  const holdsFavour = state.favourHolderId === ai.id;
-  const hasSplendid = playerHasKingdom(ai, 'kg_splendid_guard');
-  const maxFav = holdsFavour ? (hasSplendid ? 2 : 1) : hasSplendid ? 1 : 0;
-  if (ai.faction === 'clans' && ai.usedFavourThisRound < maxFav) {
-    const loc = REGIONS.find((r) => r.id === curRegion)!.locations[0];
-    return {
-      type: 'USE_FAVOUR',
-      playerId: ai.id,
-      targetLocation: loc,
-    };
+/** One step of the computer. When its idea is refused, it does something simpler. */
+export function playComputerStep(state: OkcState): OkcState {
+  const id = computerToMove(state);
+  if (!id) return state;
+  let idea: OkcAction | null = null;
+  try {
+    idea = chooseAiAction(state);
+  } catch (error) {
+    console.error('The computer player had no idea', error);
   }
-
-  const myStr = computeClashStrength(state, curRegion, ai.id);
-  const maxOppStr = Math.max(
-    0,
-    ...state.players
-      .filter((o) => o.id !== ai.id)
-      .map((o) => computeClashStrength(state, curRegion, o.id)),
-  );
-  const oppHasDeadly = state.regionCards[curRegion].some((rc) => {
-    if (rc.ownerId === ai.id || !rc.revealed) return false;
-    const opp = state.players.find((p) => p.id === rc.ownerId)!;
-    return getCardCommands(state, opp, rc.card, curRegion).includes('deadly');
-  });
-
-  const myActive = state.regionCards[curRegion].filter(
-    (rc) => rc.ownerId === ai.id && rc.revealed,
-  );
-
-  for (const rc of myActive) {
-    const used = rc.card.usedCommandsThisRound ?? [];
-    const cmds = getCardCommands(state, ai, rc.card, curRegion).filter(
-      (c) => !used.includes(c),
-    );
-    const traits = getCardTraits(state, ai, rc.card, curRegion);
-
-    // Retreat if facing Deadly without Invulnerable, or losing badly
-    if (
-      cmds.includes('retreat') &&
-      ((oppHasDeadly && !traits.includes('invulnerable')) ||
-        maxOppStr >= myStr + 5)
-    ) {
-      return {
-        type: 'USE_COMMAND',
-        playerId: ai.id,
-        cardUid: rc.card.uid,
-        command: 'retreat',
-      };
-    }
-
-    // Flank to unresolved Region if losing here
-    if (
-      cmds.includes('flank') &&
-      myStr < maxOppStr &&
-      state.currentClashIndex < 2
-    ) {
-      const nextReg = state.clashOrder[state.currentClashIndex + 1];
-      if (!state.martialLawRegions.includes(nextReg) || ai.faction === 'nobility') {
-        return {
-          type: 'USE_COMMAND',
-          playerId: ai.id,
-          cardUid: rc.card.uid,
-          command: 'flank',
-          targetRegion: nextReg,
-          moveSupportersCount: 2,
-        };
-      }
-    }
-
-    // Ambush if we can overtake maxOppStr!
-    if (
-      cmds.includes('ambush') &&
-      ai.hand.length > 0 &&
-      myStr <= maxOppStr &&
-      (!state.martialLawRegions.includes(curRegion) || ai.faction === 'nobility')
-    ) {
-      const bestHand = [...ai.hand].sort(
-        (a, b) => getEffectiveCardDef(b).strength - getEffectiveCardDef(a).strength,
-      )[0];
-      if (myStr + getEffectiveCardDef(bestHand).strength > maxOppStr) {
-        return {
-          type: 'USE_COMMAND',
-          playerId: ai.id,
-          cardUid: rc.card.uid,
-          command: 'ambush',
-          targetCardUid: bestHand.uid,
-        };
-      }
-    }
+  for (const action of [...(idea ? [idea] : []), ...simplest(state, id)]) {
+    const next = applyOkcAction(state, action);
+    if (next !== state) return next;
   }
-
-  return { type: 'PASS_STEP', playerId: ai.id };
-}
-
-function chooseAutumnAction(
-  state: OkcState,
-  ai: OkcPlayerState,
-): OkcAction {
-  // 1. Activate Deploy(1) or Rally Commands on Active cards
-  for (const rid of REGION_IDS) {
-    for (const rc of state.regionCards[rid]) {
-      if (rc.ownerId !== ai.id) continue;
-      const used = rc.card.usedCommandsThisRound ?? [];
-      const cmds = getCardCommands(state, ai, rc.card, rid).filter(
-        (c) => !used.includes(c),
-      );
-      if (cmds.includes('deploy_1') && rc.card.deployInfluence === 0) {
-        return {
-          type: 'USE_COMMAND',
-          playerId: ai.id,
-          cardUid: rc.card.uid,
-          command: 'deploy_1',
-        };
-      }
-      if (cmds.includes('rally_two')) {
-        const another = REGION_IDS.flatMap((r) => state.regionCards[r]).find(
-          (x) => x.ownerId === ai.id && x.card.uid !== rc.card.uid,
-        );
-        return {
-          type: 'USE_COMMAND',
-          playerId: ai.id,
-          cardUid: rc.card.uid,
-          command: 'rally_two',
-          targetCardUid: another?.card.uid,
-        };
-      }
-      if (cmds.includes('rally_self')) {
-        return {
-          type: 'USE_COMMAND',
-          playerId: ai.id,
-          cardUid: rc.card.uid,
-          command: 'rally_self',
-        };
-      }
-    }
-  }
-
-  // 2. Journey once per Autumn to build Lore!
-  if (!ai.journeyedThisRound) {
-    const candidates = [...ai.hand]
-      .filter(
-        (c) =>
-          getCardLore(state, ai, c) > 0 &&
-          getEffectiveCardDef(c).archetype !== 'heir',
-      )
-      .sort((a, b) => {
-        const scoreA =
-          getCardLore(state, ai, a) * 2 +
-          (getCardTraits(state, ai, a).includes('pathfinder') ? 1 : 0);
-        const scoreB =
-          getCardLore(state, ai, b) * 2 +
-          (getCardTraits(state, ai, b).includes('pathfinder') ? 1 : 0);
-        return scoreB - scoreA;
-      });
-    if (candidates.length > 0) {
-      return {
-        type: 'AUTUMN_JOURNEY',
-        playerId: ai.id,
-        cardUid: candidates[0].uid,
-      };
-    }
-  }
-
-  // 3. Spend Lore on Site of Power!
-  const affordableHqs = ai.siteOfPowerHqs.filter(
-    (hid) => HQ_CARDS[hid].loreCost <= ai.lore,
-  );
-  if (affordableHqs.length > 0) {
-    return {
-      type: 'BUY_SITE_OF_POWER',
-      playerId: ai.id,
-      targetId: affordableHqs[0],
-    };
-  }
-  const affordableCards = ai.siteOfPowerCards
-    .filter((cid) => (FACTION_CARDS[cid].loreCost ?? 99) <= ai.lore)
-    .sort(
-      (a, b) => (FACTION_CARDS[b].loreCost ?? 0) - (FACTION_CARDS[a].loreCost ?? 0),
-    );
-  if (affordableCards.length > 0) {
-    return {
-      type: 'BUY_SITE_OF_POWER',
-      playerId: ai.id,
-      targetId: affordableCards[0],
-    };
-  }
-
-  // 4. Govern once per Autumn!
-  if (!ai.governedThisRound) {
-    const govCandidates = [...ai.hand]
-      .filter(
-        (c) =>
-          getCardVotes(state, ai, c) > 0 &&
-          getEffectiveCardDef(c).strength <= 6,
-      )
-      .sort(
-        (a, b) => getCardVotes(state, ai, b) - getCardVotes(state, ai, a),
-      );
-    if (govCandidates.length > 0) {
-      const targetCouncil: CouncilId =
-        ai.supportersLost >= 2
-          ? 'oaths'
-          : getCouncilVotes(state, 'relics', ai.id) < 2
-            ? 'relics'
-            : 'secrets';
-      return {
-        type: 'AUTUMN_GOVERN',
-        playerId: ai.id,
-        cardUid: govCandidates[0].uid,
-        council: targetCouncil,
-      };
-    }
-  }
-
-  // 5. Council of Oaths & Council of Secrets
-  if (
-    !ai.usedCouncilOaths &&
-    getCouncilVotes(state, 'oaths', ai.id) > 0 &&
-    ai.supportersLost > 0
-  ) {
-    return { type: 'USE_COUNCIL_OATHS', playerId: ai.id };
-  }
-  if (!ai.usedCouncilSecrets && getCouncilVotes(state, 'secrets', ai.id) > 0) {
-    const v = getCouncilVotes(state, 'secrets', ai.id);
-    return {
-      type: 'USE_COUNCIL_SECRETS',
-      playerId: ai.id,
-      locations: Array(v).fill('harvest_field'),
-    };
-  }
-
-  // 6. Autumn HQs & Kingdom Cards
-  const bank = ai.hqs.find((h) => h.defId === 'hq_royal_bank' && !h.usedThisRound);
-  if (bank) {
-    return {
-      type: 'USE_HQ',
-      playerId: ai.id,
-      hqDefId: 'hq_royal_bank',
-      option: 'influence',
-    };
-  }
-
-  for (const slot of ai.occupiedKingdom) {
-    if (slot.usedThisRound) continue;
-    if (
-      slot.kingdomDefId === 'kg_mustering_banner' ||
-      slot.kingdomDefId === 'kg_unearthed_iron_gear' ||
-      slot.kingdomDefId === 'wkg_the_laboratory'
-    ) {
-      return {
-        type: 'USE_KINGDOM_CARD',
-        playerId: ai.id,
-        kingdomDefId: slot.kingdomDefId,
-      };
-    }
-  }
-
-  return { type: 'PASS_STEP', playerId: ai.id };
+  return state;
 }

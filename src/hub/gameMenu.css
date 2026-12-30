@@ -28,7 +28,7 @@
 }
 
 /* Per-game palette themes so the Menu feels native on every tabletop */
-.hm-tools[data-theme='forest'] {
+:is(.hm-tools, .tc-theme)[data-theme='forest'] {
   --hm-bg: #1e382f;
   --hm-bg-hover: #2b483a;
   --hm-sheet-bg: #17312b;
@@ -44,7 +44,7 @@
   --hm-input-bg: #112721;
 }
 
-.hm-tools[data-theme='burgundy'] {
+:is(.hm-tools, .tc-theme)[data-theme='burgundy'] {
   --hm-bg: #532c16;
   --hm-bg-hover: #6c3a1e;
   --hm-sheet-bg: #321a0d;
@@ -60,7 +60,7 @@
   --hm-input-bg: #221007;
 }
 
-.hm-tools[data-theme='maritime'] {
+:is(.hm-tools, .tc-theme)[data-theme='maritime'] {
   --hm-bg: #1c2e42;
   --hm-bg-hover: #28405a;
   --hm-sheet-bg: #132130;
@@ -76,7 +76,7 @@
   --hm-input-bg: #0c1622;
 }
 
-.hm-tools[data-theme='ice'] {
+:is(.hm-tools, .tc-theme)[data-theme='ice'] {
   --hm-bg: #142a42;
   --hm-bg-hover: #1c3a5a;
   --hm-sheet-bg: #0c1b2c;
@@ -92,7 +92,7 @@
   --hm-input-bg: #07121f;
 }
 
-.hm-tools[data-theme='arena'] {
+:is(.hm-tools, .tc-theme)[data-theme='arena'] {
   --hm-bg: #2c181d;
   --hm-bg-hover: #422228;
   --hm-sheet-bg: #1e1116;
@@ -108,7 +108,7 @@
   --hm-input-bg: #130a0e;
 }
 
-.hm-tools[data-theme='arcade'] {
+:is(.hm-tools, .tc-theme)[data-theme='arcade'] {
   --hm-bg: #1e2942;
   --hm-bg-hover: #2c3b5e;
   --hm-sheet-bg: #141c2e;
@@ -124,7 +124,7 @@
   --hm-input-bg: #0c1220;
 }
 
-.hm-tools[data-theme='temple'] {
+:is(.hm-tools, .tc-theme)[data-theme='temple'] {
   --hm-bg: #152b26;
   --hm-bg-hover: #1e3d36;
   --hm-sheet-bg: #0e1f1c;
@@ -140,7 +140,7 @@
   --hm-input-bg: #081411;
 }
 
-.hm-tools[data-theme='galactic'] {
+:is(.hm-tools, .tc-theme)[data-theme='galactic'] {
   --hm-bg: #182336;
   --hm-bg-hover: #24344f;
   --hm-sheet-bg: #0f1726;
@@ -156,7 +156,7 @@
   --hm-input-bg: #080d17;
 }
 
-.hm-tools[data-theme='industrial'] {
+:is(.hm-tools, .tc-theme)[data-theme='industrial'] {
   --hm-bg: #3b3025;
   --hm-bg-hover: #4e3f30;
   --hm-sheet-bg: #261f18;
@@ -172,7 +172,7 @@
   --hm-input-bg: #19140f;
 }
 
-.hm-tools[data-theme='wonderland'] {
+:is(.hm-tools, .tc-theme)[data-theme='wonderland'] {
   --hm-bg: #1b332b;
   --hm-bg-hover: #25463b;
   --hm-sheet-bg: #10211c;

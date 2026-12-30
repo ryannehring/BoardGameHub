@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, CircleDot, Layers, Leaf, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-react';
 import { CardHandSlot } from '../../../hub/CardHandFan';
 import { cardPlaysUsed, getMaxCardPlays, getPlayerElements, meetsElementThreshold } from '../engine/coreOps';
 import { ALL_POWERS } from '../engine/powers';
@@ -7,12 +7,11 @@ import type { GameState, PlayerState } from '../engine/types';
 import { handCardCommand, type HandCardAction } from '../powerPresentation';
 import { cardAtTable } from '../tableRules';
 import { PowerCardView, type PowerHandVisualState } from './PowerCardView';
-import type { BoardPage } from './SpiritBoardDetails';
 
 const piles = ['hand', 'played', 'discard'] as const;
 type Pile = typeof piles[number];
-const pileNames = { hand: 'Hand', played: 'Played', discard: 'Discard' };
-const emptyPileText = { hand: 'Your hand is empty.', played: 'No powers played this turn.', discard: 'Your discard pile is empty.' };
+const pileNames = { hand: 'Hand', played: 'Played', discard: 'Used' };
+const emptyPileText = { hand: 'No cards left in hand.', played: 'No cards played this turn.', discard: 'No used cards yet.' };
 
 const pileFanConfig: Record<Pile, { maxStepDeg: number; maxHalfSpreadDeg: number; arcDepth: number; maxDropPx: number }> = {
   // Expressive symmetrical arc for Hand, calm fan for Discard, poised spread for Played
@@ -59,16 +58,14 @@ interface PowerHandProps {
   state: GameState;
   player: PlayerState;
   readOnly: boolean;
-  innateReady: boolean;
-  onOpenBoard: (page: BoardPage) => void;
   onToggle: (id: string) => void;
   onResolve: (id: string) => void;
   onZoomCard?: (id: string) => void;
-  /** When given, the glowing "Innate power" button uses the power instead of opening the Spirit Board. */
+  /** Given while the innate power is ready. */
   onUseInnate?: () => void;
 }
 
-export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, onToggle, onResolve, onZoomCard, onUseInnate }: PowerHandProps) {
+export function PowerHand({ state, player, readOnly, onToggle, onResolve, onZoomCard, onUseInnate }: PowerHandProps) {
   const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
   const [pile, setPile] = useState<Pile>(powersPhase ? 'played' : 'hand');
   const cards = player[pile];
@@ -165,7 +162,7 @@ export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, o
     <div className="si-power-hand">
       <span className="si-tableau-sr" role="status" aria-atomic="true">
         {state.phase === 'spirit_phase' && player.growthDone && !readOnly
-          ? `${cardPlaysUsed(player)} of ${maxPlays} card plays used. ${player.energy} Energy remaining.`
+          ? `${cardPlaysUsed(player)} of ${maxPlays} cards played. ${player.energy} Energy left.`
           : ''}
       </span>
       <div className="si-hand-heading">
@@ -180,18 +177,7 @@ export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, o
             </button>
           ))}
         </div>
-        <nav className="si-hand-board-links" aria-label="Spirit board">
-          <button type="button" onClick={() => onOpenBoard('tracks')}><CircleDot size={14} />Presence tracks</button>
-          {innateReady && onUseInnate ? (
-            <button type="button" data-ready onClick={onUseInnate} title="Elements met — use your innate power">
-              <Sparkles size={14} />Use innate power
-            </button>
-          ) : (
-            <button type="button" data-ready={innateReady} onClick={() => onOpenBoard('innate')}><Sparkles size={14} />Innate power</button>
-          )}
-          <button type="button" onClick={() => onOpenBoard('rules')}><Leaf size={14} />Special rule</button>
-        </nav>
-        <button type="button" className="si-compact-board-link" onClick={() => onOpenBoard('tracks')}><BookOpen size={15} />Spirit board</button>
+        {onUseInnate && <button type="button" className="si-steam-cta secondary emerald" onClick={onUseInnate}><Sparkles size={14} />Use your innate power</button>}
       </div>
       <div className="si-hand-shelf hub-hand-fan" data-mobile="scroll" data-pile={pile} data-count={total}
         role="tabpanel" ref={railRef} id={`${baseId}-cards`}

@@ -50,31 +50,28 @@ export interface WakhanCard {
   sides: ('top' | 'bottom')[];
 }
 
-/** The text printed for each action line. */
+/** What each action line says, in plain words. */
 export const WAKHAN_LINE_TEXT: Record<WakhanLine, string> = {
   tax: 'Tax.',
   build: 'Build.',
   move: 'Move.',
   betray: 'Betray.',
   battle: 'Battle.',
-  'battle-spies':
-    'Battle on the highest priority court card with the most spies where Wakhan also has at least one spy.',
-  radicalize: 'Radicalize.',
-  'military-if-favored': 'If military cards are favored, radicalize the highest ranked military card.',
-  'economic-if-political': 'If political cards are favored, radicalize the highest ranked economic card.',
-  'top-political': 'Radicalize the highest ranked political card.',
-  'top-intelligence': 'Radicalize the highest ranked intelligence card.',
-  'any-intelligence': 'Radicalize an intelligence card.',
-  'most-rupees': 'If Wakhan has fewer than 2 Rupees, radicalize the card that will net the most rupees.',
-  'gain-control': 'Radicalize a card that will gain Wakhan control of a region.',
-  'most-blocks': 'Radicalize the card that would place the most armies and/or roads.',
-  'most-cylinders':
-    'If no coalition has dominance, radicalize the card that would place the most spies and/or tribes.',
-  'need-move': 'If Wakhan has no card with the move action, radicalize a card with a move action.',
-  'dominant-patriot': 'If a coalition has dominance, radicalize a matching patriot.',
-  'court-full': 'If Wakhan’s court size is at its limit, radicalize the highest ranked political card.',
-  'fewer-spies':
-    'If Wakhan has fewer spies than another player then radicalize the highest ranked intelligence card.',
+  'battle-spies': 'Battle on the most important card with the most spies, where one of the spies is hers.',
+  radicalize: 'Buy and play a card.',
+  'military-if-favored': 'If Military is favored: buy and play the military card with the most stars.',
+  'economic-if-political': 'If Political is favored: buy and play the economic card with the most stars.',
+  'top-political': 'Buy and play the political card with the most stars.',
+  'top-intelligence': 'Buy and play the intelligence card with the most stars.',
+  'any-intelligence': 'Buy and play an intelligence card.',
+  'most-rupees': 'If she has fewer than 2 rupees: buy and play the card that brings her the most rupees.',
+  'gain-control': 'Buy and play a card that makes her the ruler of a region.',
+  'most-blocks': 'Buy and play the card with the most armies and roads.',
+  'most-cylinders': 'If no side is dominant: buy and play the card with the most spies and tribes.',
+  'need-move': 'If none of her cards can move pieces: buy and play one that can.',
+  'dominant-patriot': 'If a side is dominant: buy and play one of its patriots.',
+  'court-full': 'If her court is full: buy and play the political card with the most stars.',
+  'fewer-spies': 'If somebody has more spies than she has: buy and play the intelligence card with the most stars.',
 };
 
 export const WAKHAN_CARDS: readonly WakhanCard[] = [
@@ -252,7 +249,7 @@ export function allCourtCards(state: PamirState): CourtSpot[] {
 /** Walk a list of tests, narrowing to the cards that pass; a test nobody passes is ignored. */
 function narrow(spots: CourtSpot[], tests: { why: string; keep: (spot: CourtSpot, left: CourtSpot[]) => boolean }[]) {
   let left = spots;
-  let why = 'only choice';
+  let why = 'the only one';
   for (const test of tests) {
     if (left.length <= 1) break;
     const kept = left.filter((spot) => test.keep(spot, left));
@@ -269,14 +266,14 @@ export function highestPriority(state: PamirState, spots: CourtSpot[]): { spot: 
   const me = state.wakhan!.seat;
   const dominant = dominantCoalition(state);
   return narrow(spots, [
-    { why: 'opponent’s card', keep: (s) => s.owner !== me },
-    { why: 'matches the favored suit', keep: (s) => s.card.suit === state.favored },
-    { why: 'patriot of the dominant coalition', keep: (s) => s.card.patriot && s.card.loyalty === dominant },
-    { why: 'prize of the dominant coalition', keep: (s) => prizeOf(s.card) === dominant },
-    { why: 'patriot', keep: (s) => s.card.patriot },
-    { why: 'leveraged', keep: (s) => s.card.impacts.includes('leverage') },
-    { why: 'highest rank', keep: (s, left) => s.card.rank === Math.max(...left.map((o) => o.card.rank)) },
-    { why: 'highest card number', keep: (s, left) => cardNumber(s.card) === Math.max(...left.map((o) => cardNumber(o.card))) },
+    { why: 'a card of an opponent', keep: (s) => s.owner !== me },
+    { why: 'of the favored suit', keep: (s) => s.card.suit === state.favored },
+    { why: 'a patriot of the dominant side', keep: (s) => s.card.patriot && s.card.loyalty === dominant },
+    { why: 'a prize of the dominant side', keep: (s) => prizeOf(s.card) === dominant },
+    { why: 'a patriot', keep: (s) => s.card.patriot },
+    { why: 'it was played with rupees lent by the bank', keep: (s) => s.card.impacts.includes('leverage') },
+    { why: 'the most stars', keep: (s, left) => s.card.rank === Math.max(...left.map((o) => o.card.rank)) },
+    { why: 'the highest card number', keep: (s, left) => cardNumber(s.card) === Math.max(...left.map((o) => cardNumber(o.card))) },
   ]);
 }
 
@@ -293,12 +290,12 @@ export function cleanupDiscard(state: PamirState): { spot: CourtSpot; why: strin
     [
       { why: 'not political', keep: (s) => s.card.suit !== 'political' },
       { why: 'not a patriot', keep: (s) => !s.card.patriot },
-      { why: 'not leveraged', keep: (s) => !s.card.impacts.includes('leverage') },
-      { why: 'most player spies over hers', keep: (s, left) => excess(s) > 0 && excess(s) === Math.max(...left.map(excess)) },
-      { why: 'fewest spies', keep: (s, left) => s.card.spies.length === Math.min(...left.map((o) => o.card.spies.length)) },
-      { why: 'lowest rank', keep: (s, left) => s.card.rank === Math.min(...left.map((o) => o.card.rank)) },
+      { why: 'no rupees lent by the bank', keep: (s) => !s.card.impacts.includes('leverage') },
+      { why: 'the most spies of others on it', keep: (s, left) => excess(s) > 0 && excess(s) === Math.max(...left.map(excess)) },
+      { why: 'the fewest spies on it', keep: (s, left) => s.card.spies.length === Math.min(...left.map((o) => o.card.spies.length)) },
+      { why: 'the fewest stars', keep: (s, left) => s.card.rank === Math.min(...left.map((o) => o.card.rank)) },
       { why: 'not the favored suit', keep: (s) => s.card.suit !== state.favored },
-      { why: 'lowest card number', keep: (s, left) => cardNumber(s.card) === Math.min(...left.map((o) => cardNumber(o.card))) },
+      { why: 'the lowest card number', keep: (s, left) => cardNumber(s.card) === Math.min(...left.map((o) => cardNumber(o.card))) },
     ]
   );
 }

@@ -284,4 +284,39 @@ describe('The Castles of Burgundy Engine', () => {
     expect(state.winnerIds).toEqual(['cob_p_2']);
     expect(state.finalScores![0].playerId).toBe('cob_p_2');
   });
+
+  it('awards a tie to the player with more empty estate spaces', () => {
+    let state = createCobGame(
+      {
+        players: [
+          { name: 'Alice', estateId: 'estate_1' },
+          { name: 'Bob', estateId: 'estate_1' },
+        ],
+        totalPhases: 3,
+      },
+      makeRng(42)
+    );
+    state.phaseIndex = 2;
+    state.roundInPhase = 5;
+    state.turnOrder = ['cob_p_1', 'cob_p_2'];
+    state.currentTurnIndex = 1;
+    for (const p of state.players) {
+      p.vp = 50;
+      p.silverlings = 0;
+      p.workers = 0;
+      p.goodsStorage = [];
+      p.dice.forEach((d) => { d.used = true; });
+    }
+    // Give Bob an extra placed tile so Alice has more empty estate spaces.
+    const extraHex = Object.keys(state.players[0].estateTiles).length;
+    expect(extraHex).toBeGreaterThan(0);
+    state.players[1].estateTiles['0,-2'] = { id: 'extra_tile', category: 'castle' };
+
+    state = endPlayerTurn(state, 'cob_p_2', makeRng(43));
+
+    expect(state.gameOver).toBe(true);
+    expect(state.finalScores![0].totalVp).toBe(state.finalScores![1].totalVp);
+    expect(state.finalScores![0].emptyEstateHexes).toBeGreaterThan(state.finalScores![1].emptyEstateHexes);
+    expect(state.winnerIds).toEqual(['cob_p_1']);
+  });
 });

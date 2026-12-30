@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { TableDialog } from '../../hub/TableDialog';
 import {
   ArrowLeftRight,
@@ -19,11 +19,9 @@ import {
   Swords,
   Trophy,
   Users,
-  Wifi,
   X,
   ZoomIn,
   ZoomOut,
-  Zap,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
@@ -32,14 +30,18 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
-import { generateNumericRoomCode } from '../../hub/lanNetwork';
+import { useKeptMatch } from '../../hub/keptMatch';
+import { useMatchMemory } from '../../hub/partyCoach';
 import { SeedInputRow } from '../../hub/SeedControls';
+import { AwayNote, useHandOver, useTableTurn } from '../../hub/tableCoach';
+import { NextGame } from '../../hub/tableRoom';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import type { GameAppProps } from '../../hub/types';
+import { listNames } from '../../hub/words';
 import { chooseAiAction } from './ai';
 import { DIU_ASSETS, DIU_CARD_ASSETS, DIU_LEADER_ASSETS, DIU_TOKEN_ASSETS } from './assets';
 import {
@@ -69,6 +71,7 @@ import {
   getPlayerConflictStrength,
   previewRevealTotals,
 } from './engine';
+import { DUNE_GUIDE } from './guide';
 import type {
   BoardSpaceId,
   DuneAction,
@@ -103,43 +106,56 @@ const DUNE_HOTKEYS: HotkeySpec[] = [
 
 const DEFAULT_SEATS: SetupPlayerConfig[] = [
   { name: 'You', isAi: false, leaderId: 'muad-dib' },
-  { name: 'Feyd-Rautha AI', isAi: true, leaderId: 'feyd-rautha' },
-  { name: 'Lady Jessica AI', isAi: true, leaderId: 'lady-jessica' },
-  { name: 'Shaddam IV AI', isAi: true, leaderId: 'shaddam-iv' },
+  { name: LEADERS['feyd-rautha'].name, isAi: true, leaderId: 'feyd-rautha' },
+  { name: LEADERS['lady-jessica'].name, isAi: true, leaderId: 'lady-jessica' },
+  { name: LEADERS['shaddam-iv'].name, isAi: true, leaderId: 'shaddam-iv' },
 ];
 
+const GAME = 'dune-imperium-uprising';
+const THEME = 'temple';
+/** What a computer player did has to be read before the next move. */
+const COMPUTER_MS = 1600;
+const COMPUTER_CHOICE_MS = 900;
+
+/** One step of a computer player. A move that is refused gives way to the simplest one that works. */
+function computerStep(s: DuneUprisingState): DuneUprisingState {
+  const playerId = getCurrentActorId(s);
+  if (!playerId || !getPlayer(s, playerId).isAi) return s;
+  const simple: DuneAction[] = [
+    { type: 'RESOLVE_PROMPT', playerId, choiceId: 'skip' }, { type: 'REVEAL_TURN', playerId }, { type: 'END_REVEAL', playerId }, { type: 'PASS_COMBAT', playerId },
+  ];
+  for (const action of [chooseAiAction(s), ...simple]) {
+    try {
+      if (action) return applyAction(s, action);
+    } catch { /* the next one */ }
+  }
+  return s;
+}
+
+/** The first version of the game: for rooms and matches of its own time, and on this device for whoever likes it. */
 export const DuneApp: React.FC<
-  GameAppProps & { /** Opens the six-player team game, optionally in a room. */ onOpenTeams?: (room?: string | null) => void }
-> = ({ initialRoomCode, onBackHome, onOpenTeams }) => {
+  GameAppProps & {
+    initialMatch: DuneUprisingState | null;
+    /** Back to the game as it is now, and into this room. */
+    onOtherVersion: (room: string | null) => void;
+  }
+> = ({ initialRoomCode, initialMatch, onBackHome, onOtherVersion }) => {
   const isPhone = useIsPhone();
   const isTouch = useIsTouch();
 
   // ── Setup & Mode State ──
-  const [setupMode, setSetupMode] = useState<'ai' | 'local' | 'lan'>(
-    initialRoomCode ? 'lan' : 'ai'
-  );
+  const [setupMode, setSetupMode] = useState<'ai' | 'local'>('ai');
   const [playerCount, setPlayerCount] = useState<number>(3);
   const [seatConfigs, setSeatConfigs] = useState<SetupPlayerConfig[]>(DEFAULT_SEATS);
   const [seedInput, setSeedInput] = useState<string>('');
-  const [lanPlayerName, setLanPlayerName] = useState<string>('Atreides Envoy');
-  const [lanJoinCode, setLanJoinCode] = useState<string>(initialRoomCode ?? '');
 
   // ── Active Match State ──
-  const [gameState, setGameState] = useState<DuneUprisingState | null>(null);
+  const [gameState, setGameState] = useState<DuneUprisingState | null>(initialMatch);
   const [selectedCardUid, setSelectedCardUid] = useState<string | null>(null);
   const [selectedSpaceId, setSelectedSpaceId] = useState<BoardSpaceId | null>(null);
   const [hoveredCardDefId, setHoveredCardDefId] = useState<string | null>(null);
   const [marketExpanded, setMarketExpanded] = useState<boolean>(false);
   const [dockTab, setDockTab] = useState<'market' | 'contracts'>('market');
-  const [aiSpeed, setAiSpeed] = useState<'normal' | 'fast' | 'turbo'>(() => {
-    try {
-      const saved = window.localStorage.getItem('bgh-diu-ai-speed');
-      if (saved === 'normal' || saved === 'fast' || saved === 'turbo') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'fast';
-  });
   const [pileViewer, setPileViewer] = useState<'deck' | 'playArea' | 'discard' | null>(null);
   const [focusedSpaceIdx, setFocusedSpaceIdx] = useState<number>(0);
   const [handTucked, setHandTucked] = useState<boolean>(false);
@@ -150,36 +166,33 @@ export const DuneApp: React.FC<
   const [hotkeysOpen, setHotkeysOpen] = useState<boolean>(false);
   const [boardZoom, setBoardZoom] = useState<number>(1);
   const [peekBoard, setPeekBoard] = useState<boolean>(false);
-  const [seenCombatReportId, setSeenCombatReportId] = useState<number>(0);
+  const [seenCombatReportId, setSeenCombatReportId] = useMatchMemory<number>(
+    'bgh.dune.legacy.fight',
+    gameState?.seed ?? 'none',
+    gameState?.lastCombatReport?.id ?? 0
+  );
   const [activeCutsceneId, setActiveCutsceneId] = useState<number | null>(null);
   const [aiToast, setAiToast] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { cutscenesEnabled, setCutscenesEnabled } = useCutscenesPreference('dune-imperium-uprising');
-  const aiToastTimerRef = useRef<number | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled } = useCutscenesPreference(GAME);
 
-  // ── LAN Room Integration ──
+  // ── A room of its own time. The next match there is one of the game as it is now. ──
   const lan = useLanRoom<DuneUprisingState>({
-    gameType: 'dune-imperium-uprising',
+    gameType: GAME,
     initialRoomCode,
     maxPlayers: 4,
     setLocalState: setGameState,
-    onStateSync: (synced, payload) => {
-      // A room code can belong to the six-player game or the printed 1–4 player game, which have their own tables.
-      if (payload.lobby?.settings?.mode === 'six' || payload.lobby?.settings?.mode === 'std') {
-        onOpenTeams?.(payload.roomId);
-        return;
-      }
-      if (synced) {
-        setGameState(synced);
-        setSelectedCardUid(null);
-      }
+    onStateSync: (synced, room) => {
+      if (!synced || 'mode' in synced) return onOtherVersion(room.roomId);
+      setGameState(synced);
+      setSelectedCardUid(null);
     },
   });
   useSeedForOneGame(gameState, lan.roomId, setSeedInput);
-
   const isLanActive = Boolean(lan.roomId);
-  const isLanHost = !isLanActive || lan.lobby?.hostClientId === lan.clientId;
+  const playing = Boolean(gameState) && gameState!.phase !== 'game-over';
+  useKeptMatch(GAME, isLanActive ? null : gameState, { over: !playing, goOn: setGameState, theme: THEME });
 
   // ── Staged Setup Choreography ──
   const setupAnim = useSetupChoreography({
@@ -194,14 +207,20 @@ export const DuneApp: React.FC<
   const currentActor =
     gameState && currentActorId ? getPlayer(gameState, currentActorId) : null;
 
+  // Several people on this device: the table is covered until the next one has it in hand.
+  const people = gameState?.players.filter((p) => !p.isAi) ?? [];
+  const sharedDevice = !isLanActive && people.length > 1;
+  const { holder, cover } = useHandOver(currentActor && !currentActor.isAi ? currentActor : null, sharedDevice && playing, THEME, gameState?.seed ?? 0);
+
   const canActLocally = useMemo(() => {
     if (!gameState || !currentActor || gameState.phase === 'game-over') return false;
     if (currentActor.isAi) return false;
     if (isLanActive) {
       return lan.controlledPlayerId === currentActor.id;
     }
-    return true;
-  }, [gameState, currentActor, isLanActive, lan.controlledPlayerId]);
+    return holder === currentActor.id;
+  }, [gameState, currentActor, isLanActive, lan.controlledPlayerId, holder]);
+  useTableTurn({ mine: canActLocally, online: isLanActive, name: 'Dune' });
 
   // Which player's hand/tableau to display at the bottom
   const perspectivePlayer = useMemo(() => {
@@ -214,11 +233,8 @@ export const DuneApp: React.FC<
     if (humanPlayers.length === 1) {
       return humanPlayers[0]!;
     }
-    if (currentActor && !currentActor.isAi) {
-      return currentActor;
-    }
-    return humanPlayers[0] ?? gameState.players[0]!;
-  }, [gameState, isLanActive, lan.controlledPlayerId, currentActor]);
+    return humanPlayers.find((p) => p.id === holder) ?? humanPlayers[0] ?? gameState.players[0]!;
+  }, [gameState, isLanActive, lan.controlledPlayerId, holder]);
 
   const legalSpacesForSelected = useMemo<BoardSpaceId[]>(() => {
     if (!gameState || !canActLocally || !perspectivePlayer || !selectedCardUid) return [];
@@ -250,11 +266,7 @@ export const DuneApp: React.FC<
         }
       };
 
-      if (isLanActive) {
-        lan.mutateShared((cur) => run(cur));
-      } else {
-        setGameState((prev) => (prev ? run(prev) : prev));
-      }
+      lan.mutateShared(run);
 
       if (action.type === 'SEND_AGENT' || action.type === 'REVEAL_TURN' || action.type === 'END_REVEAL') {
         setSelectedCardUid(null);
@@ -265,7 +277,7 @@ export const DuneApp: React.FC<
         setPeekBoard(false);
       }
     },
-    [isLanActive, lan]
+    [lan]
   );
 
   // ── Trigger Combat Cutscene when a new CombatReport arrives ──
@@ -281,57 +293,23 @@ export const DuneApp: React.FC<
     }
   }, [gameState?.lastCombatReport, seenCombatReportId, cutscenesEnabled]);
 
-  // ── AI Turn Loop (Host-only in LAN, paused during setup waves & combat cutscene) ──
+  // ── Computer players: one device moves them, the host's or another one while the host is gone ──
+  const { mutateShared } = lan;
+  const computerMoves = Boolean(currentActor?.isAi) && playing && lan.runsComputers && !setupAnim.isAnimating && activeCutsceneId === null;
   useEffect(() => {
-    if (!gameState || gameState.phase === 'game-over') return;
-    if (setupAnim.isAnimating) return;
-    if (activeCutsceneId !== null) return;
-    if (!isLanHost) return;
-    if (!currentActor || !currentActor.isAi) return;
+    if (!computerMoves) return;
+    const timer = window.setTimeout(() => mutateShared(computerStep, undefined, true), activePrompt ? COMPUTER_CHOICE_MS : COMPUTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [gameState, computerMoves, activePrompt, mutateShared]);
 
-    let alive = true;
-    const reduced =
-      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const baseMs = reduced ? 80 : aiSpeed === 'turbo' ? 45 : aiSpeed === 'fast' ? 220 : 480;
-    const delayMs = activePrompt ? Math.max(30, Math.round(baseMs * 0.45)) : baseMs;
-
-    const timer = window.setTimeout(() => {
-      if (!alive) return;
-      try {
-        const aiAction = chooseAiAction(gameState);
-        if (!aiAction) return;
-        const next = applyAction(gameState, aiAction);
-        const topLog = next.log[0];
-        const prevTopId = gameState.log[0]?.id ?? 0;
-
-        if (isLanActive) {
-          lan.pushState(next);
-        } else {
-          setGameState(next);
-        }
-
-        if (topLog && topLog.id !== prevTopId && topLog.playerId === currentActor.id) {
-          setAiToast(topLog.text);
-          if (aiToastTimerRef.current !== null) window.clearTimeout(aiToastTimerRef.current);
-          aiToastTimerRef.current = window.setTimeout(() => setAiToast(null), 2400);
-        }
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'AI error');
-      }
-    }, delayMs);
-
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [gameState, setupAnim.isAnimating, activeCutsceneId, isLanHost, currentActor, isLanActive, lan, aiSpeed, activePrompt]);
-
-  // Cleanup AI toast timer on unmount
+  // ── What somebody else has just done ──
+  const news = gameState?.log[0];
   useEffect(() => {
-    return () => {
-      if (aiToastTimerRef.current !== null) window.clearTimeout(aiToastTimerRef.current);
-    };
-  }, []);
+    if (!news?.playerId || news.playerId === perspectivePlayer?.id) return;
+    setAiToast(news.text);
+    const timer = window.setTimeout(() => setAiToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [news?.id]);
 
   // ── Global Capture-Phase Keyboard Hotkeys ──
   useEffect(() => {
@@ -511,6 +489,7 @@ export const DuneApp: React.FC<
     () =>
       seatConfigs.slice(0, playerCount).map((s, idx) => ({
         ...s,
+        name: setupMode === 'local' && s.name === 'You' ? LEADERS[s.leaderId].name : s.name,
         isAi: setupMode === 'local' ? false : idx === 0 ? false : s.isAi,
       })),
     [seatConfigs, playerCount, setupMode]
@@ -531,10 +510,7 @@ export const DuneApp: React.FC<
     setSeatConfigs((prev) => {
       const copy = [...prev];
       const oldLeaderId = copy[idx]!.leaderId;
-      const isDefaultAiName = (name: string, lid: LeaderId) =>
-        name.trim() === `${LEADERS[lid].name} AI` ||
-        name.trim() === `${LEADERS[lid].name.split(' ')[0]} AI` ||
-        name.endsWith(' AI');
+      const isDefaultName = (name: string, lid: LeaderId) => name.trim() === LEADERS[lid].name;
 
       const existingOwner = copy.findIndex((c, i) => i !== idx && c.leaderId === leaderId);
       if (existingOwner >= 0) {
@@ -543,8 +519,8 @@ export const DuneApp: React.FC<
           ...swappedSeat,
           leaderId: oldLeaderId,
           name:
-            swappedSeat.isAi && isDefaultAiName(swappedSeat.name, swappedSeat.leaderId)
-              ? `${LEADERS[oldLeaderId].name} AI`
+            swappedSeat.isAi && isDefaultName(swappedSeat.name, swappedSeat.leaderId)
+              ? LEADERS[oldLeaderId].name
               : swappedSeat.name,
         };
       }
@@ -553,8 +529,8 @@ export const DuneApp: React.FC<
         ...targetSeat,
         leaderId,
         name:
-          targetSeat.isAi && isDefaultAiName(targetSeat.name, oldLeaderId)
-            ? `${LEADERS[leaderId].name} AI`
+          targetSeat.isAi && isDefaultName(targetSeat.name, oldLeaderId)
+            ? LEADERS[leaderId].name
             : targetSeat.name,
       };
       return copy;
@@ -573,45 +549,10 @@ export const DuneApp: React.FC<
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const handleStartLanGame = async () => {
-    if (!lan.lobby) return;
-    const members = lan.lobby.members;
-    const total = Math.max(2, Math.min(4, Math.max(members.length, playerCount)));
-    const usedLeaders = new Set<LeaderId>();
-    const configs: SetupPlayerConfig[] = [];
-    const owners: Record<string, string> = {};
-
-    members.forEach((m, idx) => {
-      const chosen = (m.meta?.leaderId as LeaderId) || LEADER_ORDER[idx]!;
-      const leaderId = usedLeaders.has(chosen)
-        ? LEADER_ORDER.find((l) => !usedLeaders.has(l))!
-        : chosen;
-      usedLeaders.add(leaderId);
-      const pid = `p${idx + 1}`;
-      configs.push({ id: pid, name: m.name || `Player ${idx + 1}`, isAi: false, leaderId });
-      owners[pid] = m.clientId;
-    });
-
-    while (configs.length < total) {
-      const idx = configs.length;
-      const leaderId = LEADER_ORDER.find((l) => !usedLeaders.has(l))!;
-      usedLeaders.add(leaderId);
-      configs.push({
-        id: `p${idx + 1}`,
-        name: `${LEADERS[leaderId].name} AI`,
-        isAi: true,
-        leaderId,
-      });
-    }
-
-    const fresh = createInitialState(configs, seedInput.trim() || undefined);
-    await lan.startGame(fresh, owners);
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  };
-
   const handleResetGame = () => {
     if (isLanActive) {
       void lan.leaveRoom();
+      return onOtherVersion(null);
     }
     setGameState(null);
     setSelectedCardUid(null);
@@ -624,6 +565,7 @@ export const DuneApp: React.FC<
   // RENDER 1: SETUP & LAN LOBBY SCREEN
   // ============================================================================
   if (!gameState) {
+    if (initialRoomCode && !lan.error) return <p role="status" style={{ padding: 24 }}>One moment…</p>;
     return (
       <div
         className="diu-shell diu-setup-shell"
@@ -662,6 +604,7 @@ export const DuneApp: React.FC<
           </div>
 
           <div className="diu-setup-body">
+            {lan.error && <p className="diu-error-banner" role="alert">{lan.error}</p>}
             <div className="diu-mode-tabs" role="tablist">
               <button
                 type="button"
@@ -670,7 +613,7 @@ export const DuneApp: React.FC<
                 className={setupMode === 'ai' ? 'is-active' : ''}
                 onClick={() => setSetupMode('ai')}
               >
-                <Sparkles size={15} /> Solo vs AI
+                <Sparkles size={15} /> Against the computer
               </button>
               <button
                 type="button"
@@ -679,237 +622,117 @@ export const DuneApp: React.FC<
                 className={setupMode === 'local' ? 'is-active' : ''}
                 onClick={() => setSetupMode('local')}
               >
-                <Users size={15} /> Local Hotseat
+                <Users size={15} /> One device for all
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'lan'}
-                className={setupMode === 'lan' ? 'is-active' : ''}
-                onClick={() => setSetupMode('lan')}
-              >
-                <Wifi size={15} /> LAN Multiplayer
+              <button type="button" onClick={() => onOtherVersion(null)}>
+                The game as it is now
               </button>
-              {onOpenTeams && !lan.roomId && (
-                <button type="button" onClick={() => onOpenTeams()}>
-                  <Users size={15} /> Six Players (Teams)
-                </button>
-              )}
             </div>
 
-            {setupMode !== 'lan' ? (
-              <>
-                <div className="diu-setup-controls-row">
-                  <div className="diu-control-group">
-                    <label>Houses Competing</label>
-                    <div className="diu-count-pills">
-                      {[2, 3, 4].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          className={`diu-pill-btn ${playerCount === n ? 'is-active' : ''}`}
-                          onClick={() => setPlayerCount(n)}
-                        >
-                          {n} Players
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="diu-control-group">
-                    <label>Deterministic Match Seed</label>
-                    <SeedInputRow value={seedInput} onChange={setSeedInput} />
-                  </div>
+            <div className="diu-setup-controls-row">
+              <div className="diu-control-group">
+                <label>Players</label>
+                <div className="diu-count-pills">
+                  {[2, 3, 4].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`diu-pill-btn ${playerCount === n ? 'is-active' : ''}`}
+                      onClick={() => setPlayerCount(n)}
+                    >
+                      {n} players
+                    </button>
+                  ))}
                 </div>
+              </div>
+              <div className="diu-control-group">
+                <SeedInputRow value={seedInput} onChange={setSeedInput} />
+              </div>
+            </div>
 
-                <div className="diu-seats-grid">
-                  {activeSeats.map((seat, idx) => {
-                    const leader = LEADERS[seat.leaderId];
-                    return (
-                      <div key={idx} className="diu-seat-card">
-                        <div className="diu-seat-head">
-                          <span className="diu-order-badge">
-                            {idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : '4th'}
-                          </span>
-                          <input
-                            type="text"
-                            className="diu-seat-name-input"
-                            value={seat.name}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSeatConfigs((prev) =>
-                                prev.map((c, i) => (i === idx ? { ...c, name: v } : c))
-                              );
-                            }}
-                          />
-                          {setupMode === 'ai' && idx > 0 && (
-                            <button
-                              type="button"
-                              className="diu-mini-toggle"
-                              onClick={() =>
-                                setSeatConfigs((prev) =>
-                                  prev.map((c, i) => (i === idx ? { ...c, isAi: !c.isAi } : c))
-                                )
-                              }
-                            >
-                              {seat.isAi ? 'AI' : 'Human'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="diu-mini-toggle"
-                            title="Swap Turn Order"
-                            onClick={() => handleSwapSeat(idx)}
-                          >
-                            <ArrowLeftRight size={12} /> Swap
-                          </button>
-                        </div>
-
-                        <div className="diu-seat-leader-preview">
-                          <img src={DIU_LEADER_ASSETS[leader.id]} alt={leader.name} />
-                          <div>
-                            <strong style={{ color: leader.accentColor }}>{leader.name}</strong>
-                            <small>{leader.house}</small>
-                            <p>{leader.passiveText}</p>
-                          </div>
-                        </div>
-
-                        <div className="diu-leader-picker-row">
-                          {LEADER_ORDER.map((lid) => {
-                            const l = LEADERS[lid];
-                            const selected = seat.leaderId === lid;
-                            return (
-                              <button
-                                key={lid}
-                                type="button"
-                                className={`diu-leader-chip ${selected ? 'is-selected' : ''}`}
-                                title={`${l.name} (${l.house})`}
-                                onClick={() => handleChangeLeader(idx, lid)}
-                              >
-                                <img src={DIU_LEADER_ASSETS[lid]} alt={l.name} />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="diu-setup-cta-row">
-                  <button
-                    type="button"
-                    className="diu-btn is-primary is-xl"
-                    onClick={handleStartLocalGame}
-                  >
-                    <Play size={18} /> Launch Uprising on Arrakis
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="diu-lan-panel">
-                {!lan.roomId ? (
-                  <div className="diu-lan-join-grid">
-                    <div className="diu-lan-box">
-                      <h3>Create LAN Room</h3>
-                      <p>Host a synchronized Arrakis match over your local network (AI fills empty seats).</p>
+            <div className="diu-seats-grid">
+              {activeSeats.map((seat, idx) => {
+                const leader = LEADERS[seat.leaderId];
+                return (
+                  <div key={idx} className="diu-seat-card">
+                    <div className="diu-seat-head">
+                      <span className="diu-order-badge">
+                        {idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : '4th'}
+                      </span>
                       <input
                         type="text"
-                        className="diu-input"
-                        placeholder="Your Leader Name"
-                        value={lanPlayerName}
-                        onChange={(e) => setLanPlayerName(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="diu-btn is-primary"
-                        onClick={() => {
-                          const code = generateNumericRoomCode('DUNE', 10, 89);
-                          void lan.createLobby(code, lanPlayerName || 'Host');
+                        className="diu-seat-name-input"
+                        value={seat.name}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSeatConfigs((prev) =>
+                            prev.map((c, i) => (i === idx ? { ...c, name: v } : c))
+                          );
                         }}
-                      >
-                        <Wifi size={15} /> Create Room
-                      </button>
-                    </div>
-                    <div className="diu-lan-box">
-                      <h3>Join Existing Room</h3>
-                      <p>Enter the 4–6 character room code from your host&apos;s screen.</p>
-                      <input
-                        type="text"
-                        className="diu-input"
-                        placeholder="Room Code (e.g. DUNE42)"
-                        value={lanJoinCode}
-                        onChange={(e) => setLanJoinCode(e.target.value.toUpperCase())}
                       />
+                      {setupMode === 'ai' && idx > 0 && (
+                        <button
+                          type="button"
+                          className="diu-mini-toggle"
+                          onClick={() =>
+                            setSeatConfigs((prev) =>
+                              prev.map((c, i) => (i === idx ? { ...c, isAi: !c.isAi } : c))
+                            )
+                          }
+                        >
+                          {seat.isAi ? 'Computer' : 'Person'}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="diu-btn is-accent"
-                        onClick={() =>
-                          void lan.joinRoom(lanJoinCode, lanPlayerName || 'Guest')
-                        }
+                        className="diu-mini-toggle"
+                        title="Change the turn order"
+                        onClick={() => handleSwapSeat(idx)}
                       >
-                        Join LAN Lobby
+                        <ArrowLeftRight size={12} /> Swap
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="diu-lan-lobby-active">
-                    <div className="diu-lan-lobby-head">
-                      <h3>
-                        LAN Room <code>{lan.roomId}</code> ({lan.clientsCount} connected)
-                      </h3>
-                      <button type="button" className="diu-btn" onClick={() => void lan.leaveRoom()}>
-                        Leave Room
-                      </button>
+
+                    <div className="diu-seat-leader-preview">
+                      <img src={DIU_LEADER_ASSETS[leader.id]} alt={leader.name} />
+                      <div>
+                        <strong style={{ color: leader.accentColor }}>{leader.name}</strong>
+                        <small>{leader.house}</small>
+                        <p>{leader.passiveText}</p>
+                      </div>
                     </div>
-                    <div className="diu-lan-members">
-                      {(lan.lobby?.members ?? []).map((m, idx) => {
-                        const isMe = m.clientId === lan.clientId;
-                        const lid = (m.meta?.leaderId as LeaderId) || LEADER_ORDER[idx % LEADER_ORDER.length]!;
+
+                    <div className="diu-leader-picker-row">
+                      {LEADER_ORDER.map((lid) => {
+                        const l = LEADERS[lid];
+                        const selected = seat.leaderId === lid;
                         return (
-                          <div key={m.clientId} className="diu-lan-member-row">
-                            <span className="diu-order-badge">{idx === 0 ? '1st' : `${idx + 1}th`}</span>
-                            <img src={DIU_LEADER_ASSETS[lid]} alt={LEADERS[lid].name} className="diu-rival-avatar" />
-                            <strong>
-                              {m.name} {isMe ? '(You)' : ''}
-                            </strong>
-                            {isMe && (
-                              <select
-                                className="diu-select"
-                                value={lid}
-                                onChange={(e) =>
-                                  void lan.updateMember({
-                                    meta: { ...(m.meta ?? {}), leaderId: e.target.value },
-                                  })
-                                }
-                              >
-                                {LEADER_ORDER.map((id) => (
-                                  <option key={id} value={id}>
-                                    {LEADERS[id].name} ({LEADERS[id].house})
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
+                          <button
+                            key={lid}
+                            type="button"
+                            className={`diu-leader-chip ${selected ? 'is-selected' : ''}`}
+                            title={`${l.name} (${l.house})`}
+                            onClick={() => handleChangeLeader(idx, lid)}
+                          >
+                            <img src={DIU_LEADER_ASSETS[lid]} alt={l.name} />
+                          </button>
                         );
                       })}
                     </div>
-                    {isLanHost && (
-                      <div className="diu-setup-cta-row">
-                        <SeedInputRow value={seedInput} onChange={setSeedInput} />
-                        <button
-                          type="button"
-                          className="diu-btn is-primary is-xl"
-                          onClick={() => void handleStartLanGame()}
-                        >
-                          <Play size={18} /> Start LAN Match
-                        </button>
-                      </div>
-                    )}
                   </div>
-                )}
-                {lan.error && <p className="diu-error-banner">{lan.error}</p>}
-              </div>
-            )}
+                );
+              })}
+            </div>
+
+            <div className="diu-setup-cta-row">
+              <button
+                type="button"
+                className="diu-btn is-primary is-xl"
+                onClick={handleStartLocalGame}
+              >
+                <Play size={18} /> Start the match
+              </button>
+            </div>
           </div>
         </div>
 
@@ -940,43 +763,18 @@ export const DuneApp: React.FC<
       ? getLegalCardsForSpace(gameState, me.id, selectedSpaceId)
       : [];
 
-  // Top Action Ribbon Directive (Never leak RESOLVE banners during AI turns!)
-  const tapWord = isTouch ? 'Tap' : 'Click';
-  let ribbonDirective = '';
-  if (gameState.phase === 'game-over') {
-    const winnerPlayers = gameState.winnerIds.map((id) => getPlayer(gameState, id));
-    const winners = winnerPlayers.map((p) => p.name).join(' & ');
-    const winVerb =
-      winnerPlayers.length > 1
-        ? 'share'
-        : winnerPlayers[0]?.name === 'You'
-          ? 'claim'
-          : 'claims';
-    ribbonDirective = `Match Complete — ${winners} ${winVerb} the Golden Lion Throne!`;
-  } else if (currentActor?.isAi) {
-    ribbonDirective = `AI TURN — ${currentActor.name} (${LEADERS[currentActor.leaderId].name}) is executing strategy…`;
-  } else if (!isMyTurn) {
-    ribbonDirective = `Waiting for ${currentActor?.name ?? 'opponent'}…`;
-  } else if (activePrompt) {
-    ribbonDirective =
-      activePrompt.kind === 'place-spy' && peekBoard
-        ? `You: ${tapWord} any glowing Observation Post on Arrakis to place your Spy`
-        : `You: Resolve ${activePrompt.kind.replace(/-/g, ' ')}`;
-  } else if (gameState.phase === 'combat-intrigues') {
-    ribbonDirective = `Combat Showdown — Play a Combat Intrigue or Pass to resolve "${activeConflict?.name ?? 'Conflict'}"`;
-  } else if (me.hasRevealed) {
-    ribbonDirective = `Reveal Turn — Spend ${me.revealPersuasion} Persuasion in the Imperium Market, then ${tapWord.toLowerCase()} End Reveal`;
-  } else if (selectedCardUid) {
-    const cName = CARDS[me.hand.find((c) => c.uid === selectedCardUid)?.defId ?? '']?.name ?? 'Card';
-    ribbonDirective =
-      legalSpacesForSelected.length > 0
-        ? `You selected ${cName} — ${tapWord} any glowing space (${legalSpacesForSelected.length} legal)${isTouch ? '' : ' or press Enter'}`
-        : `${cName} has no legal Agent spaces right now — Select another card or ${tapWord.toLowerCase()} Reveal Turn`;
-  } else if (me.agentsAvailable > 0) {
-    ribbonDirective = `You: Select a card (1–${me.hand.length}) to send an Agent (${me.agentsAvailable} left), or ${tapWord.toLowerCase()} Reveal Turn`;
-  } else {
-    ribbonDirective = `You: All Agents deployed — ${tapWord} Reveal Turn to score Persuasion & Swords`;
-  }
+  const tapWord = isTouch ? 'tap' : 'click';
+  const pickedName = CARDS[me.hand.find((c) => c.uid === selectedCardUid)?.defId ?? '']?.name ?? 'This card';
+  const winnerNames = gameState.winnerIds.map((id) => getPlayer(gameState, id).name);
+  const directive = gameState.phase === 'game-over'
+    ? `${listNames(winnerNames)} ${winnerNames.length > 1 || winnerNames[0] === 'You' ? 'win' : 'wins'} the match.`
+    : !isMyTurn ? `${currentActor?.name ?? 'Somebody'} is ${activePrompt ? 'choosing' : gameState.phase === 'combat-intrigues' ? 'deciding about the fight' : 'playing'}…`
+    : activePrompt ? (activePrompt.kind === 'place-spy' ? `Put a Spy on a glowing post: ${tapWord} it.` : 'Your choice.')
+    : gameState.phase === 'combat-intrigues' ? 'The fight: play a Combat card, or pass.'
+    : me.hasRevealed ? `Buy cards with your ${me.revealPersuasion} persuasion, then end your turn.`
+    : selectedCardUid ? (legalSpacesForSelected.length > 0 ? `${pickedName}: ${tapWord} a glowing space to send your Agent there.` : `${pickedName} cannot go anywhere now.`)
+    : me.agentsAvailable > 0 ? `Your turn: ${tapWord} a card to send an Agent (${me.agentsAvailable} left), or reveal your hand.`
+    : 'Your Agents are out. Reveal your hand to buy cards.';
 
   const gameMenu = (
     <GameMenu
@@ -987,10 +785,14 @@ export const DuneApp: React.FC<
           ? {
               roomId: lan.roomId,
               connected: lan.connected,
+              unsent: lan.unsent,
               clientsCount: lan.clientsCount,
             }
           : null
       }
+      guide={DUNE_GUIDE}
+      onRules={() => setInspectTarget({ kind: 'guide', tab: 'rules' })}
+      playing={playing}
       infoItems={[
         {
           id: 'leader',
@@ -1006,31 +808,14 @@ export const DuneApp: React.FC<
       actions={[
         {
           id: 'cutscenes',
-          label: `Combat Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
+          label: `Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
           icon: <Flame size={14} />,
-          badge: cutscenesEnabled ? 'ON' : 'OFF',
           keepOpen: true,
           onClick: () => setCutscenesEnabled(!cutscenesEnabled),
         },
         {
-          id: 'ai-speed',
-          label: `AI Speed: ${aiSpeed === 'turbo' ? 'Turbo' : aiSpeed === 'fast' ? 'Fast' : 'Normal'}`,
-          icon: <Zap size={14} />,
-          badge: aiSpeed.toUpperCase(),
-          keepOpen: true,
-          onClick: () => {
-            const next = aiSpeed === 'normal' ? 'fast' : aiSpeed === 'fast' ? 'turbo' : 'normal';
-            setAiSpeed(next);
-            try {
-              window.localStorage.setItem('bgh-diu-ai-speed', next);
-            } catch {
-              // ignore
-            }
-          },
-        },
-        {
           id: 'guide',
-          label: isTouch ? 'Rules & Field Guide' : 'Rules & Field Guide (G)',
+          label: isTouch ? 'All the rules' : 'All the rules (G)',
           icon: <BookOpen size={14} />,
           onClick: () => setInspectTarget({ kind: 'guide', tab: 'rules' }),
         },
@@ -1039,19 +824,28 @@ export const DuneApp: React.FC<
           : [
               {
                 id: 'hotkeys',
-                label: 'Keyboard Hotkeys (?)',
+                label: 'Keys (?)',
                 icon: <Keyboard size={14} />,
                 onClick: () => setHotkeysOpen(true),
               },
             ]),
       ]}
       onNewGame={handleResetGame}
-      newGameLabel={isLanActive ? 'Leave LAN Room' : 'New Match'}
       onBackHome={onBackHome}
     />
   );
 
+  // Before somebody has this device in hand, nobody's cards are on the screen.
+  if (cover && !holder) return cover;
+  const seats = gameState.players.map((p) => ({ id: p.id, name: p.name, standIn: p.standIn }));
+
   return (
+    <>
+    {cover}
+    <AwayNote
+      lan={lan} seats={seats} waitingFor={isMyTurn ? null : currentActorId}
+      onStandIn={(id, on) => lan.mutateShared((now) => applyAction(now, { type: 'STAND_IN', playerId: id, on }), () => true, true)}
+    />
     <div
       className="diu-shell diu-game-shell"
       style={{ backgroundImage: `url(${DIU_ASSETS.tabletopBg})` }}
@@ -1063,7 +857,7 @@ export const DuneApp: React.FC<
           isMyTurn={isMyTurn}
           currentActor={currentActor}
           activePrompt={activePrompt}
-          directive={ribbonDirective}
+          directive={directive}
           actionError={actionError}
           menu={gameMenu}
           onDispatch={dispatchAction}
@@ -1103,7 +897,7 @@ export const DuneApp: React.FC<
         <div className="diu-flow-resources">
           <span className="diu-res-pill is-vp" title="Victory Points (10 to trigger endgame)">
             <Trophy size={14} color="#fbbf24" />
-            <strong>{me.vp}</strong> VP
+            <strong>{me.vp}</strong> points
           </span>
           <span className="diu-res-pill" title="Spice Melange">
             <img src={DIU_TOKEN_ASSETS.spice} alt="Spice" className="diu-hud-tok" />
@@ -1154,7 +948,7 @@ export const DuneApp: React.FC<
             className="diu-actor-dot"
             style={{ background: currentActor?.color ?? '#f5b942' }}
           />
-          <span className="diu-ribbon-text">{ribbonDirective}</span>
+          <span className="diu-ribbon-text">{directive}</span>
           {actionError && <span className="diu-inline-err">{actionError}</span>}
         </div>
 
@@ -1261,7 +1055,7 @@ export const DuneApp: React.FC<
                         {FACTION_META[f].short}
                       </span>
                     ))}
-                    <span className="diu-vp-mini">{p.vp}/10 VP</span>
+                    <span className="diu-vp-mini">{p.vp}/10 points</span>
                   </div>
                   <div className="diu-vp-bar">
                     <div
@@ -1473,7 +1267,7 @@ export const DuneApp: React.FC<
                   </div>
                   <div className="diu-market-meta">
                     <strong>Spice Must Flow</strong>
-                    <span>9P · ★ +1 VP!</span>
+                    <span>9P · ★ +1 point!</span>
                   </div>
                   <div className="diu-market-actions">
                     <button
@@ -2009,7 +1803,7 @@ export const DuneApp: React.FC<
                       <small>{LEADERS[p.leaderId].name}</small>
                     </div>
                     <div className="diu-standing-scores">
-                      <strong>{p.vp} VP</strong>
+                      <strong>{p.vp} points</strong>
                       <span>
                         Spice {p.spice} · Sol {p.solari} · Wtr {p.water}
                       </span>
@@ -2017,14 +1811,7 @@ export const DuneApp: React.FC<
                   </div>
                 ))}
             </div>
-            <div className="diu-victory-actions">
-              <button type="button" className="diu-btn is-primary" onClick={handleResetGame}>
-                Play Again
-              </button>
-              <button type="button" className="diu-btn" onClick={onBackHome}>
-                Back to Hub
-              </button>
-            </div>
+            <NextGame lan={lan} seats={seats} onLocal={handleResetGame} theme={THEME} />
           </div>
         </TableDialog>
       )}
@@ -2251,5 +2038,6 @@ export const DuneApp: React.FC<
         />
       )}
     </div>
+    </>
   );
 };

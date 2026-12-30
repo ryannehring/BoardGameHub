@@ -13,6 +13,7 @@ import {
   placesIn,
   rememberPlace,
   reopenLanLobby,
+  askForNextGame,
   LobbyState,
   RoomSignal,
   RoomSyncPayload,
@@ -26,6 +27,7 @@ import {
   updateLobbySettings,
 } from './lanSync';
 import { getViewModeFromUrl } from './lanNetwork';
+import { aiRunnerDelay } from './aiRunnerDelay';
 import { useRoomMoves, type GameStateSetter } from './useRoomMoves';
 import { isSamePerson } from './words';
 
@@ -33,6 +35,7 @@ import { isSamePerson } from './words';
 const HOST_GONE_MS = 8000;
 /** To send the link to a friend takes a while, too. */
 const HOST_BUSY_MS = 20_000;
+const CLOSED = 'This room has been closed.';
 
 export interface UseLanRoomOptions<TState> {
   gameType: GameType;
@@ -94,6 +97,13 @@ export function useLanRoom<TState>({
 
   const clientId = clientIdRef.current;
 
+  // During a match a message is about one tap. After a while it makes room for the news of the table again.
+  useEffect(() => {
+    if (!error || error.startsWith(CLOSED) || !roomId || phase !== 'playing') return;
+    const timer = window.setTimeout(() => setError(null), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [error, roomId, phase]);
+
   const controlledPlayerId = useMemo<string | null>(() => {
     if (!roomId) return null;
     for (const [pid, ownerCid] of Object.entries(seatOwners)) {
@@ -105,6 +115,8 @@ export function useLanRoom<TState>({
   // The name as typed. It stays on this screen while saving, so letters never wait for the server.
   const typedNameRef = useRef<string | null>(null);
   const serverLobbyRef = useRef<LobbyState | null>(null);
+  // The same for what the host sets. One change is sent after the other, so that a quick second one builds on the first.
+  const settingsRef = useRef<{ chosen: Record<string, unknown>; saving: number; last: Promise<unknown> }>({ chosen: {}, saving: 0, last: Promise.resolve() });
 
   const patchMe = useCallback(
     (lobby: LobbyState | null, patch: Partial<LobbyState['members'][number]>): LobbyState | null =>
@@ -117,6 +129,12 @@ export function useLanRoom<TState>({
     [clientId]
   );
 
+  const asShownHere = useCallback((server: LobbyState | null): LobbyState | null => {
+    const typed = typedNameRef.current;
+    const named = typed === null ? server : patchMe(server, { name: typed });
+    return named && settingsRef.current.saving ? { ...named, settings: { ...named.settings, ...settingsRef.current.chosen } } : named;
+  }, [patchMe]);
+
   const showSnapshot = useCallback(
     (payload: RoomSyncPayload<TState>, isInitialOrStart = false) => {
       setClientsCount(payload.connectedClients || 1);
@@ -124,8 +142,7 @@ export function useLanRoom<TState>({
       serverLobbyRef.current = payload.lobby;
       // Whoever was still typing when the match began finds the name in the next waiting room the way the others see it.
       if (payload.phase === 'playing') typedNameRef.current = null;
-      const typed = typedNameRef.current;
-      setLobby(typed === null ? payload.lobby : patchMe(payload.lobby, { name: typed }));
+      setLobby(asShownHere(payload.lobby));
       setSeatOwners(payload.seatOwners || {});
       onStateSyncRef.current(
         payload.phase === 'playing' ? payload.state : null,
@@ -133,7 +150,7 @@ export function useLanRoom<TState>({
         isInitialOrStart
       );
     },
-    [patchMe]
+    [asShownHere]
   );
 
   const { applySnapshot, enterRoom, mutateShared, unsent, roomInstanceId } = useRoomMoves(
@@ -203,7 +220,7 @@ export function useLanRoom<TState>({
         setAsleep(sleeping.join());
       },
       onStatusChange: (isConn) => setConnected(isConn),
-      onClosed: () => setError('This room has been closed.'),
+      onClosed: () => setError(CLOSED),
       ...(hearSignals && {
         onSignal: (signal: RoomSignal) => {
           if (signal.from !== clientId) onSignalRef.current?.(signal);
@@ -290,7 +307,8 @@ export function useLanRoom<TState>({
     if (roomId && roomInstanceId) sendRoomSignal(roomId, roomInstanceId, { from: clientId, kind, what, count });
   }, [roomId, roomInstanceId, clientId]);
 
-  const createLobby = useCallback(
+  const opening = useRef<Promise<boolean> | null>(null);
+  const openRoom = useCallback(
     async (
       rawCode: string,
       hostName: string,
@@ -311,7 +329,7 @@ export function useLanRoom<TState>({
         settings,
       });
       if (res.error || !res.data) {
-        setError(res.error || 'Failed to create lobby');
+        setError(res.error || 'Could not open the room');
         return false;
       }
       setRoomId(code);
@@ -321,6 +339,11 @@ export function useLanRoom<TState>({
     },
     [clientId, gameType, maxPlayers, enterRoom]
   );
+  /** Both halves of a double tap open the same room and get the same answer. */
+  const createLobby = useCallback((...room: Parameters<typeof openRoom>): Promise<boolean> => {
+    opening.current ??= openRoom(...room).finally(() => { opening.current = null; });
+    return opening.current;
+  }, [openRoom]);
 
   const joinRoom = useCallback(
     async (rawCode: string, playerName: string) => {
@@ -338,7 +361,7 @@ export function useLanRoom<TState>({
       if (existing.phase === 'lobby') {
         const res = await joinLanLobby<TState>(code, clientId, playerName, placesIn(existing.instanceId, clientId, getViewModeFromUrl())[0]);
         if (res.error || !res.data) {
-          setError(res.error || 'Could not join lobby');
+          setError(res.error || 'Could not join the room');
           return false;
         }
         setRoomId(code);
@@ -423,31 +446,43 @@ export function useLanRoom<TState>({
     [roomId, clientId, applySnapshot, flushPendingName, patchMe]
   );
 
+  /** Only what has changed: the room keeps the rest. */
   const updateSettings = useCallback(
     async (
       settings: Record<string, unknown>,
       extra?: { useBlightedIslandCard?: boolean; terrainId?: string }
     ) => {
       if (!roomId) return;
-      const res = await updateLobbySettings<TState>(
+      const now = settingsRef.current;
+      now.chosen = { ...now.chosen, ...settings };
+      now.saving += 1;
+      setLobby((cur) => asShownHere(cur));
+      const save = now.last.then(() => updateLobbySettings<TState>(
         roomId,
         clientId,
         extra?.useBlightedIslandCard,
         extra?.terrainId,
         settings
-      );
-      if (res.error) setError(res.error);
+      ));
+      now.last = save;
+      const res = await save;
+      now.saving -= 1;
+      if (!now.saving) now.chosen = {};
+      if (res.error) {
+        setError(res.error);
+        setLobby(asShownHere(serverLobbyRef.current));
+      }
       else if (res.data) {
         applySnapshot(res.data);
       }
     },
-    [roomId, clientId, applySnapshot]
+    [roomId, clientId, applySnapshot, asShownHere]
   );
 
   const startGame = useCallback(
     async (initialState: TState, owners: Record<string, string>) => {
       if (!roomId) return false;
-      await flushPendingName();
+      await Promise.all([flushPendingName(), settingsRef.current.last]);
       const res = await startLanLobbyGame(roomId, clientId, initialState, owners);
       if (res.error || !res.data) {
         setError(res.error || 'Could not start game');
@@ -467,14 +502,26 @@ export function useLanRoom<TState>({
     else if (res.data) applySnapshot(res.data);
   }, [roomId, clientId, applySnapshot]);
 
+  /** After a match. Once everybody who is still here has said so, they are back in the waiting room. */
+  const playAgain = useCallback(async () => {
+    if (!roomId) return;
+    setError(null);
+    const res = await askForNextGame<TState>(roomId, clientId);
+    if (res.error) setError(res.error);
+    else if (res.data) applySnapshot(res.data);
+  }, [roomId, clientId, applySnapshot]);
+
   const claimSeat = useCallback(
-    async (playerId: string, force = false) => {
-      if (!roomId) return;
+    async (playerId: string, force = false): Promise<boolean> => {
+      if (!roomId) return false;
+      setError(null);
       const res = await claimSeatInGame<TState>(roomId, clientId, playerId, force);
       if (res.error) setError(res.error);
       else if (res.data) {
         applySnapshot(res.data, true);
+        return res.data.seatOwners?.[playerId] === clientId;
       }
+      return false;
     },
     [roomId, clientId, applySnapshot]
   );
@@ -500,18 +547,21 @@ export function useLanRoom<TState>({
       await leaveLanLobby(roomId, clientId);
       if (roomInstanceId) forgetPlace(roomInstanceId, clientId);
     }
+    // In the same step as the room. Otherwise its match would count as one of this device for a moment, and take the place of the one kept here.
+    if (phase === 'playing') setLocalState?.(null);
     setRoomId(null);
     setPhase(null);
     setLobby(null);
     setSeatOwners({});
     setError(null);
     setUrlParams(gameType, null);
-  }, [roomId, roomInstanceId, phase, clientId, gameType]);
+  }, [roomId, roomInstanceId, phase, clientId, gameType, setLocalState]);
 
   const pushState = useCallback((nextState: TState) => {
     if (roomId) mutateShared(() => nextState);
   }, [roomId, mutateShared]);
 
+  const online = connected && !unplugged && !unsent;
   return {
     clientId,
     roomId,
@@ -519,7 +569,7 @@ export function useLanRoom<TState>({
     lobby,
     seatOwners,
     controlledPlayerId,
-    connected: connected && !unplugged && !unsent,
+    connected: online,
     /** Something this player tapped is still waiting on this device. It goes out as soon as there is a connection. */
     unsent,
     clientsCount,
@@ -527,6 +577,14 @@ export function useLanRoom<TState>({
     here: awake,
     /** The device that plays for the computer players has been gone for a while. */
     hostGone,
+    /**
+     * This device moves the computer players: on one device always, in a room the host does. When the host
+     * has gone, one of the other players' devices does it, so that nobody waits for a closed laptop. Without a
+     * connection a device does not do it, because somebody else may be doing it already.
+     */
+    runsComputers: !roomId || (online && (lobby?.hostClientId === clientId || Boolean(lobby && hostGone && aiRunnerDelay({
+      clientId, hostClientId: lobby.hostClientId, hostAsDisplay: Boolean(lobby.hostAsDisplay), seatOwners, hostGone, here: awake,
+    }) === 0))),
     /** A link to a room was opened, and this device is not in that room yet. */
     looking,
     error,
@@ -539,6 +597,7 @@ export function useLanRoom<TState>({
     startGame,
     claimSeat,
     reopenLobby,
+    playAgain,
     leaveRoom,
     pushState,
     mutateShared,

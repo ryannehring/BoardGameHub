@@ -3,6 +3,7 @@ import {
   resolveGameSeed,
   shuffleArray,
 } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import {
   BONUS_7X7_POINTS,
   BUTTON_INCOME_SPACES,
@@ -19,7 +20,6 @@ import {
   AUTOMA_CARD_BY_NUMBER,
   AUTOMA_FILTER_LABEL,
   AUTOMA_SETUP_DISCARDS,
-  ROMAN,
   chooseAutomaPatch,
   describePatchList,
   getAutomaDeck,
@@ -333,15 +333,11 @@ export function getBuyPatchPreview(
   const canAfford = player.buttons >= patch.buttonCost;
   const canFit = hasAnyLegalPlacement(player.grid, patch);
 
-  let disabledReason: string | null = null;
-  if (!canAfford && !canFit) {
-    disabledReason = `Need ${patch.buttonCost} buttons & won't fit`;
-  } else if (!canAfford) {
-    const shortBy = patch.buttonCost - player.buttons;
-    disabledReason = `Need ${shortBy} more button${shortBy === 1 ? '' : 's'}`;
-  } else if (!canFit) {
-    disabledReason = 'No space on quilt';
-  }
+  const disabledReason = !canFit
+    ? 'Does not fit'
+    : canAfford
+    ? null
+    : `${plural(patch.buttonCost - player.buttons, 'button')} short`;
 
   const fromPos = player.timePos;
   const toPos = Math.min(TRACK_LAST_SPACE, fromPos + patch.timeCost);
@@ -467,9 +463,7 @@ export function createInitialState(config: PatchworkSetupConfig): PatchworkState
     };
   }
 
-  const firstPlayerName = startId === 'p1' ? p1.name : p2.name;
-
-  return {
+  const state: PatchworkState = {
     seed,
     phase: 'playing',
     turn: 1,
@@ -486,51 +480,34 @@ export function createInitialState(config: PatchworkSetupConfig): PatchworkState
     tiebreakerUsed: false,
     nextInstanceNum: 1,
     nextEventId: 1,
-    nextLogId: 2,
+    nextLogId: 1,
     lastEvent: null,
     events: [],
-    log: [
-      {
-        id: 1,
-        turn: 1,
-        actorId: null,
-        text: `Quilting begins! Both tailors start with ${STARTING_BUTTONS} buttons. ${firstPlayerName} sits on top at Space 0 and takes the first turn.`,
-        tone: 'normal',
-      },
-    ],
-    lastActionSummary: `${firstPlayerName} starts on top at Space 0.`,
-    lastActorId: null,
-    ...(automa
-      ? {
-          automa,
-          log: [
-            {
-              id: 1,
-              turn: 1,
-              actorId: null,
-              text: `Solo game against ${p2.name} (${automa.deck === 'tactical' ? 'tactical' : 'normal'} deck, level ${ROMAN[automa.level]} ${getAutomaLevel(automa.level).name}). You start with ${STARTING_BUTTONS} buttons and take the first turn; ${p2.name} has no quilt and no buttons. Two Automa cards were discarded unseen. The 7×7 marker button sits on Space ${automa.bonusMarkerSpace}.`,
-              tone: 'normal' as const,
-            },
-          ],
-          lastActionSummary: `You take the first turn against ${p2.name}.`,
-        }
-      : {}),
+    log: [],
+    ...(automa ? { automa } : {}),
+  };
+  return {
+    ...state,
+    ...appendLog(
+      state,
+      state.players[startId],
+      automa
+        ? `went first with ${STARTING_BUTTONS} buttons. ${p2.name} has no cloth: its cards tell it what to do.`
+        : `went first. Both started with ${STARTING_BUTTONS} buttons.`
+    ),
   };
 }
 
+/** Writes down what `player` has done. The computer that stands in for somebody is told apart from them. */
 function appendLog(
-  logs: LogEntry[],
-  nextLogId: number,
-  turn: number,
-  actorId: PlayerId | null,
+  { log, nextLogId, turn }: PatchworkState,
+  player: PlayerState,
   text: string,
-  tone: LogEntry['tone'] = 'normal'
-): { log: LogEntry[]; nextLogId: number } {
-  const entry: LogEntry = { id: nextLogId, turn, actorId, text, tone };
-  return {
-    log: [...logs, entry],
-    nextLogId: nextLogId + 1,
-  };
+  tone: LogEntry['tone'] = 'normal',
+  by: LogEntry['by'] = player.standIn ? 'computer' : undefined
+): Pick<PatchworkState, 'log' | 'nextLogId'> {
+  const entry: LogEntry = { id: nextLogId, turn, actorId: player.id, name: player.name, text, tone };
+  return { log: [...log, by ? { ...entry, by } : entry], nextLogId: nextLogId + 1 };
 }
 
 function pushEvent(
@@ -570,38 +547,7 @@ function finalizeOrAdvanceTurn(draft: PatchworkState): PatchworkState {
       winnerId = draft.firstToFinishId ?? 'p1';
     }
 
-    const winner = draft.players[winnerId];
-    const tieText = tiebreakerUsed
-      ? ` (wins tiebreaker by reaching Space 53 first)`
-      : '';
-    const describeSeat = (pl: PlayerState, sc: ScoreBreakdown): string => {
-      if (!sc.automa) {
-        return `${pl.name}: ${sc.finalScore} pts (${sc.buttons} buttons${sc.sevenBySevenBonus ? ' + 7 bonus' : ''} − ${sc.emptyPenalty} for ${sc.emptySpaces} empty)`;
-      }
-      const parts = [`7×7 tile ${sc.sevenBySevenBonus}`];
-      const lvl = getAutomaLevel(sc.automa.level);
-      if (lvl.scoresButtons) parts.push(`${sc.automa.buttonPoints} buttons`);
-      if (lvl.scoresPatchesWithButtons) parts.push(`${sc.automa.patchPoints} patches with buttons`);
-      if (lvl.scoresButtonsOnPatches) parts.push(`${sc.automa.patchButtonPoints} buttons on patches`);
-      return `${pl.name} (level ${ROMAN[sc.automa.level]}): ${sc.finalScore} pts (${parts.join(' + ')})`;
-    };
-    const logRes = draft.automa
-      ? appendLog(
-          draft.log,
-          draft.nextLogId,
-          draft.turn,
-          winnerId,
-          `Final Scoring! ${describeSeat(p1, s1)} vs ${describeSeat(p2, s2)}. ${winner.name} win${winnerId === 'p1' && p1.name === 'You' ? '' : 's'}${tieText}!`,
-          'victory'
-        )
-      : appendLog(
-      draft.log,
-      draft.nextLogId,
-      draft.turn,
-      winnerId,
-      `Final Scoring! ${p1.name}: ${s1.finalScore} pts (${s1.buttons} buttons${s1.sevenBySevenBonus ? ' + 7 bonus' : ''} − ${s1.emptyPenalty} for ${s1.emptySpaces} empty) vs ${p2.name}: ${s2.finalScore} pts (${s2.buttons} buttons${s2.sevenBySevenBonus ? ' + 7 bonus' : ''} − ${s2.emptyPenalty} for ${s2.emptySpaces} empty). ${winner.name} wins${tieText}!`,
-      'victory'
-    );
+    const points = winnerId === 'p1' ? [s1.finalScore, s2.finalScore] : [s2.finalScore, s1.finalScore];
     const evRes = pushEvent(draft.events, draft.nextEventId, {
       kind: 'game-finished',
       winnerId,
@@ -616,12 +562,15 @@ function finalizeOrAdvanceTurn(draft: PatchworkState): PatchworkState {
       winnerId,
       tiebreakerUsed,
       pendingPrompt: null,
-      log: logRes.log,
-      nextLogId: logRes.nextLogId,
-      events: evRes.events,
-      lastEvent: evRes.lastEvent,
-      nextEventId: evRes.nextEventId,
-      lastActionSummary: `${winner.name} wins the quilt duel (${s1.finalScore} to ${s2.finalScore})!`,
+      ...appendLog(
+        draft,
+        draft.players[winnerId],
+        tiebreakerUsed
+          ? `won the tie at ${points[0]} points, by getting to the last space first.`
+          : `won with ${points[0]} to ${points[1]} points.`,
+        'victory'
+      ),
+      ...evRes,
     };
   }
 
@@ -653,14 +602,6 @@ function checkSevenBySevenAward(
     sevenBySevenAnchor: anchor,
   };
 
-  const logRes = appendLog(
-    draft.log,
-    draft.nextLogId,
-    draft.turn,
-    playerId,
-    `${player.name} completed a 7×7 filled square and claimed the +${BONUS_7X7_POINTS} Button Special Bonus Tile!`,
-    'bonus'
-  );
   const evRes = pushEvent(draft.events, draft.nextEventId, {
     kind: 'seven-by-seven',
     playerId,
@@ -674,11 +615,8 @@ function checkSevenBySevenAward(
     sevenBySevenClaimedBy: playerId,
     // Automa rules: once you cover a 7×7 square, the marker button leaves the time board.
     ...(draft.automa ? { automa: { ...draft.automa, bonusMarkerSpace: null } } : {}),
-    log: logRes.log,
-    nextLogId: logRes.nextLogId,
-    events: evRes.events,
-    lastEvent: evRes.lastEvent,
-    nextEventId: evRes.nextEventId,
+    ...appendLog(draft, player, `filled a square of 7 by 7 first: ${BONUS_7X7_POINTS} points.`, 'bonus'),
+    ...evRes,
   };
 }
 
@@ -723,14 +661,6 @@ function resolveMovement(
         buttons: player.buttons + incomeEarned,
         totalIncomeEarned: player.totalIncomeEarned + incomeEarned,
       };
-      const logRes = appendLog(
-        next.log,
-        next.nextLogId,
-        next.turn,
-        playerId,
-        `${player.name} crossed ${incomeCrossed.length === 1 ? `Button Income #${BUTTON_INCOME_SPACES.indexOf(incomeCrossed[0]) + 1}` : `${incomeCrossed.length} Button Income markers`} and collected +${incomeEarned} button${incomeEarned === 1 ? '' : 's'} (now ${player.buttons}).`,
-        'income'
-      );
       const evRes = pushEvent(next.events, next.nextEventId, {
         kind: 'income-harvest',
         playerId,
@@ -742,26 +672,16 @@ function resolveMovement(
       next = {
         ...next,
         players: { ...next.players, [playerId]: player },
-        log: logRes.log,
-        nextLogId: logRes.nextLogId,
-        events: evRes.events,
-        lastEvent: evRes.lastEvent,
-        nextEventId: evRes.nextEventId,
+        ...appendLog(
+          next,
+          player,
+          `got ${plural(incomeEarned, 'button')} at ${incomeCrossed.length === 1 ? 'the blue button' : `${incomeCrossed.length} blue buttons`}.`,
+          'income'
+        ),
+        ...evRes,
       };
     } else {
-      const logRes = appendLog(
-        next.log,
-        next.nextLogId,
-        next.turn,
-        playerId,
-        `${player.name} crossed a Button Income marker (0 button income on quilt).`,
-        'normal'
-      );
-      next = {
-        ...next,
-        log: logRes.log,
-        nextLogId: logRes.nextLogId,
-      };
+      next = { ...next, ...appendLog(next, player, 'passed a blue button with no buttons sewn on yet.', 'income') };
     }
   }
 
@@ -776,15 +696,7 @@ function resolveMovement(
     const hasEmpty = countEmptySpaces(player.grid) > 0;
 
     if (hasEmpty) {
-      const logRes = appendLog(
-        next.log,
-        next.nextLogId,
-        next.turn,
-        playerId,
-        `${player.name} claimed ${leatherCrossed.length === 1 ? `the 1×1 Special Leather Patch at Space ${leatherCrossed[0]}` : `${leatherCrossed.length} Special Leather Patches (Spaces ${leatherCrossed.join(', ')})`} — stitch onto quilt!`,
-        'leather'
-      );
-      next = {
+      return {
         ...next,
         claimedLeatherSpaces: newClaimed,
         pendingPrompt: {
@@ -793,30 +705,53 @@ function resolveMovement(
           trackSpace: leatherCrossed[0],
           remainingSpaces: leatherCrossed.slice(1),
         },
-        log: logRes.log,
-        nextLogId: logRes.nextLogId,
-        lastActionSummary: `${player.name} claimed a 1×1 Special Leather Patch at Space ${leatherCrossed[0]}.`,
-      };
-      return next;
-    } else {
-      const logRes = appendLog(
-        next.log,
-        next.nextLogId,
-        next.turn,
-        playerId,
-        `${player.name} passed Space ${leatherCrossed.join(', ')}, but their 9×9 quilt is already completely full!`,
-        'normal'
-      );
-      next = {
-        ...next,
-        claimedLeatherSpaces: newClaimed,
-        log: logRes.log,
-        nextLogId: logRes.nextLogId,
+        ...appendLog(
+          next,
+          player,
+          leatherCrossed.length === 1
+            ? 'got a free patch at the brown square.'
+            : `got ${leatherCrossed.length} free patches at the brown squares.`,
+          'leather'
+        ),
       };
     }
+    next = {
+      ...next,
+      claimedLeatherSpaces: newClaimed,
+      ...appendLog(next, player, 'passed a brown square with no empty square left for the free patch.', 'leather'),
+    };
   }
 
   return finalizeOrAdvanceTurn(next);
+}
+
+/** Who plays a seat can change at any time, also in the middle of a turn. The match itself stays as it is. */
+function changeSeat(
+  state: PatchworkState,
+  action: Extract<PatchworkAction, { type: 'STAND_IN' | 'TAKE_OVER' }>
+): PatchworkState {
+  const before = state.players[action.playerId];
+  // The Automa plays by rules of its own, so nobody can play on for it.
+  if (isAutomaSeat(state, action.playerId)) return state;
+  let seat: PlayerState;
+  let text: string;
+  if (action.type === 'TAKE_OVER') {
+    if (!before.ai) return state;
+    const other = state.players[getOpponentId(before.id)].name;
+    const wanted = action.name.trim() || before.name;
+    const name = distinctNames([other, wanted])[1];
+    seat = { ...before, name, ai: false, standIn: undefined };
+    text = name !== wanted ? `took over from ${before.name} as ${name}.` : `took over from ${before.name}.`;
+  } else {
+    if (action.on ? before.ai : !before.standIn) return state;
+    seat = { ...before, ai: action.on, standIn: action.on || undefined };
+    text = action.on ? 'went away, so the computer plays on.' : 'came back to the table.';
+  }
+  return {
+    ...state,
+    players: { ...state.players, [seat.id]: seat },
+    ...appendLog(state, seat, text, 'normal', 'seat'),
+  };
 }
 
 /**
@@ -827,6 +762,7 @@ export function applyAction(
   action: PatchworkAction
 ): PatchworkState {
   if (state.phase !== 'playing') return state;
+  if (action.type === 'STAND_IN' || action.type === 'TAKE_OVER') return changeSeat(state, action);
 
   if (action.type === 'PLACE_LEATHER') {
     const prompt = state.pendingPrompt;
@@ -853,6 +789,7 @@ export function applyAction(
       pattern: LEATHER_PATCH_VISUAL.pattern,
       buttonIncome: 0,
       placedOnTurn: state.turn,
+      slot: prompt.trackSpace,
     };
 
     const updatedPlayer: PlayerState = {
@@ -862,15 +799,6 @@ export function applyAction(
       leatherPatchesTaken: player.leatherPatchesTaken + 1,
     };
 
-    const coordLabel = `${String.fromCharCode(65 + col)}${row + 1}`;
-    const logRes = appendLog(
-      state.log,
-      state.nextLogId,
-      state.turn,
-      action.playerId,
-      `${player.name} stitched the 1×1 Leather Patch (Space ${prompt.trackSpace}) onto square ${coordLabel}.`,
-      'leather'
-    );
     const evRes = pushEvent(state.events, state.nextEventId, {
       kind: 'leather-claimed',
       playerId: action.playerId,
@@ -882,13 +810,8 @@ export function applyAction(
       ...state,
       players: { ...state.players, [action.playerId]: updatedPlayer },
       nextInstanceNum: state.nextInstanceNum + 1,
-      log: logRes.log,
-      nextLogId: logRes.nextLogId,
-      events: evRes.events,
-      lastEvent: evRes.lastEvent,
-      nextEventId: evRes.nextEventId,
-      lastActionSummary: `${player.name} stitched a 1×1 Leather Patch at ${coordLabel}.`,
-      lastActorId: action.playerId,
+      ...appendLog(state, player, 'put the free patch on an empty square.', 'leather'),
+      ...evRes,
     };
 
     // A leather patch CAN complete the 7x7 Special Bonus Tile!
@@ -946,23 +869,10 @@ export function applyAction(
       advancesTaken: player.advancesTaken + 1,
     };
 
-    const summary = `${player.name} advanced ${steps} space${steps === 1 ? '' : 's'} (${fromPos} → ${toPos}) for +${steps} button${steps === 1 ? '' : 's'}.`;
-    const logRes = appendLog(
-      state.log,
-      state.nextLogId,
-      state.turn,
-      action.playerId,
-      summary,
-      'normal'
-    );
-
     const draft: PatchworkState = {
       ...state,
       players: { ...state.players, [action.playerId]: updatedPlayer },
-      log: logRes.log,
-      nextLogId: logRes.nextLogId,
-      lastActionSummary: summary,
-      lastActorId: action.playerId,
+      ...appendLog(state, player, `advanced ${plural(steps, 'space')} and got ${plural(steps, 'button')}.`),
     };
 
     return resolveMovement(draft, action.playerId, fromPos, toPos);
@@ -1004,6 +914,7 @@ export function applyAction(
       pattern: patch.pattern,
       buttonIncome: patch.buttonIncome,
       placedOnTurn: state.turn,
+      slot: circleIndex,
     };
 
     const updatedPlayer: PlayerState = {
@@ -1023,29 +934,14 @@ export function applyAction(
 
     const fromPos = player.timePos;
     const toPos = Math.min(TRACK_LAST_SPACE, fromPos + patch.timeCost);
-    const coordLabel = `${String.fromCharCode(65 + col)}${row + 1}`;
-    const incomeNote =
-      patch.buttonIncome > 0 ? `, +${patch.buttonIncome} income` : '';
-    const summary = `${player.name} stitched ${patch.name} (${patch.cells.length} sq, −${patch.buttonCost} btn, +${patch.timeCost} time${incomeNote}) at ${coordLabel}.`;
-
-    const logRes = appendLog(
-      state.log,
-      state.nextLogId,
-      state.turn,
-      action.playerId,
-      summary,
-      'normal'
-    );
+    const price = patch.buttonCost > 0 ? plural(patch.buttonCost, 'button') : 'nothing';
 
     let draft: PatchworkState = {
       ...state,
       players: { ...state.players, [action.playerId]: updatedPlayer },
       circle: nextCircle,
       nextInstanceNum: state.nextInstanceNum + 1,
-      log: logRes.log,
-      nextLogId: logRes.nextLogId,
-      lastActionSummary: summary,
-      lastActorId: action.playerId,
+      ...appendLog(state, player, `bought ${patch.name} for ${price} and moved ${plural(toPos - fromPos, 'space')}.`),
     };
 
     // Check 7x7 Special Bonus Tile immediately upon placing patch
@@ -1207,22 +1103,6 @@ function resolveAutomaTurn(state: PatchworkState): PatchworkState {
     };
   }
 
-  const chosenPatch = chosenPatchId ? PATCH_BY_ID[chosenPatchId] : null;
-  const moveText = chosenPatch
-    ? `takes ${chosenPatch.name} (${chosenPatch.cells.length} sq, ${plural(chosenPatch.buttonIncome, 'button')}, ${chosenPatch.timeCost} time) onto its ${pile === 'buttons' ? 'pile with buttons' : 'pile without buttons'} and moves ${fromPos} → ${toPos}`
-    : `passes ${fromPos} → ${toPos} (no buttons for passing)`;
-  const summary = `${bot.name} ${moveText}.`;
-  const lastStep = [...choice.steps].reverse().find((st) => !st.skipped);
-  const shortWhy =
-    choice.outcome === 'pass'
-      ? "it can't afford any"
-      : choice.outcome === 'single'
-      ? 'the only one it can afford'
-      : lastStep
-      ? AUTOMA_FILTER_LABEL[lastStep.filter].toLowerCase()
-      : 'its filters';
-  const toastText = `${bot.name} · card #${card.number} (${plural(card.buttons, 'button')}): ${chosenPatch ? `takes ${chosenPatch.name} (${shortWhy}) → pile ${pile === 'buttons' ? 'with' : 'without'} buttons` : `passes, ${shortWhy}`} · ${fromPos} → ${toPos}${incomeEarned > 0 ? ` · +${incomeEarned} income` : ''}.`;
-
   const decision: AutomaDecision = {
     turn: state.turn,
     cardNumber,
@@ -1252,21 +1132,17 @@ function resolveAutomaTurn(state: PatchworkState): PatchworkState {
     claimedLeatherSpaces: [...state.claimedLeatherSpaces, ...leatherCrossed],
     sevenBySevenClaimedBy: claimedBonus ? automaId : state.sevenBySevenClaimedBy,
     automa,
-    lastActionSummary: toastText,
-    lastActorId: automaId,
   };
 
   const log = (text: string, tone: LogEntry['tone'] = 'normal') => {
-    const res = appendLog(next.log, next.nextLogId, next.turn, automaId, text, tone);
-    next = { ...next, log: res.log, nextLogId: res.nextLogId };
+    next = { ...next, ...appendLog(next, bot, text, tone) };
   };
 
-  log(`${bot.name} reveals ${reason} ${summary.replace(`${bot.name} `, 'It ')}`);
+  const took = chosenPatchId ? `took ${PATCH_BY_ID[chosenPatchId].name}` : 'could not pay for any of the three';
+  log(`turned over a card with ${plural(card.buttons, 'button')}, ${took} and moved ${plural(toPos - fromPos, 'space')}.`);
   if (incomeCrossed.length > 0) {
-    log(
-      `${bot.name} crossed ${incomeCrossed.length === 1 ? 'a Button Income marker' : `${incomeCrossed.length} Button Income markers`}: card #${card.number} pays +${card.income} each, +${incomeEarned} (now ${updatedBot.buttons}).`,
-      incomeEarned > 0 ? 'income' : 'normal'
-    );
+    const where = incomeCrossed.length === 1 ? 'the blue button' : `${incomeCrossed.length} blue buttons`;
+    log(`got ${incomeEarned > 0 ? plural(incomeEarned, 'button') : 'nothing'} at ${where}.`, 'income');
     if (incomeEarned > 0) {
       const ev = pushEvent(next.events, next.nextEventId, {
         kind: 'income-harvest',
@@ -1276,32 +1152,29 @@ function resolveAutomaTurn(state: PatchworkState): PatchworkState {
         totalButtons: updatedBot.buttons,
         turn: next.turn,
       });
-      next = { ...next, events: ev.events, lastEvent: ev.lastEvent, nextEventId: ev.nextEventId };
+      next = { ...next, ...ev };
     }
   }
   if (leatherCrossed.length > 0) {
     log(
-      `${bot.name} passed ${leatherCrossed.length === 1 ? `the leather patch on Space ${leatherCrossed[0]}` : `the leather patches on Spaces ${leatherCrossed.join(', ')}`} and adds ${leatherCrossed.length === 1 ? 'it' : 'them'} to its pile without buttons.`,
+      leatherCrossed.length === 1
+        ? 'took the free patch at the brown square.'
+        : `took ${leatherCrossed.length} free patches at the brown squares.`,
       'leather'
     );
   }
-  if (reachesMarker && marker !== null) {
-    if (claimedBonus) {
-      log(
-        `${bot.name} reached the 7×7 marker on Space ${marker} and takes the 7×7 special tile (+${BONUS_7X7_POINTS} pts).`,
-        'bonus'
-      );
-      const ev = pushEvent(next.events, next.nextEventId, {
-        kind: 'automa-bonus',
-        playerId: automaId,
-        markerSpace: marker,
-        turn: next.turn,
-      });
-      next = { ...next, events: ev.events, lastEvent: ev.lastEvent, nextEventId: ev.nextEventId };
-    }
+  if (reachesMarker && marker !== null && claimedBonus) {
+    log(`got to the red rosette first: ${BONUS_7X7_POINTS} points for 7 by 7.`, 'bonus');
+    const ev = pushEvent(next.events, next.nextEventId, {
+      kind: 'automa-bonus',
+      playerId: automaId,
+      markerSpace: marker,
+      turn: next.turn,
+    });
+    next = { ...next, ...ev };
   }
   if (automa.reshuffles > automa0.reshuffles) {
-    log(`The Automa deck ran out: all 12 cards were shuffled into a new deck.`);
+    log('had used all its cards, so all 12 were shuffled again.');
   }
 
   return finalizeOrAdvanceTurn(next);

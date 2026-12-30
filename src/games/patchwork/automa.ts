@@ -5,6 +5,7 @@
  * Every number below was read off the printed card faces (24 Automa cards, two decks) and the
  * four-page English rules sheet. Pure data + pure decision helpers: no React, no randomness.
  */
+import { listNames } from '../../hub/words';
 import { TRACK_LAST_SPACE, PATCH_BY_ID } from './data';
 import type {
   AutomaDeckKind,
@@ -100,22 +101,32 @@ export function getAutomaLevel(level: AutomaLevel): AutomaLevelDef {
   return AUTOMA_LEVELS[level - 1] ?? AUTOMA_LEVELS[0];
 }
 
+/** "the 7 by 7, its buttons and 1 for each patch with buttons" */
+export function automaScores({ scoresButtons, scoresPatchesWithButtons, scoresButtonsOnPatches }: AutomaLevelDef): string {
+  return listNames([
+    'the 7 by 7',
+    ...(scoresButtons ? ['its buttons'] : []),
+    ...(scoresPatchesWithButtons ? ['1 for each patch with buttons'] : []),
+    ...(scoresButtonsOnPatches ? ['1 for each button on its patches'] : []),
+  ]);
+}
+
 export function getAutomaMarkerSpace(level: AutomaLevel): number {
   return TRACK_LAST_SPACE - getAutomaLevel(level).spacesFromEnd;
 }
 
 export const AUTOMA_FILTER_LABEL: Record<AutomaFilter, string> = {
-  time: 'Does not pass you',
+  time: 'Stays behind you',
   buttons: 'Most buttons',
-  size: 'Largest',
-  neutral: 'Furthest from spool',
+  size: 'Most squares',
+  neutral: 'Last in the row',
 };
 
 export const AUTOMA_FILTER_TEXT: Record<AutomaFilter, string> = {
-  time: "Takes the patch that costs so little time that Automa's time token will not overtake yours.",
-  buttons: 'Takes the patch with the most buttons.',
-  size: 'Takes the largest patch.',
-  neutral: 'Takes the patch furthest from the neutral token.',
+  time: 'its token does not pass yours.',
+  buttons: 'the patch with the most buttons sewn on.',
+  size: 'the patch that covers the most squares.',
+  neutral: 'of the three patches on offer, the one that comes last.',
 };
 
 export interface AutomaChoiceInput {

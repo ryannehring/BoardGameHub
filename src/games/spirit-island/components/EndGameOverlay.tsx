@@ -1,143 +1,112 @@
-import React from 'react';
-import { Award, BookOpen, RotateCcw, Skull, X } from 'lucide-react';
-import { GameState } from '../engine/types';
-import { victoryText } from '../tableRules';
-import { ALL_ELEMENTS } from '../engine/types';
+import { BookOpen, Eye, Undo2, X } from 'lucide-react';
+import { ALL_ELEMENTS, type GameState } from '../engine/types';
+import { SPIRITS } from '../engine/spirits';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
+import { endStory } from '../story';
+import { ROMAN, victoryText } from '../tableRules';
 import { ElementIcon } from './ElementIcon';
 import { RulesInPlay } from './RulesInPlay';
+import { SpiritPortrait } from './SpiritPortrait';
 import { TableDialog } from './TableDialog';
+import './endGame.css';
+
+const TOK = SPIRIT_ISLAND_DELUXE_ASSETS.tokens;
 
 interface EndGameOverlayProps {
   state: GameState;
-  onNewGame: () => void;
+  tv: boolean;
+  /** Down to a small button, so that the island can be seen. */
+  peeking: boolean;
+  onPeek: (on: boolean) => void;
+  /** What comes after this game. */
+  next: React.ReactNode;
 }
 
-export const EndGameOverlay: React.FC<EndGameOverlayProps> = ({
-  state,
-  onNewGame,
-}) => {
-  if (!state.winner) return null;
-  const isWin = state.winner === 'spirits';
-
-  return (
-    <TableDialog label={isWin ? 'Victory for the spirits' : 'The island has fallen'} maxWidth={520}>
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ marginBottom: 10 }}>
-          {isWin ? (
-            <Award size={48} color="#34d399" />
-          ) : (
-            <Skull size={48} color="#f43f5e" />
-          )}
-        </div>
-        <h2
-          className="modal-title"
-          style={{
-            fontSize: 28,
-            color: isWin ? '#6ee7b7' : '#fda4af',
-          }}
-        >
-          {isWin ? 'VICTORY FOR THE SPIRITS!' : 'THE ISLAND HAS FALLEN'}
-        </h2>
-        <p className="modal-subtitle" style={{ fontSize: 14 }}>
-          {state.winLossReason}
-        </p>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            gap: 10,
-            marginBottom: 20,
-          }}
-        >
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Turns Survived</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-bright)' }}>
-              {state.turn}
-            </div>
-          </div>
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Terror Level</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc' }}>
-              Level {state.terrorLevel}
-            </div>
-          </div>
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Invaders Destroyed</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#38bdf8' }}>
-              {state.stats.invadersDestroyed}
-            </div>
-          </div>
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total Fear Generated</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#e9d5ff' }}>
-              {state.totalFearGenerated}
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ padding: '10px 26px', fontSize: 14 }}
-          onClick={onNewGame}
-        >
-          <RotateCcw size={15} /> Play Again
-        </button>
-      </div>
-    </TableDialog>
-  );
-};
+/** Won or lost, and why, for people who have played it for the first time. */
+export function EndGameOverlay({ state, tv, peeking, onPeek, next }: EndGameOverlayProps) {
+  const story = endStory(state);
+  if (!story) return null;
+  if (peeking) return <div className="si-clash-peek-bar">
+    <span className="si-clash-peek-label"><strong>{story.title}</strong></span>
+    <button type="button" className="si-clash-btn is-primary" onClick={() => onPeek(false)}><Undo2 size={15} /> Back to the result</button>
+  </div>;
+  const won = state.winner === 'spirits';
+  return <TableDialog label={story.title} className="si-end" onDismiss={() => onPeek(true)}>
+    <div className="si-end-page" data-won={won} data-tv={tv || undefined}>
+      <div className="si-end-spirits">{state.players.map(player => <figure key={player.id} style={{ '--spirit-color': player.color } as React.CSSProperties}>
+        <SpiritPortrait id={player.spiritId} />
+        <figcaption><b>{player.name}</b><small>{SPIRITS[player.spiritId].name}</small></figcaption>
+      </figure>)}</div>
+      <h2>{story.title}</h2>
+      <p>{story.text}</p>
+      <ul>
+        <li><b>{state.turn}</b> {state.turn === 1 ? 'turn' : 'turns'}</li>
+        <li><img src={TOK.town} alt="" /><b>{state.stats.invadersDestroyed}</b> Invaders destroyed</li>
+        <li><img src={TOK.fear} alt="" /><b>{state.totalFearGenerated}</b> Fear, Terror Level {ROMAN[state.terrorLevel]}</li>
+        <li><img src={TOK.blight} alt="" /><b>{Object.values(state.lands).reduce((sum, land) => sum + land.blight, 0)}</b> Blight on the island</li>
+      </ul>
+      {next}
+      <button type="button" className="si-end-look" onClick={() => onPeek(true)}><Eye size="1.1em" /> Look at the island</button>
+    </div>
+  </TableDialog>;
+}
 
 interface RulesHelpModalProps {
   open: boolean;
-  state: GameState;
+  /** Null before a game: then the rules of the plain game. */
+  state: GameState | null;
   onClose: () => void;
 }
 
-export const RulesHelpModal: React.FC<RulesHelpModalProps> = ({
-  open,
-  state,
-  onClose,
-}) => {
+export function RulesHelpModal({ open, state, onClose }: RulesHelpModalProps) {
   if (!open) return null;
-
-  return (
-    <TableDialog label="Spirit Island Quick Rules" onDismiss={onClose} maxWidth={650}>
-      <div className="si-rules-heading">
-        <h2 className="modal-title"><BookOpen size={20} /> Spirit Island Quick Rules</h2>
-        <button type="button" className="btn btn-ghost" aria-label="Close rules" onClick={onClose}><X size={17} /></button>
-      </div>
-      <div className="si-table-guide">
-        <RulesInPlay state={state} />
-        <section>
-          <h3>Your hand</h3>
-          <p>Select a card face to read it. The number at the upper left is its Energy cost. The symbols down the side are the elements it grants while in play. Look below the illustration for speed, range, and target.</p>
-          <div className="si-guide-elements">{ALL_ELEMENTS.map(element =>
-            <ElementIcon key={element} element={element} size={22} showLabel />)}</div>
-        </section>
-        <section>
-          <h3>Playing a turn</h3>
-          <ol>
-            <li><strong>Spirit phase.</strong> Choose Growth, collect Energy, and play cards within your Energy and card-play limits. You can return a card to your hand before you finish planning.</li>
-            <li><strong>Fast powers.</strong> Resolve your available Fast cards and innate powers. When a power needs a target land, select one of the highlighted lands.</li>
-            <li><strong>Invader phase.</strong> Resolve Blighted Island effects and earned Fear cards. Invaders then Ravage, Build, and Explore in the lands shown on their cards. Two or more undefended damage adds Blight. Surviving Dahan normally deal two damage each in return.</li>
-            <li><strong>Slow powers.</strong> Resolve available Slow powers before advancing. When time passes, damage heals, Defend expires, and played cards go to your discard.</li>
-          </ol>
-        </section>
-        <details><summary>Victory and defeat</summary>
-          <p>{victoryText(state)}</p>
-          <p>You lose if a Spirit has no Presence left on the island, the Invaders must Explore with an empty deck, or the final Blight pool runs out.</p>
-        </details>
-        <details><summary>Pieces and special rules</summary>
-          <ul>
-            <li>Explorers have 1 health, Towns 2, and Cities 3. Destroying a Town generates 1 Fear. Destroying a City generates 2.</li>
-            <li>Two or more of your Presence in a land form a Sacred Site. River Surges in Sunlight also treats a single Presence in Wetlands as a Sacred Site.</li>
-            {state.useBranchAndClawPowers && <li>A Wilds token prevents one Explore that would add an Explorer. A Disease token prevents one Build. Remove the token when it prevents the action.</li>}
-            {state.useBranchAndClawPowers && <li>An Invader with Strife loses one Strife instead of dealing Damage when it Ravages. Beasts do nothing by themselves, but many powers and Fear cards use them.</li>}
-          </ul>
-        </details>
-      </div>
-    </TableDialog>
-  );
-};
+  return <TableDialog label="All the rules" onDismiss={onClose} maxWidth={650}>
+    <div className="si-rules-heading">
+      <h2 className="modal-title"><BookOpen size={20} /> All the rules</h2>
+      <button type="button" className="btn btn-ghost" aria-label="Close rules" onClick={onClose}><X size={17} /></button>
+    </div>
+    <div className="si-table-guide">
+      {state && <RulesInPlay state={state} />}
+      <section>
+        <h3>A turn</h3>
+        <ol>
+          <li><strong>Grow.</strong> Pick one way to grow and do all of it. Then you get Energy: the last number you can see in the Energy row of your spirit board.</li>
+          <li><strong>Play cards.</strong> Pay their Energy. How many you may play is the last number you can see in the card row. The elements on them count for this turn. You can take a card back until you are finished.</li>
+          <li><strong>Fast powers</strong> (red bird). Use your fast cards and fast innate powers, in any order.</li>
+          <li><strong>The Invaders.</strong> The Blight card, your Fear cards, Ravage, Build, Explore. Then their cards move one step on.</li>
+          <li><strong>Slow powers</strong> (blue turtle). Then the turn ends: damage heals, Defend is gone, and your used cards go to your discard pile until you take them back.</li>
+        </ol>
+      </section>
+      <section>
+        <h3>Your powers</h3>
+        <ul>
+          <li><strong>Range</strong> is how many lands away from your Presence a power reaches. 0 is the land itself.</li>
+          <li>Two or more of your Presence in one land make a <strong>Sacred Site</strong>. Some powers start only there.</li>
+          <li><strong>Elements</strong> are the symbols down the side of a card. With enough of them your innate powers work, and some cards do more.</li>
+          <li>Every Presence you add opens the next space on your spirit board: more Energy, more cards or an element.</li>
+        </ul>
+        <div className="si-guide-elements">{ALL_ELEMENTS.map(element => <ElementIcon key={element} element={element} size={22} showLabel />)}</div>
+      </section>
+      <section>
+        <h3>The Invaders</h3>
+        <ul>
+          <li>An Explorer has 1 health and does 1 damage, a Town 2, a City 3. Damage heals when the turn ends.</li>
+          <li><strong>Ravage:</strong> all Invaders in the land do damage together. Defend takes some of it away. 2 or more adds 1 Blight, and the same damage also hits the Dahan, who have 2 health each. Those who are left hit back with 2 damage each.</li>
+          <li><strong>Build:</strong> every land of that kind with Invaders gets a Town, or a City if it has more Towns than Cities.</li>
+          <li><strong>Explore:</strong> 1 Explorer comes to every land of that kind that lies at the coast, or has a Town or a City in it or next to it.</li>
+          <li><strong>Blight</strong> destroys 1 Presence of every spirit in its land. If the land had Blight already, 1 more goes to a neighbor.</li>
+          {state?.useBranchAndClawPowers && <li>Wilds stop one Explorer, Disease stops one Build, and then they are gone. An Invader with Strife does no damage once. Beasts do nothing by themselves, but many powers use them.</li>}
+        </ul>
+      </section>
+      <section>
+        <h3>Fear</h3>
+        <p>Destroying a Town brings 1 Fear, a City 2, and many powers bring more. {state ? `Every ${state.fearPoolMax} Fear earn` : 'Every 4 Fear for each player earn'} you a Fear card, which helps you in the Invaders’ turn.</p>
+      </section>
+      <section>
+        <h3>How it ends</h3>
+        <p><strong>You win:</strong> {state ? victoryText(state) : 'At Terror Level I when no Invader is left, after 3 Fear cards when no Town and no City is left, after 6 when no City is left. All 9 Fear cards win at once.'}</p>
+        <p><strong>You lose</strong> when one of you has no Presence left on the island, when the Blight on the card runs out after the island is blighted, or when the Invaders have to explore and there is no card left.</p>
+      </section>
+    </div>
+  </TableDialog>;
+}

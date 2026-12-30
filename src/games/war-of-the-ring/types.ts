@@ -42,6 +42,7 @@ export type GamePhase =
   | 'action_resolution'
   | 'combat'
   | 'hunt_damage'
+  | 'fellowship_found'
   | 'victory_check'
   | 'game_over';
 
@@ -137,7 +138,6 @@ export interface MinionDef {
   leadership: number;
   bonusActionDie: boolean;
   spriteIndex: number; // index on characters.webp (9x5)
-  summonRequirement: string;
   abilitySummary: string;
 }
 
@@ -184,41 +184,26 @@ export interface EventCardDef {
   deck: EventDeckKind;
   side: Side;
   number: number;
-  spriteIndex: number; // 0..44 index on 9x5 deck sheet
+  /** Which picture of the deck shows it. */
+  spriteIndex: number;
   name: string;
+  /** The die that plays it. An Event die plays every card. */
   eventIcon: EventDieIcon;
+  /** Which of two cards in a battle comes first. */
   initiative: number;
-  eventSummary: string;
-  effectType:
-    | 'muster_units'
-    | 'advance_politics'
-    | 'heal_corruption'
-    | 'move_fellowship'
-    | 'hide_fellowship'
-    | 'add_hunt_tile'
-    | 'draw_cards'
-    | 'corruption_attack'
-    | 'reveal_fellowship'
-    | 'damage_army'
-    | 'move_army_bonus'
-    | 'summon_ent_attack'
-    | 'table_buff';
-  effectTargetNation?: NationId;
-  effectRegionIds?: string[];
-  combatName: string;
-  combatSummary: string;
-  combatEffect:
-    | 'attacker_plus_1_hit'
-    | 'defender_plus_1_shield'
-    | 'bonus_dice_2'
-    | 'cancel_enemy_leaders'
-    | 'pre_strike_2'
-    | 'cap_enemy_dice_3'
-    | 'heal_casualty_1'
-    | 'extra_corruption_on_win'
-    | 'siege_relief'
-    | 'reroll_misses';
+  /** What the card does when a die plays it, as the engine does it. */
+  text: string;
+  /** Its other use, in a battle. */
+  combat: CombatKey;
 }
+
+export type CombatKey =
+  | 'daylight' | 'no_quarter' | 'advantageous_position' | 'scouts' | 'shield_wall' | 'confusion' | 'sudden_strike'
+  | 'charge' | 'valour' | 'gift' | 'blade_of_westernesse' | 'mighty_attack' | 'secret_fire' | 'anduril'
+  | 'heroic_death' | 'daring_defiance' | 'fateful_strike' | 'brave_stand' | 'ents_rage' | 'huorn_dark' | 'nameless_wood'
+  | 'deadly_strife' | 'desperate_battle' | 'onslaught' | 'relentless_assault' | 'devilry_of_orthanc' | 'great_host'
+  | 'mumakil' | 'swarm_of_bats' | 'we_come_to_kill' | 'dark_lord' | 'cruel_as_death' | 'they_are_terrible'
+  | 'black_breath' | 'dread_and_despair' | 'foul_stench' | 'words_of_power' | 'durins_bane';
 
 export interface FellowshipState {
   /** Last declared / known region ID (starts 'rivendell') */
@@ -238,6 +223,20 @@ export interface FellowshipState {
   movedThisRound: boolean;
   /** Number of FP dice placed in the Hunt Box from Fellowship movement this round */
   fpDiceInHuntBox: number;
+  /** The round in which it last showed where it is. Once in a round is allowed. */
+  declaredIn?: number;
+  /** The last round in which it tried to move or to hide. Waiting in Mordor costs Corruption. */
+  triedIn?: number;
+}
+
+/** Dice that a card adds to a round, before or after the normal roll. */
+export interface ExtraRoll {
+  side: Side;
+  /** The card's name for it. */
+  name: string;
+  dice: number[];
+  target: number;
+  hits: number;
 }
 
 export interface BattleRollSummary {
@@ -246,32 +245,39 @@ export interface BattleRollSummary {
   attackerRerolls: number[];
   attackerHits: number;
   attackerTarget: number;
+  /** For the second try. It is only different when a card says so. */
+  attackerRerollTarget?: number;
   defenderDice: number[];
   defenderRerolls: number[];
   defenderHits: number;
   defenderTarget: number;
+  defenderRerollTarget?: number;
   attackerCardId: string | null;
   defenderCardId: string | null;
   attackerBefore: ArmyStack;
   defenderBefore: ArmyStack;
+  /** Null: nobody is left. */
   attackerAfter: ArmyStack | null;
   defenderAfter: ArmyStack | null;
   attackerCasualties: number;
   defenderCasualties: number;
+  extra?: ExtraRoll[];
   notes: string[];
 }
 
-export interface BattleReport {
-  id: number;
+/** One battle from the attack to the end. Every screen plays it round by round. */
+export interface BattleRecord {
   attackerSide: Side;
   fromRegionId: string;
   targetRegionId: string;
-  round: number;
   isSiege: boolean;
-  fortifiedFirstRound: boolean;
-  outcome: 'ongoing' | 'attacker_won' | 'defender_won' | 'mutual';
-  conqueredSettlement: boolean;
-  roll: BattleRollSummary;
+  /** Both armies when it began. */
+  attacker: ArmyStack;
+  defender: ArmyStack;
+  rounds: BattleRollSummary[];
+  outcome: 'ongoing' | 'attacker_won' | 'defender_won' | 'mutual' | 'ceased' | 'walls' | 'retreated';
+  /** What the end changed, in words. */
+  end?: string;
 }
 
 export interface BattleState {
@@ -280,12 +286,35 @@ export interface BattleState {
   targetRegionId: string;
   round: number;
   isSiege: boolean;
-  /** True during Round 1 if target has a Fortification (Osgiliath / Fords of Isen) or Stronghold Siege */
+  /** A town wall or a ford: the attacker needs a 6 in the first round. */
   fortifiedFirstRound: boolean;
-  step: 'choose_cards' | 'await_continue_or_retreat';
+  step:
+    | 'defender_choice'
+    | 'choose_cards'
+    | 'await_continue_or_retreat'
+    | 'retreat_choice';
   fpCardId: string | null | 'none';
   shadowCardId: string | null | 'none';
+  /** What the player of the card has chosen for it. */
+  fpCardChoice?: string;
+  shadowCardChoice?: string;
   lastRollSummary: BattleRollSummary | null;
+  /** The story event that tells this battle. */
+  storyId?: number;
+  /** Part of the attacking army that stays out of it. */
+  rearguard?: ArmyStack | null;
+  /** The attackers come out of a stronghold under siege. */
+  sortie?: boolean;
+  /** Rounds of a siege that still go on without giving up an Elite. */
+  freeRounds?: number;
+  /** The Free Peoples may not use a card in the first round. */
+  noFpCard?: boolean;
+  /** The Shadow rolls that many dice less, but at least one. */
+  fewerShadowDice?: number;
+  /** The attackers have come by ship and cannot stop. */
+  noWayBack?: boolean;
+  /** Gandalf the White holds the Nazgûl back: neither he nor they lead anybody. */
+  whiteRider?: boolean;
 }
 
 export interface PendingHuntDamage {
@@ -295,6 +324,70 @@ export interface PendingHuntDamage {
   willReveal: boolean;
   willStop: boolean;
   fromMordor: boolean;
+  /** Only one companion can give himself up for each tile. */
+  companionTaken?: boolean;
+  /** The Ring has to be used for all of it. */
+  ringOnly?: boolean;
+  /** A random companion has to bear it first. */
+  companionFirst?: boolean;
+  /** Successes of the roll, for a tile that is drawn instead. */
+  hits?: number;
+  /** One card from the table for each tile. */
+  cardUsed?: boolean;
+}
+
+/** One search of the Eye: the dice, the tile and who bore it. */
+export interface HuntRecord {
+  why: 'move' | 'mordor' | 'stronghold' | 'card';
+  /** The card that made the Shadow draw a tile. */
+  cardId?: string;
+  dice: number[];
+  rerolls: number[];
+  target: number;
+  hits: number;
+  /** Null: nothing was found. */
+  tile: HuntTile | null;
+  /** The number that a special tile rolled. */
+  tileRoll?: number;
+  damage: number;
+  /** How the damage was borne, in this order. */
+  borne: HuntShare[];
+  /** Corruption that was healed by a tile. */
+  healed?: number;
+  revealed?: boolean;
+  /** Where they were found. */
+  foundIn?: string;
+  /** Nobody has to decide anything about it any more. */
+  over: boolean;
+}
+
+export interface HuntShare {
+  by: 'guide' | 'random' | 'hobbit' | 'gollum' | 'card' | 'ring';
+  companionId?: CompanionId;
+  cardId?: string;
+  /** The companion is still alive. */
+  survives?: boolean;
+  takes: number;
+}
+
+/** What has just happened. Every screen tells it, at the same pace. */
+export type StoryEvent = { id: number } & (
+  | { kind: 'round'; round: number }
+  | { kind: 'dice'; round: number; fp: ActionDieFace[]; shadow: ActionDieFace[]; placed: number }
+  | { kind: 'hunt'; hunt: HuntRecord }
+  | { kind: 'battle'; battle: BattleRecord }
+  | { kind: 'card'; side: Side; cardId: string; lines: string[]; at?: string[]; dice?: ExtraRoll[] }
+  | { kind: 'act'; side: Side; text: string; at?: string[]; face?: ActionDieFace; who?: CompanionId | MinionId }
+);
+
+/** Something a card makes the other player decide. */
+export interface PendingChoice {
+  side: Side;
+  cardId: string;
+  text: string;
+  options: { id: string; label: string; note?: string; regionId?: string }[];
+  /** What the card has to remember until then. */
+  memo?: Record<string, string | number>;
 }
 
 export interface WotrLogEntry {
@@ -302,6 +395,7 @@ export interface WotrLogEntry {
   round: number;
   side: Side | 'system';
   category: 'fellowship' | 'hunt' | 'military' | 'politics' | 'muster' | 'event' | 'ring' | 'system';
+  /** With places for the names: see `tell`. */
   text: string;
 }
 
@@ -313,33 +407,28 @@ export interface WotrConfig {
   seed?: number;
 }
 
+export interface WotrPlayer {
+  name: string;
+  isAi: boolean;
+  /** The computer plays for somebody who is away. */
+  standIn?: boolean;
+  strategyDeck: string[];
+  characterDeck: string[];
+  discard: string[];
+  hand: string[];
+  tableCards: string[];
+  /** The cards of this round. */
+  drawn?: string[];
+}
+
 export interface WotrState {
   version: number;
-  seed?: number;
+  seed: number;
   rng?: number;
   round: number;
   phase: GamePhase;
   activeSide: Side;
-  players: {
-    fp: {
-      name: string;
-      isAi: boolean;
-      strategyDeck: string[];
-      characterDeck: string[];
-      discard: string[];
-      hand: string[];
-      tableCards: string[];
-    };
-    shadow: {
-      name: string;
-      isAi: boolean;
-      strategyDeck: string[];
-      characterDeck: string[];
-      discard: string[];
-      hand: string[];
-      tableCards: string[];
-    };
-  };
+  players: Record<Side, WotrPlayer>;
   fellowship: FellowshipState;
   companions: Record<CompanionId, CompanionRuntime>;
   minions: Record<MinionId, MinionRuntime>;
@@ -351,19 +440,36 @@ export interface WotrState {
   ringUsedThisTurn: boolean;
   huntPool: HuntTile[];
   huntRemoved: HuntTile[];
+  /** Tiles from cards. They join the others when the Fellowship enters Mordor. */
+  huntAside?: HuntTile[];
+  /** Tiles that still have to be drawn after this one. */
+  huntQueue?: { why: 'stronghold' | 'card'; cardId?: string }[];
   /** Number of dice Shadow must/may allocate in Phase 3 */
   huntAllocatedThisRound: number;
   fpMilitaryVp: number;
   shadowMilitaryVp: number;
   battle: BattleState | null;
-  lastBattleReport: BattleReport | null;
   pendingHunt: PendingHuntDamage | null;
+  /** The staff on the table can stop the tile: how many successes there were, and in Mordor or not. */
+  pendingTile?: { hits: number; fromMordor: boolean; why: HuntRecord['why']; cardId?: string; ringOnly?: boolean; companionFirst?: boolean } | null;
+  pendingChoice?: PendingChoice | null;
   /** Optional hand-limit discard prompt (max 6 cards in hand) */
   pendingHandDiscardSide: Side | null;
+  /** Whose action it was, while somebody puts cards away. */
+  actionBy?: Side | null;
+  /** After the Ents, one more Character card can be played without a die. */
+  freeCard?: boolean;
+  /** The round in which the Mouth of Sauron has used a Muster die like an Army die. Once in a round is allowed. */
+  messengerIn?: number;
+  /** An Army die moves two armies. The first one has marched to this region. */
+  secondMarch?: { dieId: string; from: string; to: string } | null;
   gandalfGreyFell: boolean;
   winner: Side | null;
   victoryKind: 'ring_destroyed' | 'ring_corrupted' | 'shadow_military' | 'fp_military' | null;
   winReason: string | null;
   log: WotrLogEntry[];
   nextLogId: number;
+  /** The last things that happened, oldest first. */
+  story?: StoryEvent[];
+  nextStoryId?: number;
 }

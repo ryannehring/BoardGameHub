@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, legalHexesForTile } from './engine';
 import { IRELAND_MISSIONS, SCOTLAND_MISSIONS, tileLabel } from './missions';
-import { lastMove, publicLogLine, seatStatus, tvPrompt } from './tvStatus';
+import { publicLogLine } from './story';
+import { lastMove, seatStatus, tvPrompt } from './tvStatus';
 import type { MapId } from './types';
 
 const newGame = (mapId: MapId) =>
@@ -45,5 +46,10 @@ describe('Rebirth TV status', () => {
       }
     }
     expect(publicLogLine('Ana triggered Place-2nd-Tile Tower! Drew Energy Farm from Clan Board.')).not.toContain('Energy');
+  });
+
+  it('leaves the winner to the final count', () => {
+    const game = { ...newGame('scotland'), phase: 'game-over' as const, winners: [0] };
+    expect(JSON.stringify([tvPrompt(game), game.players.map((p) => seatStatus(game, p))])).not.toMatch(/Ana|win/i);
   });
 });

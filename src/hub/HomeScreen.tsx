@@ -80,6 +80,13 @@ const BackToGame: React.FC<{ room: ActiveRoomSummary; as: 'tv' | 'player'; onBac
   );
 };
 
+/** The list is sorted by the latest move. Rooms on show keep their place, so that none slips away under a finger. */
+function inPlace(shown: readonly ActiveRoomSummary[], list: readonly ActiveRoomSummary[]): ActiveRoomSummary[] {
+  const at = new Map(shown.map((r, i) => [r.instanceId, i]));
+  const place = (r: ActiveRoomSummary) => at.get(r.instanceId) ?? shown.length;
+  return [...list].sort((a, b) => place(a) - place(b));
+}
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const publicUrl = getPublicUrl();
   const onTouch = useIsTouch();
@@ -119,7 +126,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
     const request = ++listRequest.current;
     const list = await fetchActiveRoomsOrThrow().catch(() => null);
     if (request !== listRequest.current) return;
-    if (list !== null) setRooms(list);
+    if (list !== null) setRooms((shown) => inPlace(shown, list));
     setListUnavailable(list === null);
     pollTimer.current = window.setTimeout(refresh, 3500);
   }, []);
@@ -221,7 +228,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
           <div className="hub-hero-top">
             <div>
               <div className="hub-hero-eyebrow">
-                <Compass size={13} /> {publicUrl ? 'ONLINE' : 'LAN'} TABLETOP ARCADE • {GAME_REGISTRY.length} GAMES READY
+                <Compass size={13} /> {GAME_REGISTRY.length} GAMES READY
               </div>
               <h1 className="font-display hub-hero-title">BOARD GAME HUB</h1>
               <p className="hub-hero-sub">
@@ -231,7 +238,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                     <a className="hub-public-url" href={publicUrl}>{publicUrl}</a>
                   </>
                 ) : (
-                  'Pick a box from the shelf to play solo against tactical AI, local pass-and-play, or live across devices on your network.'
+                  'Pick a game. Play with friends on their own phones, around a TV, on one device, or against the computer.'
                 )}
               </p>
             </div>
@@ -370,7 +377,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                           : 'nobody connected'}
                       </b>
                     </span>
-                    {r.playersSummary.length > 0 && <span>{r.playersSummary.join(mod?.playersSeparator ?? ', ')}</span>}
+                    {r.playersSummary.length > 0 && <span>{r.playersSummary.join(r.playersSummary.length === 2 && mod?.playersSeparator.trim() === 'vs' ? ' vs ' : ', ')}</span>}
                   </div>
                   <div className="lan-room-actions">
                     {onTouch ? [join, screen] : [screen, join]}

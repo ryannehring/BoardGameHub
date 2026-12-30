@@ -27,8 +27,6 @@ export function impactBoardArt(number: number): string {
   return `${BASE}/boards/impact-${number}.webp`;
 }
 
-export const SCORESHEET_ART = `${BASE}/boards/scoresheet.webp`;
-
 export const SUB_ART: Record<FactionId, string> = {
   sharks: `${BASE}/tokens/sub-sharks.webp`,
   rangers: `${BASE}/tokens/sub-rangers.webp`,
@@ -50,21 +48,14 @@ export const IMPACT_ART: Record<FactionId, string> = {
   octopus: `${BASE}/tokens/impact-octopus.webp`,
 };
 
-export const WAVE_ART = `${BASE}/tokens/wave.webp`;
 export const DIVE_BACK_ART = `${BASE}/tokens/dive-back.webp`;
 
 export function diveTokenArt(tokenId: string): string {
   return `${BASE}/tokens/${tokenId}.webp`;
 }
 
-export function teamLeaderArt(faction: FactionId): string {
-  return `${BASE}/specialists/leader-${faction}.webp`;
-}
-
 export function specialistArt(defId: string, senior: boolean, faction?: FactionId): string {
-  if (defId === 'team-leader') {
-    return teamLeaderArt(faction ?? 'sharks');
-  }
+  if (defId === 'team-leader') return `${BASE}/specialists/leader-${faction ?? 'sharks'}.webp`;
   return `${BASE}/specialists/${defId}-${senior ? 'sr' : 'jr'}.webp`;
 }
 
@@ -79,9 +70,6 @@ export function zoneBackArt(depth: 1 | 2 | 3 | 4 | 5): string {
 export function journalArt(journalId: string): string {
   return `${BASE}/journals/${journalId}.webp`;
 }
-
-export const ANCHOR_JOURNAL_BACK_ART = `${BASE}/journals/anchor-back.webp`;
-export const JOURNAL_BACK_ART = `${BASE}/journals/journal-back.webp`;
 
 export function bonusGoalArt(id: string): string {
   return `${BASE}/coop/${id}.webp`;

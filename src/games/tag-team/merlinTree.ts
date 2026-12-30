@@ -119,10 +119,10 @@ export const TREE_NODES: Record<string, TreeNode> = Object.fromEntries(
 );
 
 export const TREE_BRANCH_LABEL: Record<TreeBranch, string> = {
-  heal: 'Heal Branch',
-  block: 'Block Branch',
-  attack: 'Attack Branch',
-  direct: 'Direct Damage Branch',
+  heal: 'healing branch',
+  block: 'blocking branch',
+  attack: 'attacking branch',
+  direct: 'damage branch',
 };
 
 function childrenOf(id: string): TreeNode[] {
@@ -167,28 +167,28 @@ export function legalTreeMoves(markers: string[], activeIdx: number | null): str
 }
 
 export function describeTreeActions(actions: TreeAction[]): string {
-  if (actions.length === 0) return 'No Action';
+  if (actions.length === 0) return 'nothing yet';
   return actions
     .map((a) => {
       switch (a.kind) {
         case 'heal':
-          return a.target === 'self' ? `Heal ${a.amount}` : `Partner Heals ${a.amount}`;
+          return a.target === 'self' ? `he heals ${a.amount}` : `his partner heals ${a.amount}`;
         case 'block':
-          return 'Block';
+          return 'block';
         case 'deflect':
-          return 'Deflect';
+          return 'send the attack back';
         case 'cancel':
-          return 'Cancel';
+          return 'cancel the other card';
         case 'attack':
-          return a.target === 'opp' ? 'Attack' : "Attack Opponent's Partner";
+          return a.target === 'opp' ? 'attack' : 'attack the other fighter’s partner';
         case 'partnerAttack':
-          return 'Partner Attacks';
+          return 'his partner attacks';
         case 'direct':
           return a.target === 'opp'
-            ? `${a.amount} Direct Damage`
-            : `${a.amount} Direct Damage to Opponent's Partner`;
+            ? `the other fighter loses ${a.amount} health`
+            : `that fighter’s partner loses ${a.amount} health`;
       }
       return '';
     })
-    .join(' + ');
+    .join(', ');
 }

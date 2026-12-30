@@ -216,34 +216,3 @@ export function getSilverTokenAsset(pts: number): string {
   if (pts === 2) return MA_ASSETS.tokens.silver2;
   return MA_ASSETS.tokens.silver3;
 }
-
-export function getTwistIcon(twistId: TwistId): string {
-  switch (twistId) {
-    case 'containment_breach':
-      return '👾';
-    case 'fans_demand_chaos':
-      return '📣';
-    case 'bonkbug_infestation':
-      return '🪲';
-    case 'mirror_world':
-      return '🪞';
-    case 'conveyor_belt':
-      return '⏩';
-    case 'scrying_pool':
-      return '🔮';
-    case 'curse_wands':
-      return '🪄';
-    case 'pinata_leaking':
-      return '🎉';
-    case 'randomness_ceased':
-      return '🧊';
-    case 'roast_chicken':
-      return '🍗';
-    case 'season_finale':
-      return '🔥';
-    case 'swap_meet':
-      return '🔁';
-    case 'time_imp':
-      return '⏳';
-  }
-}

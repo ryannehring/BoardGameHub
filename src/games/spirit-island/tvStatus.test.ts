@@ -15,9 +15,9 @@ describe('TV status', () => {
   it('names everyone who is still planning', () => {
     const game = twoSpirits();
     game.players.forEach(player => { player.growthDone = true; player.readyForNextPhase = false; });
-    expect(tvPrompt(game).text).toBe('Waiting for Ana, Ben.');
+    expect(tvPrompt(game).text).toMatch(/Waiting for Ana and Ben\.$/);
     const next = togglePlayerReady(game, game.players[0].id);
-    expect(tvPrompt(next).text).toBe('Waiting for Ben.');
+    expect(tvPrompt(next).text).toMatch(/Waiting for Ben\.$/);
     expect(seatStatus(next, next.players[0]).tone).toBe('ready');
     expect(seatStatus(next, next.players[1])).toEqual({ text: 'Playing cards', tone: 'busy' });
   });
@@ -29,6 +29,17 @@ describe('TV status', () => {
     expect(tvPrompt(game).player?.id).toBe(ben.id);
     expect(seatStatus(game, ben).tone).toBe('busy');
     expect(seatStatus(game, ana).text).toBe('Waiting');
+  });
+
+  it('says who moves which pieces, and how many are left', () => {
+    const game = twoSpirits();
+    const [ana, ben] = game.players;
+    game.phase = 'slow_powers';
+    game.pending = {
+      type: 'push_tokens', playerId: ana.id, sourceLandId: 'A-4', allowedTypes: ['dahan'], maxCount: 2, movedCount: 1, title: 'Harbingers of the Lightning: Push up to 2 Dahan',
+    };
+    expect(tvPrompt(game)).toMatchObject({ title: 'Ana is moving pieces out of A4', text: 'Harbingers of the Lightning: Push up to 2 Dahan. 1 of 2 moved.' });
+    expect(seatStatus({ ...game, pending: null }, ben)).toEqual({ text: 'No slow power left', tone: 'ready' });
   });
 
   it('lets anyone answer a choice that belongs to the whole table', () => {

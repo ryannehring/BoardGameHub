@@ -52,7 +52,8 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
         savedVersion = result.snapshot.version;
       }
       if (result.error) {
-        if (!move.quiet) setError(result.error);
+        // Somebody's own taps on top of a computer player's move are lost with it.
+        if (!move.quiet || waiting.some((m) => !m.quiet)) setError(result.error);
         waiting = [];
       }
     }

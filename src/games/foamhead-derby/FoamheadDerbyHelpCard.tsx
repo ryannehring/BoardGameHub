@@ -1,38 +1,69 @@
 import React, { useState } from 'react';
 import { PartyDialog } from '../../hub/PartyDialog';
-import { mascotArt } from './assets';
+import { cardArt, mascotArt } from './assets';
 import {
-  HOUSE_CROWD, HUNCH_PAY, LONG_SHOTS, LONG_SHOT_IDS, MASCOTS, MASCOT_IDS, SLIP_LOSS, SLIP_TIERS, START_CASH, TRICKS_PER_MASCOT, TRICK_CROWD,
-  cardText, cardTitle,
+  MASCOTS,
+  MASCOT_IDS,
+  MASCOT_PAYOUTS,
+  SIDE_BETS,
+  SIDE_BET_IDS,
+  SIDE_BET_PAYOUTS,
+  TIER_NAMES,
 } from './data';
-import { stakes } from './engine';
-import { PlayerDot, RaceCardFace, SlipPic, money } from './pieces';
-import { ChipLegend, FormChips, RumorLine } from './SlipStand';
-import { statusOf } from './RaceTrack';
-import type { DerbyState, MascotId, MoveKind, RaceCard, Runners } from './types';
+import { statusOf } from './tally';
+import { money } from './payout';
+import type { DerbyState, MascotId, TicketTier } from './types';
 
-const crowdSteps = (move: MoveKind) => (move === 'pep' ? 3 : move === 'wave' ? 1 : 0);
-
-/** Everything about one mascot: who it is, where it is, its cards and its backers. */
+/** Inspector popup for a single mascot (lore, default swerve, status, and tickets). */
 export const MascotCard: React.FC<{
-  id: MascotId; state: DerbyState | null; runners: Runners | null; used: readonly RaceCard[]; onClose: () => void;
-}> = ({ id, state, runners, used, onClose }) => {
+  id: MascotId;
+  state: DerbyState | null;
+  onClose: () => void;
+}> = ({ id, state, onClose }) => {
   const m = MASCOTS[id];
-  const fans = state?.players.flatMap((p) => p.slips.filter((s) => s.mascot === id).map((s) => ({ p, s }))) ?? [];
-  const rumor = state?.news.find((r) => r.mascot === id);
+  const r = state?.runners[id];
+  const hideBackers = Boolean(state?.partyMode && state.phase === 'betting');
+  const backers = hideBackers
+    ? []
+    : state?.players.flatMap((p) =>
+        p.tickets.filter((t) => t.stack === id).map((t) => ({ p, t }))
+      ) ?? [];
+  const publicCards = state?.publicDeck.filter((c) => c.who === id) ?? [];
+
   return (
-    <PartyDialog title={`${m.name} ${m.title}`} onClose={onClose} maxWidth={680} className="fd-pop">
+    <PartyDialog title={`${m.name} — ${m.team}`} onClose={onClose} maxWidth={680} className="fd-pop">
       <div className="fd-mascotcard" style={{ '--slip': m.color } as React.CSSProperties}>
-        <img src={mascotArt(id, runners?.[id].down ? 'fall' : 'cheer')} alt="" />
+        <img src={mascotArt(id)} alt={m.name} />
         <div>
           <p className="fd-lead">{m.blurb}</p>
-          <p><b>{m.form}</b>{runners && ` ${statusOf(runners, id)}.`}</p>
-          {rumor && <RumorLine rumor={rumor} />}
-          <h3>{m.name}’s cards</h3>
-          <FormChips id={id} news={state?.news} used={used} />
-          <ChipLegend />
-          <p className="fd-fine">{used.length > 0 ? 'Crossed-out cards have been played. ' : ''}Secret cards come on top of these.</p>
-          {fans.length > 0 && <><h3>Who has bet on {m.name}</h3><p className="fd-backers">{fans.map(({ p, s }) => <span key={s.id}><PlayerDot player={p} /> {p.name}, {money(s.first * stakes(state!))}</span>)}</p></>}
+          <p>
+            <b>{m.form}</b>
+            {r && ` ${statusOf(state!.runners, id)}.`}
+          </p>
+          {publicCards.length > 0 && (
+            <>
+              <h3>Public cards this race ({publicCards.length})</h3>
+              <div className="fd-cardrow">
+                {publicCards.map((c) => (
+                  <img key={c.id} className="fd-mini-card" src={cardArt(c.artKey)} alt={c.artKey} />
+                ))}
+              </div>
+            </>
+          )}
+          {backers.length > 0 && (
+            <>
+              <h3>Who bet on {m.name}</h3>
+              <p className="fd-backers">
+                {backers.map(({ p, t }) => (
+                  <span key={t.id}>
+                    {state?.partyMode
+                      ? `${p.name}${t.doubled ? ' (×2)' : ''}`
+                      : `${p.name} (${TIER_NAMES[t.tier].replace(' Bet', '')}, ${t.risk}${t.doubled ? ', ×2' : ''})`}
+                  </span>
+                ))}
+              </p>
+            </>
+          )}
         </div>
       </div>
     </PartyDialog>
@@ -44,67 +75,107 @@ type Tab = 'play' | 'cards' | 'bets';
 export const FoamheadDerbyHelpCard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [tab, setTab] = useState<Tab>('play');
   return (
-    <PartyDialog title="How to play" onClose={onClose} maxWidth={760} className="fd-pop">
+    <PartyDialog title="Hot Streak — How to Play" onClose={onClose} maxWidth={820} className="fd-pop">
       <div className="fd-tabs" role="tablist">
-        {([['play', 'The game'], ['cards', 'Cards'], ['bets', 'Bets']] as const).map(([id, text]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{text}</button>
+        {(
+          [
+            ['play', 'Rules'],
+            ['cards', 'Cards & Track'],
+            ['bets', 'Tickets & Side Bets'],
+          ] as const
+        ).map(([id, text]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+            {text}
+          </button>
         ))}
       </div>
+
       {tab === 'play' && (
         <div className="fd-rules">
           <ol>
-            <li><b>Bet.</b> Everyone starts with {money(START_CASH)}. Take turns picking betting slips, there and back again. Whoever has the least money picks first, and a tie is drawn. You get two slips a race, or three with up to three players. Two on the same mascot is fine.</li>
-            <li><b>Cheat.</b> Secretly choose one of your three trick cards. It is shuffled into the deck, near the top. With up to three players you hold four and sneak in two.</li>
-            <li><b>Race.</b> Take turns flipping the top card and watch what it does. The race ends when two mascots have crossed the line.</li>
-            <li><b>Point the finger.</b> Whose secret card was that? Each right guess pays {money(HUNCH_PAY)}. Your own card pays you {money(HUNCH_PAY)} for everybody it fools. Cards that never came up pay nothing. Nobody is asked with two players: you would know.</li>
-            <li><b>Get paid.</b> Bets on first and second place pay out. Every other bet costs {money(SLIP_LOSS)}. You can never drop below $0.</li>
+            <li><b>Setup.</b> Everyone starts with $10 and 3 secret cards (4 in a 2-player game). The 4 special-border <em>Recover Then 2</em> starting cards plus random cards are placed face up.</li>
+            <li><b>Snake Draft Bets.</b> Draft 2 betting tickets (3 in a 2-player game) from the 4 mascot stacks or YES/NO side bet stacks. Immediately choose <b>Safe</b> or <b>Risky</b>.</li>
+            <li><b>Race 3 Twist.</b> In the 3rd and final race, when you draft your final ticket, pick <b>1 ticket to double</b> (negative risky side bets double too!).</li>
+            <li><b>Sneak Cards.</b> Everyone secretly adds 1 card (2 in 2p) into the racing deck — always 18 cards total!</li>
+            <li><b>Burn 3 &amp; Race.</b> Shuffle, burn 3 cards face down (“3, 2, 1… GO!”), then flip one at a time until 3 mascots finish or DQ.</li>
+            <li><b>Payout &amp; Next Race.</b> Pay out tickets (floor $0). Shuffle the existing 18-card racing deck and deal 1 card (2 in 2p) back to each player for the next race.</li>
           </ol>
-          <p>There are three races. The last one, the Final, pays double and costs double. The most money wins.</p>
-          <h3>On the track</h3>
-          <ul>
-            <li>A mascot on the ground spends its next run getting up.</li>
-            <li>A dizzy mascot does its next run the wrong way, then turns round. Running into the back wall knocks it over.</li>
-            <li>A barge knocks over everybody on the spaces it runs through, but not a mascot it starts next to.</li>
-            <li>Once a race, on your turn to flip, you can peek at the card first. Then flip it, or bury it at the bottom and flip the next one.</li>
-            <li>When a mascot finishes, its cards leave the deck.</li>
-            <li>Two mascots over the line at once? The photo finish draws who was first.</li>
-            <li>If the deck runs out, everyone gets up, the cards are reshuffled, and every run is 1 longer.</li>
-          </ul>
+          <p className="fd-party-note">
+            <b>Automatic 9+ Player Party Mode (pp. 28–29):</b> With 9–20 players, there are no hands or card sneaking. All 18 cards start face up (4 starters + 14 random). Everyone simultaneously picks 1 Mascot + YES/NO (doubling one on Race 3) to split pots of <b>$18 (1st)</b>, <b>$12 (2nd)</b>, <b>$6 (3rd)</b>, and <b>$18 (Side Bet)</b> rounded down. Between races, 3 random cards are swapped out for 3 brand-new ones.
+          </p>
         </div>
       )}
+
       {tab === 'cards' && (
         <div className="fd-rules">
-          <h3>In the deck every race</h3>
-          {MASCOT_IDS.map((id) => <p key={id} className="fd-formrow"><img src={mascotArt(id)} alt="" /><b>{MASCOTS[id].name}</b> <FormChips id={id} /></p>)}
-          <ChipLegend />
-          <p>Plus {HOUSE_CROWD.map((move) => cardTitle({ move, steps: 0 })).join(' and ')}. And before every race there is news: one mascot gets an extra run card, another an extra trip card.</p>
-          <h3>Secret trick cards</h3>
-          <p>For each mascot: {TRICKS_PER_MASCOT.map(([move, steps]) => cardTitle({ move, steps })).join(', ')}. And two each of these, for everybody:</p>
-          <div className="fd-cardrow">
-            {[...new Set(TRICK_CROWD)].map((move) => <RaceCardFace key={move} card={{ move, who: null, steps: crowdSteps(move) }} />)}
-          </div>
-          <p>If two mascots share last place, a Pep Talk moves both. A Switcheroo needs one clear first and one clear last.</p>
-          <h3>What each card does</h3>
+          <h3>53 Racing Cards (44 Mascot + 9 Green)</h3>
           <ul>
-            {(['run', 'slip', 'spin', 'shove'] as const).map((move) => {
-              const card = { move, who: 'lefty' as const, steps: move === 'run' ? 3 : 2 };
-              return <li key={move}><b>{cardTitle(card)}.</b> {cardText(card)}</li>;
-            })}
+            <li><b>Number / −2:</b> Move that many spaces in the direction facing. Negative moves opposite.</li>
+            <li><b>Star (★):</b> Move to the next star the way facing (can cross finish line; no star ahead = no move).</li>
+            <li><b>Fall Down:</b> Lay face down. Fallen mascots only <b>crawl 1 space</b> on any move/star (still swerve!).</li>
+            <li><b>Turn Around:</b> Flip facing direction. Positive numbers, stars, and swerve directions reverse!</li>
+            <li><b>Swerve Left / Right:</b> Move 1 lane sideways after moving. <b>Gobbler &amp; Hurley</b> swerve right; <b>Dangle &amp; Mum</b> swerve left.</li>
+            <li><b>Recover Then N:</b> Stand up &amp; face forward BEFORE moving N spaces.</li>
+            <li><b>Green Multi-Cards (9):</b> Affect ALL active mascots simultaneously. <b>No colliding, no finishing</b> (stop on the space before the finish line).</li>
+          </ul>
+          <h3>Collisions, Disqualifications &amp; Folding</h3>
+          <ul>
+            <li><b>Collision:</b> Moving into/through a stationary mascot knocks it down. If it’s already fallen → <b>Knockout DQ!</b></li>
+            <li><b>Out of Bounds DQ:</b> Moving off the back or side edge, or being under the mat when folded.</li>
+            <li><b>Simultaneous DQs:</b> Take the lowest open podium slots; everyone betting on them gets the lower payout.</li>
+            <li><b>Deck Empty:</b> Fold the mat forward to the next solid white line (DQ stragglers), reshuffle including burned cards, burn 3 again.</li>
           </ul>
         </div>
       )}
+
       {tab === 'bets' && (
         <div className="fd-rules">
-          <h3>On a mascot</h3>
-          <p>Each mascot has four slips. You always take the best one left.</p>
+          <h3>Mascot Tickets (1st / 2nd / 3rd · 4th = $0)</h3>
           <table>
-            <thead><tr><th scope="col">Slip</th><th scope="col">1st</th><th scope="col">2nd</th><th scope="col">Else</th></tr></thead>
-            <tbody>{SLIP_TIERS.map(([a, b], i) => <tr key={a}><th scope="row">{['Best', 'Next', 'Third', 'Last'][i]}</th><td>{money(a)}</td><td>{money(b)}</td><td>{money(-SLIP_LOSS)}</td></tr>)}</tbody>
+            <thead>
+              <tr>
+                <th scope="col">Stack</th>
+                <th scope="col">Safe</th>
+                <th scope="col">Risky</th>
+              </tr>
+            </thead>
+            <tbody>
+              {([0, 1, 2] as TicketTier[]).map((tier) => (
+                <tr key={tier}>
+                  <th scope="row">{TIER_NAMES[tier]}</th>
+                  <td>{MASCOT_PAYOUTS[tier].safe.map(money).join(' / ')}</td>
+                  <td>{MASCOT_PAYOUTS[tier].risky.map(money).join(' / ')}</td>
+                </tr>
+              ))}
+            </tbody>
           </table>
-          <h3>Long shots</h3>
-          <p>Two or three are on offer each race. There is one slip of each. What happens after somebody has won still counts, until the race is over.</p>
-          <ul className="fd-shotlist">
-            {LONG_SHOT_IDS.map((id) => <li key={id}><SlipPic slip={{ mascot: null, longShot: id }} /><span><b>{LONG_SHOTS[id].name}</b> pays {money(LONG_SHOTS[id].pays)} if {LONG_SHOTS[id].when}. That happens in {LONG_SHOTS[id].chance}% of all races.</span></li>)}
+          <h3>Side Bet Tickets (YES &amp; NO — Right / Wrong)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Stack</th>
+                <th scope="col">Safe</th>
+                <th scope="col">Risky</th>
+              </tr>
+            </thead>
+            <tbody>
+              {([0, 1, 2] as TicketTier[]).map((tier) => (
+                <tr key={tier}>
+                  <th scope="row">{TIER_NAMES[tier]}</th>
+                  <td>{SIDE_BET_PAYOUTS[tier].safe.map(money).join(' / ')}</td>
+                  <td>{SIDE_BET_PAYOUTS[tier].risky.map(money).join(' / ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h3>All 12 Side Bet Cards</h3>
+          <ul className="fd-rules-sb">
+            {SIDE_BET_IDS.map((id) => (
+              <li key={id}>
+                <b>{SIDE_BETS[id].question}</b>
+                {SIDE_BETS[id].note ? ` ${SIDE_BETS[id].note}` : ''}
+              </li>
+            ))}
           </ul>
         </div>
       )}

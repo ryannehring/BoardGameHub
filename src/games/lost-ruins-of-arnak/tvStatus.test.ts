@@ -17,13 +17,22 @@ describe('TV status', () => {
   it('names whose turn it is and who waits', () => {
     const state = game();
     state.turn.player = 1;
-    expect(tvPrompt(state)).toMatchObject({ title: "Ben's turn", player: 1 });
+    expect(tvPrompt(state)).toMatchObject({ title: 'Ben’s turn', player: 1 });
     expect(seatStatus(state, 0)).toBe('Waiting');
     expect(seatStatus(state, 1)).toBe('Choosing an action');
     state.turn.mainDone = true;
-    expect(seatStatus(state, 1)).toBe('Free actions left');
+    expect(seatStatus(state, 1)).toBe('Finishing the turn');
     state.players[0].passed = true;
     expect(seatStatus(state, 0)).toBe('Passed this round');
+  });
+
+  it('points to a phone only when a person plays', () => {
+    const state = game();
+    expect(tvPrompt(state).text).toContain('on the phone');
+    state.players[state.turn.player].isAi = true;
+    expect(tvPrompt(state).text).toBe('The computer is choosing an action.');
+    state.turn.mainDone = true;
+    expect(tvPrompt(state).text).toBe('The computer is finishing the turn.');
   });
 
   it('says what kind of choice is open', () => {
@@ -53,13 +62,12 @@ describe('TV status', () => {
     }
   });
 
-  it('names the winner at the end', () => {
+  it('leaves the winner to the final count', () => {
     const state = game();
     state.gameOver = true;
     state.winners = [0];
-    expect(tvPrompt(state).title).toBe('Ana wins');
-    expect(seatStatus(state, 0)).toBe('Winner');
-    state.winners = [0, 1];
-    expect(tvPrompt(state)).toMatchObject({ title: 'Tie: Ana and Ben', player: null });
+    const shown = [tvPrompt(state).title, tvPrompt(state).text, seatStatus(state, 0), seatStatus(state, 1)].join(' ');
+    expect(shown).not.toMatch(/Ana|Ben|win/i);
+    expect(seatStatus(state, 0)).toBe(seatStatus(state, 1));
   });
 });

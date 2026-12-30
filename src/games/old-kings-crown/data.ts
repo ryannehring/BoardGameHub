@@ -11,11 +11,128 @@ import {
   LocationInfo,
   RegionId,
   RegionInfo,
+  SuitId,
   TacticDef,
   Trait,
 } from './types';
 
 export const ASSET_BASE = '/assets/old-kings-crown';
+
+export const MAX_HAND_SIZE = 8;
+export const MIN_HAND_SIZE = 3;
+
+export const ARCHETYPE_NAMES: Record<Archetype, string> = {
+  ruse: 'Ruse',
+  trader: 'Trader',
+  follower: 'Follower',
+  agent: 'Agent',
+  cavalry: 'Cavalry',
+  war_machine: 'War Machine',
+  captain: 'Captain',
+  heir: 'Heir',
+  champion: 'Champion',
+};
+
+/** The words on the cards, in one place: the card view, the hand and the guide all use these. */
+export const TRAIT_WORDS: Record<Trait, { word: string; text: string }> = {
+  resilient: {
+    word: 'Resilient',
+    text: 'When it is killed, it goes to your discard pile and comes back later. Other killed cards are lost.',
+  },
+  invulnerable: { word: 'Invulnerable', text: 'It cannot be killed.' },
+  pathfinder: {
+    word: 'Pathfinder',
+    text: 'After a journey it goes to your discard pile and comes back later. Other cards are lost.',
+  },
+};
+
+export const COMMAND_WORDS: Record<
+  CommandKind,
+  { word: string; when: 'In a battle' | 'At night' | 'Autumn'; text: string }
+> = {
+  ambush: {
+    word: 'Ambush',
+    when: 'In a battle',
+    text: 'Add one more hand card to this battle, face down.',
+  },
+  retreat: {
+    word: 'Retreat',
+    when: 'In a battle',
+    text: 'Take any of your cards, supporters and your Herald back from this region.',
+  },
+  flank: {
+    word: 'Flank',
+    when: 'In a battle',
+    text: 'Move this card to a region that has not fought yet.',
+  },
+  deadly: {
+    word: 'Deadly',
+    when: 'At night',
+    text: 'Before the strength is counted, it kills all rival cards in this battle.',
+  },
+  rally_self: {
+    word: 'Rally',
+    when: 'Autumn',
+    text: 'Take this card from the map back into your hand.',
+  },
+  rally_two: {
+    word: 'Rally two',
+    when: 'Autumn',
+    text: 'While this card is on the map: take up to two of your cards on the map back into your hand.',
+  },
+  deploy_1: {
+    word: 'Deploy',
+    when: 'Autumn',
+    text: 'Lay this card from your hand face up in a region. It stays there and fights next year too.',
+  },
+};
+
+export const MORE_WORDS: { word: string; text: string }[] = [
+  { word: 'Influence', text: 'The gold seals. Whoever has the most at the end wins the crown.' },
+  { word: 'Strength', text: 'The big number on a card. The highest sum wins a battle.' },
+  { word: 'Votes', text: 'The small hammers on a card: what it counts in a council.' },
+  {
+    word: 'Lore',
+    text: 'The small scrolls on a card: what it brings on a journey. You pay with Lore for the cards of your Site of Power.',
+  },
+  {
+    word: 'Site of Power',
+    text: 'Five strong cards and headquarters of your own people. You buy them with Lore in autumn.',
+  },
+  { word: 'Discard pile', text: 'When your deck runs out, this pile becomes your new deck.' },
+  { word: 'Lost pile', text: 'These cards do not come back by themselves. Only a few powers save them.' },
+  { word: 'Burned', text: 'Out of the match for good.' },
+  {
+    word: 'Attrition',
+    text: 'Each time your deck runs out, your discard pile becomes the new deck and your hand size is 1 smaller.',
+  },
+  { word: 'Hand size', text: 'So many cards you hold at the start of a year, 3 to 8.' },
+];
+
+/** The words of the game in a text, for whoever does not know them yet. */
+export const wordsIn = (text: string): { word: string; text: string }[] => [
+  ...[...Object.values(TRAIT_WORDS), ...Object.values(COMMAND_WORDS)].filter(({ word }) => new RegExp(`\\b${word}\\b`).test(text)),
+  ...(/\bburn/i.test(text) ? MORE_WORDS.filter(({ word }) => word === 'Burned') : []),
+];
+
+/** When a Kingdom card, a Tactic or a headquarters works. */
+export const SEASON_WORDS: Record<KingdomCardDef['season'], string> = {
+  spring: 'In spring',
+  day: 'In a battle',
+  night: 'In a battle',
+  autumn: 'In autumn',
+  winter: 'Every winter',
+  passive: 'Always works',
+  instant: 'Works at once',
+};
+/** What happens to the card you bid with when you take a Kingdom card. */
+export const ACQUIRE_WORDS: Record<KingdomCardDef['acquireMode'], string> = {
+  occupy: 'your bid card stays on it as a guard',
+  supply: 'your bid card is discarded, and nobody can steal it',
+  region: 'you lay it on a region, and your bid card is discarded',
+  location: 'you set it on a place, and your bid card is discarded',
+  instant: 'then it is gone',
+};
 
 export const FACTIONS: Record<FactionId, FactionInfo> = {
   nobility: {
@@ -24,11 +141,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     shortName: 'Nobility',
     color: '#2c62b8',
     accent: '#f0c45a',
-    tagline: 'Ancient lineage, fortified keeps, and command of the Councils.',
+    tagline:
+      'Strong in the councils. Its Royal Seal beats every bid, and its supporters can count double.',
+    forNewcomers: 'The easiest people for a first game.',
     favourTitle: 'Regal Guard',
     favourSeason: 'spring',
     favourText:
-      'Spring: Choose one — Gain 1 Influence, OR for the rest of the Round, your Heirs gain Resilient.',
+      'Gain 1 Influence, or make your Heirs Resilient for this year.',
     cardSheet: `${ASSET_BASE}/sliced/nobility_cards`,
     playerBoard: `${ASSET_BASE}/pboard_nobility.webp`,
   },
@@ -38,11 +157,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     shortName: 'Uprising',
     color: '#9e262b',
     accent: '#f2b866',
-    tagline: 'Subterfuge, sabotage, black powder ploys, and street ambushes.',
+    tagline:
+      'Spies and raiders: they look at hidden cards, swap them, and make rivals throw cards away.',
+    forNewcomers: 'A little trickier. Good if you like to bluff.',
     favourTitle: 'Spy Network',
     favourSeason: 'spring',
     favourText:
-      'Spring: Look at all face-down cards in a Region. You may swap one of your face-down Region cards with an Occupying card or a card from your Hand.',
+      'Look at all hidden cards in one region. Then you may swap one of your own hidden cards with a hand card or with a card on one of your Kingdom cards.',
     cardSheet: `${ASSET_BASE}/sliced/uprising_cards`,
     playerBoard: `${ASSET_BASE}/pboard_uprising.webp`,
   },
@@ -52,11 +173,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     shortName: 'Clans',
     color: '#0f827c',
     accent: '#e8d07a',
-    tagline: 'Swift sea-raiders, Flanking warbands, and sagas of the North Sky.',
+    tagline:
+      'Always on the move: cards and supporters change to another region in the middle of a battle.',
+    forNewcomers: 'Fine for a first game.',
     favourTitle: 'Prophet of the Waves',
     favourSeason: 'day',
     favourText:
-      'Day: Move your Herald to a Location in the current Region. Move up to two of your Supporters from other Regions to the current Region.',
+      'In a battle: move your Herald to a place in this region, and up to two of your supporters from other regions with it.',
     cardSheet: `${ASSET_BASE}/sliced/clans_cards`,
     playerBoard: `${ASSET_BASE}/pboard_clans.webp`,
   },
@@ -66,11 +189,13 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     shortName: 'Gathering',
     color: '#7a2988',
     accent: '#e6b8f5',
-    tagline: 'Esoteric rites, whispered true names, and power drawn from the Lost.',
+    tagline:
+      'Strange rites: lost cards come back, and the weakest side can win a battle.',
+    forNewcomers: 'The trickiest people. Better for a second game.',
     favourTitle: 'Herald of the Moon',
     favourSeason: 'autumn',
     favourText:
-      'Autumn: Move one of your Active cards in the Region where your Herald is to your Hand.',
+      'Take one of your cards from the region where your Herald stands back into your hand.',
     cardSheet: `${ASSET_BASE}/sliced/gathering_cards`,
     playerBoard: `${ASSET_BASE}/pboard_gathering.webp`,
   },
@@ -113,7 +238,7 @@ export const LOCATIONS: Record<LocationId, LocationInfo> = {
     name: 'Castle',
     baseInfluence: 1,
     rewardText:
-      '+1 Influence. Optional: Govern with 1 Active or Hand card; if you do, discard all other cards at that Council.',
+      '1 Influence. You may also send a card from your hand or from the map to a council. All other cards there are thrown out.',
   },
   wilderness: {
     id: 'wilderness',
@@ -121,7 +246,7 @@ export const LOCATIONS: Record<LocationId, LocationInfo> = {
     name: 'Wilderness',
     baseInfluence: 1,
     rewardText:
-      '+1 Influence. Optional: Journey with 1 card that is Active or in your Hand.',
+      '1 Influence. You may also send a card from your hand or from the map on a journey for its Lore.',
   },
   harvest_field: {
     id: 'harvest_field',
@@ -129,14 +254,14 @@ export const LOCATIONS: Record<LocationId, LocationInfo> = {
     name: 'Harvest Field',
     baseInfluence: 1,
     rewardText:
-      '+1 Influence & Claim the Kingdom’s Favour (set to III uses).',
+      '1 Influence and the Kingdom’s Favour: the special power of your people, for three uses.',
   },
   battlefield: {
     id: 'battlefield',
     region: 'plateau',
     name: 'Battlefield',
     baseInfluence: 2,
-    rewardText: '+2 Influence.',
+    rewardText: '2 Influence.',
   },
   shrine: {
     id: 'shrine',
@@ -144,7 +269,7 @@ export const LOCATIONS: Record<LocationId, LocationInfo> = {
     name: 'Shrine',
     baseInfluence: 1,
     rewardText:
-      '+1 Influence. Optional: Move up to 3 Active and/or Hand cards to the bottom of your Deck.',
+      '1 Influence. You may also put up to three cards from your hand or from the map under your deck, so that they come back later.',
   },
   necropolis: {
     id: 'necropolis',
@@ -152,8 +277,18 @@ export const LOCATIONS: Record<LocationId, LocationInfo> = {
     name: 'Necropolis',
     baseInfluence: 1,
     rewardText:
-      '+1 Influence. Shuffle your Discard Pile into your Deck and draw up to 3 cards (up to Hand Size); you may discard any Hand cards.',
+      '1 Influence. You may also shuffle your discard pile and draw up to three cards from it. Then you may discard any hand cards.',
   },
+};
+
+/** What a place gives besides its Influence, in a few words for the map. */
+export const REWARD_SHORT: Record<LocationId, string> = {
+  castle: 'a card to a council',
+  wilderness: 'a journey',
+  harvest_field: 'the Kingdom’s Favour',
+  battlefield: '',
+  shrine: 'cards under your deck',
+  necropolis: 'cards from your discard pile',
 };
 
 export const LOCATION_ORDER: LocationId[] = [
@@ -165,30 +300,35 @@ export const LOCATION_ORDER: LocationId[] = [
   'necropolis',
 ];
 
+export const COUNCIL_IDS: CouncilId[] = ['relics', 'secrets', 'oaths'];
+
 export const COUNCIL_INFO: Record<
   CouncilId,
-  { id: CouncilId; name: string; suit: 'coins' | 'books' | 'swords'; season: string; text: string }
+  { id: CouncilId; name: string; suit: SuitId; season: string; short: string; text: string }
 > = {
   relics: {
     id: 'relics',
     name: 'Council of Relics',
     suit: 'coins',
-    season: 'Summer (Herald)',
-    text: 'When resolving your Herald Reward, for each Vote card you discard from here, gain +1 Influence per Vote on it.',
+    season: 'When your Herald wins',
+    short: 'Influence when your Herald wins',
+    text: 'When your Herald brings you Influence, you may give up your cards here: 1 Influence for each of their votes.',
   },
   secrets: {
     id: 'secrets',
     name: 'Council of Secrets',
     suit: 'books',
-    season: 'Autumn Action',
-    text: 'Autumn: Place Faction Markers on Locations equal to your Votes here. If a Location reaches 4+ of your markers, remove 4 to claim its non-Influence Location Reward.',
+    season: 'Autumn',
+    short: 'Rewards without a battle',
+    text: 'Once each autumn: put one marker on a place for each of your votes here. Four markers on one place bring you its reward without a battle, but not its Influence.',
   },
   oaths: {
     id: 'oaths',
     name: 'Council of Oaths',
     suit: 'swords',
-    season: 'Autumn Action',
-    text: 'Autumn: Move 1 Supporter per Vote here from the Map and/or Lost Pile to your Player Board (+1 extra if you have the most Votes here).',
+    season: 'Autumn',
+    short: 'Supporters come back',
+    text: 'Once each autumn: one of your supporters comes back for each of your votes here, and one more if you have the most votes.',
   },
 };
 
@@ -216,7 +356,8 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     lore: 0,
     traits: ['resilient'],
     commands: ['ambush', 'retreat'],
-    rulesText: 'Day: Choose Ambush OR Retreat.',
+    rulesText:
+      'In a battle it can Ambush or Retreat, not both.',
     titles: {
       nobility: 'Ruse!',
       uprising: 'Ruse!',
@@ -229,11 +370,10 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 1,
     strength: 0,
     archetype: 'trader',
-    votes: 1,
+    votes: 2,
     lore: 2,
     traits: [],
     commands: ['rally_two'],
-    rulesText: 'Autumn: Rally (any two Active cards to your Hand).',
     titles: {
       nobility: 'Guild of Dawn Traders',
       uprising: 'The Fence',
@@ -246,7 +386,7 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 2,
     strength: 1,
     archetype: 'follower',
-    votes: 1,
+    votes: 0,
     lore: 1,
     traits: ['resilient'],
     commands: [],
@@ -262,7 +402,7 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 3,
     strength: 2,
     archetype: 'follower',
-    votes: 1,
+    votes: 0,
     lore: 1,
     traits: ['resilient'],
     commands: [],
@@ -278,7 +418,7 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 4,
     strength: 3,
     archetype: 'follower',
-    votes: 1,
+    votes: 0,
     lore: 1,
     traits: ['resilient'],
     commands: [],
@@ -294,7 +434,7 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 5,
     strength: 4,
     archetype: 'follower',
-    votes: 1,
+    votes: 0,
     lore: 1,
     traits: ['resilient'],
     commands: [],
@@ -315,7 +455,7 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     traits: [],
     commands: ['deadly'],
     rulesText:
-      'Night: Deadly. If there are any Active opponent Followers in the Clash, Eliminate this card.',
+      'A rival Follower in the same battle kills this card.',
     titles: {
       nobility: 'Vial Sect',
       uprising: 'Night Carnival',
@@ -330,9 +470,8 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     archetype: 'cavalry',
     votes: 1,
     lore: 1,
-    traits: [],
+    traits: ['pathfinder'],
     commands: ['flank'],
-    rulesText: 'Day: Flank (move to another unresolved Region).',
     titles: {
       nobility: 'Knights of the Pasture',
       uprising: 'Ornithopter Club',
@@ -345,12 +484,10 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 8,
     strength: 5,
     archetype: 'war_machine',
-    votes: 2,
+    votes: 0,
     lore: 0,
     traits: ['resilient'],
     commands: ['deploy_1'],
-    rulesText:
-      'Autumn: Deploy (1) — Place 1 Influence from Reserve here to keep this card Active next Round.',
     titles: {
       nobility: 'Woe',
       uprising: 'Experimental Academies',
@@ -427,12 +564,13 @@ const BASIC_TEMPLATES: BasicTemplate[] = [
     sheetIndex: 13,
     strength: 10,
     archetype: 'heir',
-    votes: 2,
-    lore: 0,
+    votes: 1,
+    lore: 1,
     traits: ['pathfinder', 'invulnerable'],
     commands: ['rally_self'],
     startsInHand: true,
-    rulesText: 'Starts in Hand. Invulnerable, Pathfinder. Autumn: Rally (self).',
+    rulesText:
+      'It is in your hand from the first year on.',
     titles: {
       nobility: 'Titus of Dawns & Dusks',
       uprising: 'The Secret Society',
@@ -451,13 +589,13 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     strength: 11,
     archetype: 'champion',
     votes: 2,
-    lore: 1,
+    lore: 0,
     traits: ['invulnerable'],
     commands: [],
     loreCost: 2,
     sheetIndex: 14,
     rulesText:
-      'When this card is used to steal a Kingdom Card, treat the Occupying card as if its Strength is 0.',
+      'When you bid with it to steal, the card on guard counts 0.',
   },
   {
     id: 'nobility_adv_high_court',
@@ -466,12 +604,13 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     strength: 5,
     archetype: 'trader',
     votes: 2,
-    lore: 1,
+    lore: 0,
     traits: ['resilient'],
     commands: [],
     loreCost: 3,
     sheetIndex: 15,
-    rulesText: 'Autumn: If this card is in a Council, move it to another Council (+1 Influence if 3+ Votes there).',
+    rulesText:
+      'Every autumn, while it is in a council: you may move it to another council.',
   },
   {
     id: 'nobility_adv_queen_long_ago',
@@ -479,14 +618,14 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     title: 'The Queen, Long Ago',
     strength: 10,
     archetype: 'heir',
-    votes: 2,
+    votes: 1,
     lore: 1,
     traits: ['pathfinder', 'invulnerable'],
     commands: ['rally_self'],
     loreCost: 4,
     sheetIndex: 16,
     rulesText:
-      'When you acquire this card, Govern with up to three of your cards from the Lost Pile and/or Discard Pile into different Councils.',
+      'When you get it: send up to three of your lost or discarded cards to the councils, each to a different one.',
   },
   {
     id: 'nobility_adv_gilded_wall',
@@ -501,7 +640,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 2,
     sheetIndex: 17,
     rulesText:
-      'Autumn: Deploy (1). If you have two or more Supporters in this card’s Region, place 1 Influence on this card (and gain 1 Influence when resolved).',
+      'Every autumn, while it is on the map with two of your supporters in its region: put 1 Influence on it, so that it stays for another year.',
   },
 
   // Uprising (3 Advanced + 2 HQs = 5 Site of Power)
@@ -511,14 +650,14 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     title: 'Arch Agitant',
     strength: 11,
     archetype: 'champion',
-    votes: 1,
+    votes: 2,
     lore: 2,
-    traits: ['invulnerable'],
+    traits: [],
     commands: [],
     loreCost: 2,
     sheetIndex: 14,
     rulesText:
-      'When this card is used to steal a Kingdom Card, treat the Occupying card as if its Strength is 0.',
+      'When you bid with it to steal, the card on guard counts 0.',
   },
   {
     id: 'uprising_adv_black_powder',
@@ -528,12 +667,12 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     archetype: 'agent',
     votes: 0,
     lore: 0,
-    traits: ['resilient'],
+    traits: ['invulnerable'],
     commands: [],
     loreCost: 3,
     sheetIndex: 15,
     rulesText:
-      'Night: Eliminate all opponent Heirs and Captains in the current Clash (even Invulnerable Heirs? Respects Invulnerable on non-Captains; Captains are Eliminated!). If at least one card was Eliminated, gain 1 Influence or 1 Lore.',
+      'At night it kills all rival Captains and Heirs that are not protected. If it killed any, you gain 1 Influence or 1 Lore.',
   },
   {
     id: 'uprising_adv_guerrilla',
@@ -541,14 +680,14 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     title: 'Guerrilla Fighters',
     strength: 5,
     archetype: 'agent',
-    votes: 1,
+    votes: 0,
     lore: 0,
     traits: ['invulnerable'],
     commands: ['ambush'],
     loreCost: 5,
     sheetIndex: 16,
     rulesText:
-      'Day: Ambush. While Active in a Clash, opponents’ non-Heir Faction Cards in the Region treat printed text/Traits/Commands as blank. Night: If an opponent Heir is Active here, Eliminate this card.',
+      'Rival cards in its region, except Heirs, lose everything that is printed on them but their strength. A rival Heir in the same battle kills this card.',
   },
 
   // Clans (3 Advanced + 2 HQs = 5 Site of Power)
@@ -565,7 +704,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 2,
     sheetIndex: 14,
     rulesText:
-      'When this card is used to steal a Kingdom Card, treat the Occupying card as if its Strength is 0.',
+      'When you bid with it to steal, the card on guard counts 0.',
   },
   {
     id: 'clans_adv_raid_and_raze',
@@ -573,14 +712,14 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     title: 'Raid & Raze',
     strength: 3,
     archetype: 'cavalry',
-    votes: 1,
-    lore: 1,
-    traits: ['resilient'],
+    votes: 0,
+    lore: 0,
+    traits: [],
     commands: ['flank', 'deadly'],
     loreCost: 3,
     sheetIndex: 15,
     rulesText:
-      'Day: Flank; when this card Flanks, you may move any number of your Supporters from its current Region to the new Region. Night: Deadly.',
+      'When it moves with Flank, any of your supporters there can go with it.',
   },
   {
     id: 'clans_adv_riders_north_sky',
@@ -588,14 +727,14 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     title: 'Riders of the North Sky',
     strength: 11,
     archetype: 'cavalry',
-    votes: 1,
-    lore: 1,
-    traits: [],
+    votes: 0,
+    lore: 2,
+    traits: ['resilient', 'pathfinder'],
     commands: ['flank'],
     loreCost: 5,
     sheetIndex: 16,
     rulesText:
-      'Day: Flank. When you win a Clash in a Region where this card is Active, before claiming rewards, gain +1 Influence.',
+      'When you win a battle in its region, you gain 1 Influence.',
   },
 
   // Gathering (4 Advanced + 1 HQ = 5 Site of Power)
@@ -612,7 +751,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 2,
     sheetIndex: 14,
     rulesText:
-      'When this card is used to steal a Kingdom Card, treat the Occupying card as if its Strength is 0.',
+      'When you bid with it to steal, the card on guard counts 0.',
   },
   {
     id: 'gathering_adv_bringer_word',
@@ -627,7 +766,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 2,
     sheetIndex: 15,
     rulesText:
-      'Autumn: If this card is in a Council, place a Faction Marker on any Council (+1 Vote per marker). When removed from a Council, may go to Lost Pile.',
+      'Every autumn, while it is in a council: put a marker on any council. While this card is in a council, each marker is worth 1 vote for you. When it leaves the council, it goes to the lost pile.',
   },
   {
     id: 'gathering_adv_ritual_tooth',
@@ -642,7 +781,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 3,
     sheetIndex: 16,
     rulesText:
-      'Day: Burn one of your cards in the Lost Pile to add its printed Strength, Traits, and Commands to this card until end of Round.',
+      'In a battle: burn one of your lost cards. Until the end of the year this card also has its strength, signs and words.',
   },
   {
     id: 'gathering_adv_ritual_eye',
@@ -657,7 +796,7 @@ const ADVANCED_CARDS: FactionCardDef[] = [
     loreCost: 4,
     sheetIndex: 17,
     rulesText:
-      'If Active in the current Clash, the player with the lowest total Strength above 0 wins the Clash instead of the highest.',
+      'In its battle the lowest strength above 0 wins.',
   },
 ];
 
@@ -695,7 +834,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     season: 'autumn',
     sheetIndex: 0,
     rulesText:
-      'Passive: Your Faction Cards with 0 printed Votes gain +1 Vote. Autumn: Move 1 Captain from Discard to Hand OR gain 1 Influence (do both if not 1st on Order Track).',
+      'Your cards without votes have 1. Every autumn: take a Captain from your discard pile, or gain 1 Influence. If you are not first in the turn order, you may do both.',
   },
   hq_the_syndicate: {
     id: 'hq_the_syndicate',
@@ -705,7 +844,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     season: 'passive',
     sheetIndex: 1,
     rulesText:
-      'Passive: Whenever you acquire a Kingdom Card, place a Faction Marker (+1 Vote, max 2 per Council) on the Council matching its Suit.',
+      'Whenever you get a Kingdom card, you put a marker worth 1 vote on the council of its sign, at most two on each.',
   },
   hq_moonshine_cove: {
     id: 'hq_moonshine_cove',
@@ -715,7 +854,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     season: 'autumn',
     sheetIndex: 2,
     rulesText:
-      'Extra Kingdom Card slot. Autumn: Acquire a face-up Kingdom Card from the Great Road and Occupy it here with a Captain or Champion from Hand.',
+      'One more space for a Kingdom card, and nobody can steal it from there. Every autumn: take a card from the Great Road and put a Captain or Champion from your hand on it.',
   },
   hq_wandering_embassy: {
     id: 'hq_wandering_embassy',
@@ -725,7 +864,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     season: 'day',
     sheetIndex: 3,
     rulesText:
-      'Passive: Your Traders gain Flank; your cards removed from Councils may return to Hand. Day: Move an Active card with Flank into a Council.',
+      'Your Traders have Flank. Your cards that leave a council come back to your hand. In a battle: send any of your face-up cards with Flank to a council.',
   },
   hq_new_havens_harbour: {
     id: 'hq_new_havens_harbour',
@@ -735,7 +874,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     season: 'spring',
     sheetIndex: 4,
     rulesText:
-      'Passive: All your cards gain Invulnerable. Spring: Move up to 2 of your Supporters from the Lost Pile to a Region.',
+      'None of your cards can be killed. Every spring: up to two of your lost supporters go to a region.',
   },
   hq_door_in_the_night: {
     id: 'hq_door_in_the_night',
@@ -746,7 +885,7 @@ export const HQ_CARDS: Record<string, HqCardDef> = {
     setupMarkers: 3,
     sheetIndex: 5,
     rulesText:
-      'Enters with 3 markers. Day: Remove 1 marker to give an Active card in the Clash Ambush (remove a 2nd marker to Ambush from Discard Pile).',
+      'It has three markers. In a battle: give up a marker, and one of your cards can Ambush. With a second marker the extra card may come from your discard pile.',
   },
 };
 
@@ -760,7 +899,7 @@ export const TACTICS: Record<string, TacticDef> = {
     setupMarkers: 2,
     sheetIndex: 0,
     rulesText:
-      '2 uses. Spring: Remove 1 marker & choose a Region where you have a card/War Machine; opponents cannot add, swap, or move cards into it during its first Clash this Round.',
+      'Two uses. Choose a region where one of your War Machines stands face up (put there with Deploy). Until the first battle there is over, no rival can add, swap or move cards into it.',
   },
   tac_witch_trial: {
     id: 'tac_witch_trial',
@@ -769,7 +908,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'autumn',
     sheetIndex: 1,
     rulesText:
-      'Autumn: Choose a Council and discard all opponents’ cards there. Move any of your Council cards to the top of your Deck (+1 Lore each).',
+      'Choose a council: all rival cards there are thrown out. Then you may put any of your own council cards on top of your deck, for 1 Lore each.',
   },
   tac_royal_seal: {
     id: 'tac_royal_seal',
@@ -778,7 +917,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 2,
     rulesText:
-      'Spring Bids: When Bids are revealed, immediately set all opponents’ Bidding Strength this Round to 0.',
+      'When the bids are turned over: all other bids count 0.',
   },
   tac_school_of_stones: {
     id: 'tac_school_of_stones',
@@ -787,7 +926,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 3,
     rulesText:
-      'Spring: This Round, each of your Supporters adds an extra +1 Strength, and your Supporters remain on their Regions in Winter instead of going to Lost.',
+      'This year each of your supporters counts 1 more, and they stay on the map in winter.',
   },
 
   // Row 1: Uprising (4..7)
@@ -798,7 +937,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 4,
     rulesText:
-      'Spring: Your Heirs gain Deadly this Round. Whenever any of your cards Eliminate 1+ cards this Round, gain +1 Influence and +1 Lore.',
+      'This year your Heirs are Deadly. Whenever your cards kill in a battle, you gain 1 Influence and 1 Lore.',
   },
   tac_night_raids: {
     id: 'tac_night_raids',
@@ -807,7 +946,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 5,
     rulesText:
-      'Spring: Each opponent discards a card from their Hand for each Kingdom Card you currently Occupy.',
+      'Every rival discards one hand card for each Kingdom card you hold.',
   },
   tac_safehouses: {
     id: 'tac_safehouses',
@@ -817,7 +956,7 @@ export const TACTICS: Record<string, TacticDef> = {
     setupMarkers: 3,
     sheetIndex: 6,
     rulesText:
-      '3 uses. Day: Remove 1 marker to give one of your Active cards in the current Clash Retreat until end of Clash.',
+      'Three uses. One of your cards in this battle can Retreat.',
   },
   tac_false_orders: {
     id: 'tac_false_orders',
@@ -826,7 +965,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 7,
     rulesText:
-      'Spring: For any opponent(s), swap the positions of two of their face-down Faction Cards next to Regions.',
+      'Choose a rival and swap two of their hidden cards. You may do the same with other rivals.',
   },
 
   // Row 2: Clans (8..11)
@@ -837,7 +976,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 8,
     rulesText:
-      'Spring: You place the Clash Markers this Round. When each Region resolves, gain +1 Influence if you have the most Supporters there and +1 Lore if you have the most Active cards there.',
+      'You decide the order of this year’s battles. In every region you gain 1 Influence for the most supporters and 1 Lore for the most cards.',
   },
   tac_sea_lanes: {
     id: 'tac_sea_lanes',
@@ -847,7 +986,7 @@ export const TACTICS: Record<string, TacticDef> = {
     setupMarkers: 3,
     sheetIndex: 9,
     rulesText:
-      '3 uses. Day: Remove 1 marker to give one of your Active Heirs, Captains, or War Machines in the current Region Flank for the Round.',
+      'Three uses. One of your Heirs, Captains or War Machines in this battle has Flank until the end of the year.',
   },
   tac_river_runners: {
     id: 'tac_river_runners',
@@ -856,7 +995,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'autumn',
     sheetIndex: 10,
     rulesText:
-      'Autumn: Move an opponent’s Occupied Kingdom Card to your Player Board and Occupy it with a card from your Hand.',
+      'Take a Kingdom card from a rival and put a hand card on it.',
   },
   tac_salt_toughness: {
     id: 'tac_salt_toughness',
@@ -865,7 +1004,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'autumn',
     sheetIndex: 11,
     rulesText:
-      'Autumn: Move any number of your Active and/or Discard Pile Faction Cards into your Hand (up to Hand Size).',
+      'Take any of your cards from the map and from your discard pile, up to your hand size.',
   },
 
   // Row 3: Gathering (12..15)
@@ -876,7 +1015,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'autumn',
     sheetIndex: 12,
     rulesText:
-      'Autumn: Move up to 3 of your Active and/or Discard Pile cards to the Lost Pile (+1 Lore each). Then you may return 1 Discard card to Hand.',
+      'Up to three of your cards on the map or in your discard pile are lost, for 1 Lore each. Then you may take one card from your discard pile.',
   },
   tac_moonlit_foragers: {
     id: 'tac_moonlit_foragers',
@@ -885,7 +1024,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'spring',
     sheetIndex: 13,
     rulesText:
-      'Spring: Look at up to 5 random cards from the Kingdom Discard (or Deck bottom if empty) and acquire 1 of them, Occupying it with a Hand card.',
+      'Look at five random cards of the Kingdom discard pile. Take one of them and put a hand card on it.',
   },
   tac_out_beyond_lights: {
     id: 'tac_out_beyond_lights',
@@ -894,7 +1033,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'day',
     sheetIndex: 14,
     rulesText:
-      'Day: Swap the positions of two of your Active (or placed Region) Faction Cards.',
+      'Swap two of your face-up cards that stand in different regions.',
   },
   tac_school_of_stars: {
     id: 'tac_school_of_stars',
@@ -903,7 +1042,7 @@ export const TACTICS: Record<string, TacticDef> = {
     season: 'day',
     sheetIndex: 15,
     rulesText:
-      'Day: Move 2 of your Supporters from the current Region to the Lost Pile to deploy 1 card from your Lost Pile directly into the current Clash!',
+      'Two of your supporters in this battle are lost. Then one of your lost cards joins the battle.',
   },
 };
 
@@ -919,7 +1058,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'All your cards gain Pathfinder. Your Active cards may also be used to Journey as if in Hand.',
+      'All your cards are Pathfinders: after a journey they go to your discard pile and come back later. Your cards on the map can go on a journey too.',
   },
   {
     id: 'kg_monument_builders',
@@ -930,7 +1069,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Gain 1 Influence if you have a card in any Council (+2 additional Influence and discard this card if you have a card in all 3 Councils).',
+      '1 Influence if you have a card in a council. With a card in all three councils you may give this card up for 2 more.',
   },
   {
     id: 'kg_tin_crowns',
@@ -941,7 +1080,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Your Followers gain +1 Vote if you are 1st on the Order Track, or +2 Votes if you are not 1st.',
+      'Your Followers have 1 more vote if you are first in the turn order, and 2 more if you are not.',
   },
   {
     id: 'kg_mysterious_benefactor',
@@ -952,7 +1091,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'supply',
     season: 'passive',
     rulesText:
-      'Discard Bidding card; place in Supply. Next time you suffer Attrition, discard this instead of reducing Hand Size.',
+      'The next time your deck runs out, this card is given up instead of 1 of your hand size.',
   },
   {
     id: 'kg_white_watchtowers',
@@ -963,7 +1102,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      '+5 Strength to your Bidding and Occupying cards. Gain +1 Influence when resolving 1st Bid. You cannot steal Kingdom Cards.',
+      'Your bids and your cards on Kingdom cards count 5 more. When your bid chooses first, you gain 1 Influence. But you cannot steal Kingdom cards.',
   },
   {
     id: 'kg_forgotten_palace',
@@ -974,7 +1113,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Burn one of your Tactics to gain 1 Lore (+2 additional Lore if it was Unexhausted).',
+      'Burn one of your Tactics: 1 Lore for it, or 3 Lore if you have not used it up yet.',
   },
   {
     id: 'kg_the_beacon',
@@ -985,7 +1124,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'instant',
     season: 'instant',
     rulesText:
-      'Instant on Bid: Discard your Bidding card and this card to acquire the lowest-cost card on your Site of Power for free!',
+      'Take the cheapest card of your Site of Power for free. Your bid card goes to your discard pile.',
   },
   {
     id: 'kg_endless_library',
@@ -996,7 +1135,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Your Faction Cards with exactly 1 printed Lore gain +1 additional Lore when Journeying.',
+      'Your cards that show exactly 1 Lore bring 2 on a journey.',
   },
   {
     id: 'kg_emboldened_brigands',
@@ -1007,7 +1146,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      '+3 Strength when attempting to steal Kingdom Cards. Gain +1 Influence whenever any Kingdom Card is stolen.',
+      'Your bid counts 3 more when you steal. Whenever anybody steals a Kingdom card, you gain 1 Influence.',
   },
 
   // Row 1 (9..17)
@@ -1020,7 +1159,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'region',
     season: 'autumn',
     rulesText:
-      'Place on a Region (discard Bid card). Autumn: Govern with one of your Active cards in this Region.',
+      'It lies on a region. Every autumn you may send one of your cards there to a council, besides your usual one.',
   },
   {
     id: 'kg_merchants_guild',
@@ -1031,7 +1170,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'location',
     season: 'passive',
     rulesText:
-      'Place on a Location (discard Bid card). Whenever any player claims this Location Reward, you gain +1 Influence.',
+      'It stands on a place. Whenever anybody takes the reward of that place, you gain 1 Influence.',
   },
   {
     id: 'kg_glittering_caves',
@@ -1042,7 +1181,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Whenever you Journey with a Pathfinder card, gain +1 Influence and +1 additional Lore.',
+      'A journey with a Pathfinder brings you 1 Influence and 1 more Lore.',
   },
   {
     id: 'kg_remote_bothies',
@@ -1053,7 +1192,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: If you have 0 Lore in Supply, gain +1 Influence; otherwise gain +1 Lore.',
+      'Gain 1 Lore. If you have no Lore at all, gain 1 Influence instead.',
   },
   {
     id: 'kg_forged_royal_pardons',
@@ -1063,7 +1202,8 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     sheetIndex: 13,
     acquireMode: 'occupy',
     season: 'spring',
-    rulesText: 'Spring: Move any 1 card from your Discard Pile to your Hand.',
+    rulesText:
+      'Take any card from your discard pile into your hand.',
   },
   {
     id: 'kg_splendid_guard',
@@ -1074,7 +1214,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'You may activate your Kingdom’s Favour once per Round even without holding it (or twice if you do hold it).',
+      'You can use the Kingdom’s Favour of your people once a year without holding it, and twice a year if you do hold it.',
   },
   {
     id: 'kg_abandoned_estate',
@@ -1085,7 +1225,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Discard one of your cards from a Council to permanently increase your Hand Size by +1; then discard this card.',
+      'Take one of your cards out of a council: your hand size is 1 bigger for good. Then this card is gone.',
   },
   {
     id: 'kg_old_kings_signet',
@@ -1096,7 +1236,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      '+1 Hand Size while Occupied. Whenever you win a Clash in a Region where you have an Active Heir, gain +1 Influence.',
+      'Your hand size is 1 bigger while you have it. When you win a battle in a region where your Heir stands, you gain 1 Influence.',
   },
   {
     id: 'kg_airship_docks',
@@ -1107,7 +1247,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Cards removed from Councils return to your Hand. Cards you Journey with go to the bottom of your Deck instead of Lost.',
+      'Your cards that leave a council come back to your hand. Cards you send on a journey go under your deck.',
   },
 
   // Row 2 (18..26)
@@ -1120,7 +1260,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Cycle your Hand to the bottom of your Deck and draw the same number of fresh cards.',
+      'Choose any players, also yourself. Each of them puts the whole hand under the deck and draws as many new cards.',
   },
   {
     id: 'kg_clockwork_messengers',
@@ -1131,7 +1271,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring & Autumn: Swap a card in your Hand with one of your cards in a Council or Occupying a Kingdom Card.',
+      'In spring and again in autumn: swap a hand card with one of your cards in a council or on a Kingdom card.',
   },
   {
     id: 'kg_book_true_names',
@@ -1142,7 +1282,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Reveal your Hand; return all opponents’ cards in the current Clash matching any Strength or Archetype in your Hand to their Hands, then discard this card.',
+      'Show everybody your hand. Rival cards in this battle with the same strength or of the same kind as one of your hand cards go back to their hands. Then this card is gone.',
   },
   {
     id: 'kg_old_kings_lantern',
@@ -1153,7 +1293,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Move any of your Supporters in the current Region to another unresolved Region or back to your Player Board.',
+      'Move any of your supporters from this battle to a region that has not fought yet, or take them back.',
   },
   {
     id: 'kg_the_innkeeper',
@@ -1164,7 +1304,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Inspect face-down cards in a Region and optionally swap two of your face-down Region cards.',
+      'Look at all hidden cards in one region. Then you may swap two of your own hidden cards.',
   },
   {
     id: 'kg_courtiers_diary',
@@ -1175,7 +1315,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Move one of your Active cards into a Council and discard any opponent cards there; then discard this card.',
+      'Send one of your cards on the map to a council and throw out any cards there. Then this card is gone.',
   },
   {
     id: 'kg_the_boatman',
@@ -1186,7 +1326,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Swap a card in your Hand with one of your cards in the Lost Pile.',
+      'Swap a hand card with one of your lost cards.',
   },
   {
     id: 'kg_old_enchantress',
@@ -1197,7 +1337,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Burn this card to acquire up to 2 face-up cards from the Great Road, Occupying them from Hand.',
+      'Burn this card: take up to two cards from the Great Road, each with a hand card on it.',
   },
   {
     id: 'kg_propaganda_advisor',
@@ -1208,7 +1348,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'At Start of the Year when adjusting the Order Track, you always take 1st position regardless of Influence.',
+      'At the start of every year you decide the whole turn order.',
   },
 
   // Row 3 (27..35)
@@ -1221,7 +1361,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Once per Round, copy an opponent’s Kingdom’s Favour bonus (+1 Influence or free Supporter reposition).',
+      'Once a year you can use the Kingdom’s Favour of a rival people, in its season.',
   },
   {
     id: 'kg_shapeshifters_mirror',
@@ -1232,7 +1372,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: One of your Active cards in the current Clash copies the Traits & Commands of a card in the Lost Pile for this Round.',
+      'One of your cards in this battle becomes a copy of any lost card until the end of the year. It keeps its own strength.',
   },
   {
     id: 'kg_sirens_pool',
@@ -1243,7 +1383,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Choose a Location and move all Heralds on the Map to that Location; then discard this card.',
+      'Choose a place and move any Heralds there. Then this card is gone.',
   },
   {
     id: 'kg_blue_hour_bell',
@@ -1254,7 +1394,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Move all your cards from the Lost Pile to the top of your Deck; then discard this card.',
+      'All your lost cards go on top of your deck or under it. Then this card is gone.',
   },
   {
     id: 'kg_unearthed_iron_gear',
@@ -1264,7 +1404,8 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     sheetIndex: 31,
     acquireMode: 'occupy',
     season: 'autumn',
-    rulesText: 'Autumn: Move one of your Active cards to your Hand.',
+    rulesText:
+      'Take one of your cards on the map back into your hand.',
   },
   {
     id: 'kg_old_kings_helm',
@@ -1275,7 +1416,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Whenever one of your cards is Eliminated, move it to your Hand instead of Lost/Discard.',
+      'Your cards that are killed come back to your hand.',
   },
   {
     id: 'kg_old_kings_eye',
@@ -1286,7 +1427,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'supply',
     season: 'passive',
     rulesText:
-      'Discard Bid card; place in Supply (+1 Lore on acquire). Grants foresight of top Kingdom Deck cards.',
+      'When you take a card from the Great Road, you can also look at the next two cards of the Kingdom deck and take one of them.',
   },
   {
     id: 'kg_assassins_guild',
@@ -1297,7 +1438,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Your Heirs gain Deadly & Retreat (+1 Influence when Eliminating). Night: If an opponent Follower is Active in the Clash, Eliminate your Heir.',
+      'Your Heirs are Deadly and can Retreat, and you gain 1 Influence when one of them kills. But a rival Follower in the same battle kills your Heir.',
   },
   {
     id: 'kg_countryside_reservists',
@@ -1308,7 +1449,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Your Followers & Cavalry gain Deploy (1). Autumn: Return 1 Follower from your Discard Pile to Hand.',
+      'Your Followers and Cavalry have Deploy. Every autumn: take a Follower from your discard pile into your hand.',
   },
 
   // Row 4 (36..44)
@@ -1321,7 +1462,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Place 1 extra Influence on one of your Active cards with Deploy (and gain +1 Influence).',
+      'Your cards with Deploy can use it in spring too. Every autumn: put 1 Influence on one of your cards with Deploy on the map, so that it stays for another year.',
   },
   {
     id: 'kg_grand_tourney',
@@ -1332,7 +1473,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Hold a Tourney comparing highest Hand cards; unique highest Strength claims +2 Influence! Discard this card.',
+      'Everybody chooses a hand card secretly. Equal strengths are discarded. Of the others the strongest wins: it takes the reward of any place. Then this card is gone.',
   },
   {
     id: 'kg_the_great_wing',
@@ -1342,7 +1483,8 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     sheetIndex: 38,
     acquireMode: 'occupy',
     season: 'passive',
-    rulesText: 'Your Heirs gain Flank.',
+    rulesText:
+      'Your Heirs have Flank.',
   },
   {
     id: 'kg_hidden_lanes',
@@ -1353,7 +1495,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Swap one of your Active cards in the current Clash with one of your cards in a Council or Occupying a Kingdom Card.',
+      'Swap one of your cards in this battle with one of your cards in a council or on a Kingdom card.',
   },
   {
     id: 'kg_siege_commander',
@@ -1364,7 +1506,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Your Heirs gain Deploy (1). If your Heir is Eliminated, return it to Hand and discard this card.',
+      'Your Heirs have Deploy. When one of them is killed, it comes back to your hand and this card is gone.',
   },
   {
     id: 'kg_mustering_banner',
@@ -1375,7 +1517,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Move up to 2 of your Supporters from the Map and/or Lost Pile to your Player Board.',
+      'Up to two of your supporters come back to you, from the map or from the lost pile.',
   },
   {
     id: 'kg_ruined_citadel',
@@ -1386,7 +1528,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'region',
     season: 'passive',
     rulesText:
-      'Place on a Region (discard Bid card). All opponents’ total Strength in this Region is halved (rounded up) this Round; discard in Winter.',
+      'It lies on a region for this year. The strength of your rivals there counts only half, rounded up.',
   },
   {
     id: 'kg_smugglers_pass',
@@ -1397,7 +1539,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Give one of your Active cards in the current Clash Retreat; when it Retreats, you may immediately Journey with it!',
+      'One of your cards in this battle can Retreat. When it does, you may send it on a journey at once.',
   },
   {
     id: 'kg_swansong_horn',
@@ -1408,7 +1550,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Choose one of your Active cards in the current Clash; it gains Ambush until end of Clash.',
+      'One of your cards in this battle can Ambush.',
   },
 
   // Row 5 (45..50)
@@ -1421,7 +1563,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Gain +5 Strength in the current Clash; then discard this card and its Occupying card.',
+      '5 more strength for you in this battle. Then this card is gone, and your card on it goes to your discard pile.',
   },
   {
     id: 'kg_cracked_sundial',
@@ -1432,7 +1574,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Move this card onto a Region (discard Occupying card) to skip Day & Night Steps in that Region this Round!',
+      'Put it on a region: this year the battles there have no Day and no Night, only the strength counts. Your card on it goes to your discard pile.',
   },
   {
     id: 'kg_curious_ring',
@@ -1441,9 +1583,9 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     expansion: 'base',
     sheetIndex: 47,
     acquireMode: 'occupy',
-    season: 'spring',
+    season: 'autumn',
     rulesText:
-      'Spring: Unexhaust one of your Exhausted Tactics (resetting its setup markers); discard this card and its Occupying card.',
+      'One of your used-up Tactics is fresh again. Then this card is gone, and your card on it goes to your discard pile.',
   },
   {
     id: 'kg_poisoners_ball',
@@ -1454,7 +1596,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'region',
     season: 'passive',
     rulesText:
-      'Place on a Region (discard Bid card). Opponents’ cards in this Region treat printed Traits, Commands & text as blank this Round.',
+      'It lies on a region for this year. The cards of your rivals there lose everything that is printed on them except strength and kind.',
   },
   {
     id: 'kg_old_kings_spear',
@@ -1465,7 +1607,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Give one of your Active cards in the current Clash Deadly; discard this card and its Occupying card.',
+      'One of your cards in this battle is Deadly. Then this card is gone, and your card on it goes to your discard pile.',
   },
   {
     id: 'kg_old_kings_shield',
@@ -1476,7 +1618,7 @@ export const BASE_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'day',
     rulesText:
-      'Day: Give one of your Active cards in the current Clash Invulnerable; discard this card.',
+      'One of your cards in this battle is Resilient until the battle is over. Then this card is gone.',
   },
 ];
 
@@ -1491,7 +1633,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'End of Game: Gain +3 Influence before final tally, and automatically win any tie for highest Influence!',
+      'At the end of the game it is worth 3 Influence, and you win a tie for the crown.',
   },
   {
     id: 'wkg_a_last_gift',
@@ -1502,7 +1644,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'instant',
     season: 'instant',
     rulesText:
-      'Instant on Bid: Burn your Bidding card to permanently increase your Hand Size by +2! Discard this card.',
+      'Your hand size is 2 bigger for good. Your bid card is burned: it never comes back.',
   },
   {
     id: 'wkg_golden_caravan',
@@ -1513,7 +1655,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'location',
     season: 'passive',
     rulesText:
-      'Place on a Location (discard Bid card). Gain +2 Influence when you claim it (then it Travels to next Location); opponents claiming it gain +1 Influence.',
+      'It stands on a place. When you take the reward there, you gain 2 more Influence and the caravan moves on to the next place. A rival who takes it gains 1 more.',
   },
   {
     id: 'wkg_a_dread_deal',
@@ -1524,7 +1666,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'winter',
     rulesText:
-      'Winter: Burn all cards in your Lost Pile; if at least 1 card was Burned, gain +2 Lore (else discard this card).',
+      'Every winter your lost cards are burned for good and you gain 2 Lore. If you have no lost card, this card is gone.',
   },
   {
     id: 'wkg_the_sun_vault',
@@ -1535,7 +1677,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'instant',
     season: 'instant',
     rulesText:
-      'Instant on Bid: Burn your Bidding card to immediately gain (7 minus current Round) Influence! Discard this card.',
+      'Gain 7 Influence minus the number of this year. Your bid card is burned: it never comes back.',
   },
   {
     id: 'wkg_islands_in_sky',
@@ -1546,7 +1688,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'supply',
     season: 'passive',
     rulesText:
-      'Place in Supply (discard Bid card). You may hold extra Occupied Kingdom Cards protected at Strength 10!',
+      'You can hold any number of Kingdom cards. Those beyond your usual spaces need no card on them, and they are guarded with strength 10.',
   },
   {
     id: 'wkg_unnatural_abundance',
@@ -1557,7 +1699,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: This Round, no Herald Rewards may be claimed, and all other Influence gained is DOUBLED! Discard this card.',
+      'This year no Herald brings Influence, but all other Influence is doubled. Then this card is gone.',
   },
   {
     id: 'wkg_odd_arrivals',
@@ -1568,7 +1710,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: Move all opponent Council cards out of your best Council into another Council.',
+      'Move any cards and markers in the councils to other councils, also those of your rivals.',
   },
   {
     id: 'wkg_binding_stone',
@@ -1579,7 +1721,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'You may spend Lore to buy Advanced Faction Cards from opponents’ Sites of Power as permanent Allies!',
+      'You can also buy cards from the Sites of Power of your rivals. They fight for you from then on.',
   },
   {
     id: 'wkg_the_laboratory',
@@ -1590,7 +1732,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Claim any 1 card from your Lost Pile directly into your Hand.',
+      'Take any lost card into your hand, also one of a rival. It is yours for the rest of the game.',
   },
   {
     id: 'wkg_the_wyrm',
@@ -1601,7 +1743,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'winter',
     rulesText:
-      'Your Herald adds +5 Strength to the first Clash in its Region! Winter: Burn your Supporters remaining on the Map.',
+      'Your Herald adds 5 strength to the first battle in its region. But every winter your supporters on the map are burned: they never come back.',
   },
   {
     id: 'wkg_blood_seeking_box',
@@ -1612,7 +1754,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'passive',
     rulesText:
-      'Whenever 1 or more cards are Eliminated in a Clash, gain +1 Influence and +1 Lore.',
+      'Whenever cards are killed in a battle, you gain 1 Influence and 1 Lore.',
   },
   {
     id: 'wkg_arrows_bright_true',
@@ -1623,7 +1765,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'spring',
     rulesText:
-      'Spring: For the rest of the Round, all printed and gained Resilient Traits are blanked.',
+      'This year no card is Resilient: killed cards are lost.',
   },
   {
     id: 'wkg_sudden_eclipse',
@@ -1634,7 +1776,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'region',
     season: 'autumn',
     rulesText:
-      'Place on a Region (discard Bid card). Location Rewards in this Region are blanked during Summer; in Autumn you claim a Location Reward here!',
+      'It lies on a region for this year. In summer the places there bring no reward. In autumn you take the reward of one of them.',
   },
   {
     id: 'wkg_velvet_auction_room',
@@ -1645,7 +1787,7 @@ export const WILD_KINGDOM_CARDS: KingdomCardDef[] = [
     acquireMode: 'occupy',
     season: 'autumn',
     rulesText:
-      'Autumn: Pay 1 Influence and 1 Lore to an opponent to steal one of their Exhausted Tactics and Unexhaust it!',
+      'Give a rival 1 Influence and 1 Lore and take one of their used-up Tactics. It is fresh again, and it is yours.',
   },
 ];
 

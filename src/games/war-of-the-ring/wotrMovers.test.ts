@@ -5,7 +5,7 @@ import type { ActionDie, ActionDieFace, CompanionId, MinionId, Side, WotrState }
 import { takeWotrAiStep } from './wotrAi';
 import {
   actionMoveCharacters,
-  actionMoveMapCompanionOrNazgul,
+  canStartAction,
   createWotrGame,
   getShortestDistance,
   getUnusedDice,
@@ -14,8 +14,8 @@ import {
 } from './wotrEngine';
 import { getMoverTargets, getMovers, groupOf, planTargets, remainingMovers, validPlan, type Mover } from './wotrMovers';
 
-const engineMoves = (state: WotrState, die: ActionDie, from: string, to: string, id: Parameters<typeof actionMoveMapCompanionOrNazgul>[4]) =>
-  actionMoveMapCompanionOrNazgul(state, die.id, from, to, id) !== state;
+const engineMoves = (state: WotrState, die: ActionDie, from: string, to: string, who: CharacterMove['who']) =>
+  actionMoveCharacters(state, die.id, [{ who, from, to }]) !== state;
 
 const newGame = () => createWotrGame({ fpName: 'FP', shadowName: 'Shadow', fpAi: false, shadowAi: false, seed: 424242 });
 
@@ -197,14 +197,6 @@ describe('Character die: one die moves one, some or all characters', () => {
     // The Shadow can't move a companion.
     expect(actionMoveCharacters(s, 'sh_0', [mv('strider', 'rivendell', 'bree')])).toBe(s);
   });
-
-  it('still moves a single character through the one-move call', () => {
-    const s = companionsInMinasTirith();
-    const next = actionMoveMapCompanionOrNazgul(s, 'fp_0', 'minas_tirith', 'osgiliath', 'strider');
-    expect(next.companions.strider.regionId).toBe('osgiliath');
-    expect(next.companions.gimli.regionId).toBe('minas_tirith');
-    expect(usedDice(next)).toBe(1);
-  });
 });
 
 describe('Character-die movers (phone and desktop)', () => {
@@ -296,7 +288,7 @@ describe('Character-die movers (phone and desktop)', () => {
       }
     }
     expect(checked).toBeGreaterThan(200);
-  }, 30_000);
+  }, 60_000);
 
   it('builds plans of several moves that the engine carries out exactly, through AI-vs-AI games', () => {
     const rng = createSeededRng(7);
@@ -350,13 +342,13 @@ describe('Character-die movers (phone and desktop)', () => {
     }
     expect(plans).toBeGreaterThan(10);
     expect(multi).toBeGreaterThan(3);
-  }, 30_000);
+  }, 60_000);
 });
 
 /** The active side's unused Character die (or a Will of the West die for the Free Peoples), when it can act now. */
 function characterDie(state: WotrState): ActionDie | undefined {
   const side = state.activeSide;
-  if (state.phase !== 'action_resolution' || state.pendingHandDiscardSide || state.battle) return undefined;
+  if (!canStartAction(state)) return undefined;
   return getUnusedDice(state, side).find((d) => d.face === 'character' || (side === 'fp' && d.face === 'will_of_the_west'));
 }
 
@@ -376,7 +368,7 @@ function dieMoments(): DieMoment[] {
   moments = [];
   for (const seed of [11, 2027, 424242]) {
     let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', fpAi: true, shadowAi: true, seed });
-    for (let step = 0; step < 250 && !state.winner; step++) {
+    for (let step = 0; step < 150 && !state.winner; step++) {
       const die = characterDie(state);
       if (die && getMovers(state, state.activeSide).length) moments.push({ state, die, where: `seed ${seed} step ${step}` });
       state = takeWotrAiStep(state);

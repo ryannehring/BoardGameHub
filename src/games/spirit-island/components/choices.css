@@ -1,0 +1,65 @@
+/* The windows in which a player chooses something, and the line above the island for a choice of a land. */
+.si-choice-dialog .modal-title { font-size: 1.5rem; line-height: 1.15; text-wrap: balance; }
+.si-choice-dialog .modal-subtitle { font-size: 1rem; color: #e6ebdc; text-wrap: pretty; }
+.si-choice-dialog .btn { justify-content: center; min-height: 42px; font-size: .95rem; }
+.si-choice-dialog .btn-danger { background: #93331f; border: 1px solid #f0a070; color: #fff; }
+
+.si-choice-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.si-choice-cards .si-power-card { flex: 0 1 182px; }
+.si-choice-cards .si-power-action { min-height: 42px; font-size: .95rem; }
+.si-power-card[data-chosen] { border-color: #ffb08a; box-shadow: 0 0 0 3px #f0a070, 0 6px 16px #000a; }
+.si-power-card[data-chosen] .si-power-action { background: #93331f; border-color: #f0a070; }
+
+.si-choice-list { display: grid; gap: 8px; margin-top: 12px; }
+.si-choice-list > button.growth-btn {
+  display: grid; gap: 3px; min-height: 52px; margin: 0; padding: 10px 14px; border: 1px solid #9b8359; border-radius: 9px; background: #2b4a41; color: #f6efd9; font: inherit; text-align: left; cursor: pointer;
+}
+.si-choice-list > button.growth-btn:hover:not(:disabled) { background: #356053; border-color: #f2d598; }
+.si-choice-list > button.growth-btn:disabled { opacity: .55; cursor: default; }
+.si-choice-list > button strong { font-size: 1.05rem; }
+.si-choice-list > button > span { font-size: .95rem; line-height: 1.4; color: #dfe6d6; }
+.si-choice-list > button.si-choice-spirit { grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 14px 7px 7px; }
+.si-choice-spirit > :first-child { width: 54px; height: 54px; border: 3px solid var(--spirit-color); border-radius: 50%; object-fit: cover; overflow: hidden; }
+.si-choice-spirit > span { display: grid; gap: 1px; }
+.si-choice-spirit small { font-size: .85rem; line-height: 1.3; color: #cfdaca; }
+.si-choice-spirit > small { max-width: 92px; text-align: right; }
+
+.si-choice-dialog .si-card-words { margin: 12px 2px 0; padding: 0; background: none; color: #d3ddcc; }
+
+.si-choice-foe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border: 1px solid #5f7a6e; border-radius: 9px; background: #1c3730; }
+.si-choice-foe > img { width: 38px; height: 38px; object-fit: contain; }
+.si-choice-foe > span { flex: 1 1 110px; display: grid; }
+.si-choice-foe small { font-size: .9rem; color: #d6e0d0; }
+.si-choice-foe > .btn { flex: 0 1 auto; }
+.si-choice-spare { display: block; min-height: 42px; margin: 4px auto 0; border: 0; background: none; color: #d3ddcc; font: 600 .95rem/1.3 var(--si-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.si-choice-elements { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 12px 0; }
+.si-choice-elements > .btn { min-height: 46px; }
+.si-choice-elements > .btn[aria-pressed='true'] { border-color: #ffdf7e; background: #6b5a28; box-shadow: 0 0 0 1px #ffdf7e; }
+
+.si-choice-sure { display: flex; justify-content: center; margin-top: 12px; }
+/* What was picked and what it costs stay in sight while the cards scroll. */
+.si-choice-cards + .si-choice-sure { position: sticky; z-index: 3; bottom: 0; padding: 8px 0; background: #1b322d; }
+.si-choice-sure > .btn { min-width: min(260px, 100%); min-height: 46px; }
+.si-choice-sure > .btn:disabled { opacity: 1; border: 1px dashed #b39a68; background: #3a3226; color: #e6d9bb; }
+
+/* ---- Beside the island, below the line that says what to do ---- */
+.si-map-choice { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.si-map-choice button { display: flex; align-items: center; gap: 5px; min-height: 38px; padding: 5px 11px; border: 1.5px solid #6b522c; border-radius: 7px; background: #fff8e4; color: #2a1d10; font: 600 14px/1.25 var(--si-ui); text-align: left; cursor: pointer; }
+.si-map-choice button:hover:enabled { background: #fff; }
+.si-map-choice button:disabled { opacity: .6; cursor: default; }
+.si-map-choice button[aria-pressed=true] { border-color: #1f4513; background: #dcebc9; box-shadow: 0 0 0 1.5px #529c3a; }
+.si-map-choice .is-main { border-color: #1f4513; background: #37722a; color: #f8ffec; }
+.si-map-choice .is-main:hover:enabled { background: #468535; }
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .si-choice-dialog .si-choice-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .si-choice-dialog .si-choice-cards > :only-child { grid-column: 1 / -1; justify-self: center; width: min(210px, 100%); }
+  .si-choice-dialog .btn { min-height: 46px; font-size: 15px; }
+  /* Above the way back to the board. */
+  .si-choice-cards + .si-choice-sure { bottom: calc(54px - max(12px, env(safe-area-inset-bottom))); padding: 6px 0; }
+  .si-choice-sure > .btn { width: 100%; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .si-choice-dialog .si-choice-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

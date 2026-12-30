@@ -3,14 +3,19 @@ import {
   EDGE_BY_ID,
   LINK_EDGES,
   LOCATION_BY_ID,
+  edgeEnds,
   marketNextSellPrice,
 } from './data';
 import {
+  applyAction,
+  buildingsToSell,
   canDevelopIndustry,
   canScout,
   canTakeLoan,
   checkNetworkLegality,
+  getActingPlayer,
   getActivePlayer,
+  getConnectedComponent,
   getLegalBuildTargetsForCard,
   getLegalSingleNetworkEdges,
   getLowestTileDef,
@@ -18,7 +23,6 @@ import {
   getPlayerNetworkLocations,
   getSellableOptions,
   isConnectedToAnyMerchant,
-  isMerchantLocationActive,
   pickDefaultBeerSourcesForSale,
   planIronSupply,
 } from './engine';
@@ -30,6 +34,23 @@ import type {
   PlayerState,
   SellTileSelection,
 } from './types';
+
+/** Own mines or breweries that still hold cubes or barrels have not paid yet: one more would not help. */
+function ownStillFull(state: BrassState, playerId: string, type: IndustryType): boolean {
+  return Object.values(state.boardTiles).some((slots) =>
+    slots.some((t) => t && t.ownerId === playerId && t.type === type && !t.flipped)
+  );
+}
+
+/** Is there a merchant who buys this, along links that stand (or would stand with `extra`)? */
+function buyerInReach(state: BrassState, locationId: string, type: IndustryType, extra: string[] = []): boolean {
+  const comp = getConnectedComponent(state, locationId, extra);
+  return Object.entries(state.merchants).some(
+    ([town, slots]) => comp.has(town) && slots.some((m) => m.demand === type || m.demand === 'wild')
+  );
+}
+
+const isGoods = (type: IndustryType) => type === 'cotton' || type === 'manufacturer' || type === 'pottery';
 
 function scoreCardKeepValue(state: BrassState, player: PlayerState, card: CardDef): number {
   if (card.kind === 'wild-location') return 55;
@@ -78,12 +99,11 @@ function estimateLinkVpValue(state: BrassState, edgeId: string): number {
   const edge = EDGE_BY_ID[edgeId];
   if (!edge) return 0;
   let score = 0;
-  for (const locId of [edge.from, edge.to]) {
+  for (const locId of edgeEnds(edge)) {
     const loc = LOCATION_BY_ID[locId];
     if (!loc) continue;
-    if (loc.isMerchant && isMerchantLocationActive(state, locId)) {
-      const hasNonBlank = (state.merchants[locId] ?? []).some((m) => m.demand !== 'blank');
-      score += hasNonBlank ? 9 : 4;
+    if (loc.isMerchant) {
+      score += 9;
     } else {
       for (const tile of state.boardTiles[locId] ?? []) {
         if (!tile) continue;
@@ -95,7 +115,29 @@ function estimateLinkVpValue(state: BrassState, edgeId: string): number {
   return score;
 }
 
+/** Always allowed: whatever the game waits for is answered, and the match goes on. */
+function simplestAction(state: BrassState): BrassAction {
+  const player = getActingPlayer(state);
+  if (state.debts) {
+    const { locationId, slotIndex } = buildingsToSell(state, player.id)[0];
+    return { type: 'sell-building', playerId: player.id, locationId, slotIndex };
+  }
+  if (state.pendingGloucesterDevelop) return { type: 'resolve-gloucester-develop', playerId: player.id, industryType: null };
+  return { type: 'pass', playerId: player.id, cardId: player.hand[0].id };
+}
+
+/** One step for the computer player, or the stand-in, whom the game waits for. */
+export function playComputerStep(state: BrassState): BrassState {
+  if (state.phase !== 'playing' || !getActingPlayer(state).ai) return state;
+  try {
+    return applyAction(state, chooseAiAction(state));
+  } catch {
+    return applyAction(state, simplestAction(state));
+  }
+}
+
 export function chooseAiAction(state: BrassState): BrassAction {
+  if (state.debts) return simplestAction(state);
   if (state.pendingGloucesterDevelop) {
     const pid = state.pendingGloucesterDevelop.playerId;
     const player = state.players.find((p) => p.id === pid)!;
@@ -238,12 +280,14 @@ export function chooseAiAction(state: BrassState): BrassAction {
           }
           score += revenue * 2.2;
           if (sold === def.resourceProduced) score += 16;
+        } else if (ownStillFull(state, player.id, 'coal')) {
+          score -= 30;
         } else if (isEarlyEra) {
           score += 8;
         }
       } else if (def.type === 'brewery') {
         // Breweries are essential engines & double-link VP magnets!
-        score += state.era === 'rail' ? 22 : 17;
+        score += ownStillFull(state, player.id, 'brewery') ? -30 : state.era === 'rail' ? 22 : 17;
       } else if (def.type === 'pottery') {
         // Don't build L2/L4 1-VP pottery tiles unless desperate — Develop them!
         if (def.level === 2 || def.level === 4) {
@@ -252,6 +296,7 @@ export function chooseAiAction(state: BrassState): BrassAction {
           score += 18;
         }
       }
+      if (isGoods(def.type)) score += buyerInReach(state, t.locationId, def.type) ? 14 : -10;
 
       // Cost efficiency & card conservation
       score -= t.check.totalCost * (isLateGame ? 0.45 : 0.9);
@@ -259,7 +304,7 @@ export function chooseAiAction(state: BrassState): BrassAction {
 
       // Prefer building in central hubs with many connections
       const adjCount = LINK_EDGES.filter(
-        (e) => e.modes.includes(state.era) && (e.from === t.locationId || e.to === t.locationId)
+        (e) => e.modes.includes(state.era) && edgeEnds(e).includes(t.locationId)
       ).length;
       score += adjCount * 1.4;
 
@@ -286,12 +331,24 @@ export function chooseAiAction(state: BrassState): BrassAction {
       const edge = EDGE_BY_ID[eid]!;
       // Bonus if connecting to a city we have a location card for or an unflipped sellable tile
       let strategicBonus = 0;
-      for (const ep of [edge.from, edge.to]) {
-        if (LOCATION_BY_ID[ep]?.isMerchant && isMerchantLocationActive(state, ep)) {
+      for (const ep of edgeEnds(edge)) {
+        if (LOCATION_BY_ID[ep]?.isMerchant) {
           strategicBonus += 10;
         }
         if (player.hand.some((c) => c.kind === 'location' && c.locationId === ep)) {
           strategicBonus += 4;
+        }
+      }
+      // A link that lets an own building sell at last is worth more than any points for the link itself.
+      for (const [locId, slots] of Object.entries(state.boardTiles)) {
+        for (const tile of slots) {
+          if (!tile || tile.flipped || tile.ownerId !== player.id) continue;
+          if (isGoods(tile.type) && !buyerInReach(state, locId, tile.type) && buyerInReach(state, locId, tile.type, [eid])) {
+            strategicBonus += 26;
+          }
+          if (tile.type === 'coal' && !isConnectedToAnyMerchant(state, locId) && isConnectedToAnyMerchant(state, locId, [eid])) {
+            strategicBonus += 14;
+          }
         }
       }
       const total = baseVal + strategicBonus + (state.era === 'rail' ? 12 : 9) - check.totalCost * 0.85;
@@ -317,11 +374,10 @@ export function chooseAiAction(state: BrassState): BrassAction {
     for (const first of topSeeds) {
       const e1 = EDGE_BY_ID[first.eid]!;
       const net = getPlayerNetworkLocations(state, player.id);
-      net.add(e1.from);
-      net.add(e1.to);
+      for (const end of edgeEnds(e1)) net.add(end);
       for (const edge2 of LINK_EDGES) {
         if (edge2.id === first.eid || state.links[edge2.id] || !edge2.modes.includes('rail')) continue;
-        if (!net.has(edge2.from) && !net.has(edge2.to)) continue;
+        if (!edgeEnds(edge2).some((end) => net.has(end))) continue;
         const dblCheck = checkNetworkLegality(state, player.id, [first.eid, edge2.id]);
         if (!dblCheck.ok || dblCheck.legalBeerSources.length === 0) continue;
 

@@ -471,6 +471,31 @@ describe('saved LAN rooms', () => {
     expect(again.json()).toMatchObject({ phase: 'playing', seatOwners: { p_1: 'cat-phone' } });
   });
 
+  it('keeps the result up until everybody who is still here wants the next game', async () => {
+    const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
+    const match = { phase: 'game-over', players: [{ id: 'p0', name: 'Ann' }, { id: 'p1', name: 'Ben' }, { id: 'p2', name: 'Cat' }] };
+    await call({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'cascadia' });
+    for (const name of ['Ben', 'Cat']) await call({ action: 'join', clientId: name.toLowerCase(), name });
+    await call({ action: 'start', clientId: 'ann', state: match, seatOwners: { p0: 'ann', p1: 'ben', p2: 'cat' } });
+    const here = await Promise.all(['ann', 'ben', 'cat', 'stranger'].map((who) => request('GET', `/PARTY/events?who=${who}`)));
+
+    // Somebody who only looks on has no say, and does not hold up anybody either.
+    expect((await call({ action: 'again', clientId: 'stranger' })).status).toBe(403);
+    expect((await call({ action: 'again', clientId: 'ben' })).json()).toMatchObject({ phase: 'playing', state: match, lobby: { again: ['ben'] } });
+    expect((await call({ action: 'again', clientId: 'ben' })).json()).toMatchObject({ phase: 'playing', lobby: { again: ['ben'] } });
+    // Cat has gone, or only loads the page again. A few seconds later it is clear that Cat went home, and the host was the last one who had to say yes.
+    here[2].disconnect();
+    expect((await call({ action: 'again', clientId: 'ann' })).json()).toMatchObject({ phase: 'playing', lobby: { again: ['ben', 'ann'] } });
+    const later = Date.now() + 8000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => later);
+    const open = (await call({ action: 'again', clientId: 'ann' })).json();
+    clock.mockRestore();
+    expect(open).toMatchObject({ phase: 'lobby', state: null, seatOwners: {} });
+    expect(open.lobby).not.toHaveProperty('again');
+    expect(open.lobby.members.map((m: { name: string }) => m.name)).toEqual(['Ann', 'Ben', 'Cat']);
+    for (const device of here) device.disconnect();
+  });
+
   it('gives a closed tab its old place back, but never while the old one is connected', async () => {
     const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
     const listen = (who: string) => request('GET', `/PARTY/events?who=${who}`);
@@ -742,15 +767,18 @@ describe('saved LAN rooms', () => {
   });
 
   it('says in the list of rooms which matches have ended', async () => {
-    const play = async (code: string, phase: string) => {
+    const play = async (code: string, state: object) => {
       await request('POST', `/${code}/lobby`, { ...create });
-      await request('POST', `/${code}/lobby`, { ...start, state: { ...initial, phase } });
+      await request('POST', `/${code}/lobby`, { ...start, state: { ...initial, ...state } });
     };
-    await play('GOES', 'main');
-    await play('DONE', 'game_over');
-    await play('ENDED', 'finished');
+    // As the games write it: a phase, a mark, or the first time that somebody is the winner.
+    const going = [{ phase: 'main' }, { phase: 'E', gameOver: false }, { over: false }, { finished: false }, { winner: null }, { winnerIndex: null }, { outcome: null }];
+    const ended = [{ phase: 'game_over' }, { phase: 'finished' }, { phase: 'E', gameOver: true }, { over: true }, { finished: true }, { winner: 'rebel' }, { winnerIndex: 0 }, { outcome: 'loss' }];
+    for (const [i, state] of going.entries()) await play(`GOES${i}`, state);
+    for (const [i, state] of ended.entries()) await play(`ENDED${i}`, state);
     const list = (await request('GET', '')).json().rooms as { roomId: string; over?: boolean }[];
-    expect(Object.fromEntries(list.map((r) => [r.roomId, r.over]))).toEqual({ GOES: undefined, DONE: true, ENDED: true });
+    expect(list.filter((r) => !r.over).map((r) => r.roomId).sort()).toEqual(going.map((_, i) => `GOES${i}`));
+    expect(list.filter((r) => r.over).map((r) => r.roomId).sort()).toEqual(ended.map((_, i) => `ENDED${i}`));
   });
 
   it('gives the host’s work to whoever picks up the host’s seat, when there is no shared board', async () => {

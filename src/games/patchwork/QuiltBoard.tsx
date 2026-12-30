@@ -1,353 +1,120 @@
 import React, { useMemo, useRef } from 'react';
+import { useGlide } from '../../hub/useGlide';
 import { PATCHWORK_ASSETS } from './assets';
 import { GRID_SIZE } from './data';
-import { canPlaceCells } from './engine';
 import { PatchTileArt } from './PatchTileArt';
-import type { PatchDef, PlayerState } from './types';
+import type { Spot } from './placing';
+import type { CellCoord, PatchDef, PlacedPatch, PlayerState } from './types';
 
-export interface QuiltBoardProps {
-  player: PlayerState;
-  interactive: boolean;
-  compact?: boolean;
-  selectedPatch?: PatchDef | null;
-  transformedCells?: Array<[number, number]> | null;
-  placingLeather?: boolean;
-  hoverCell?: { row: number; col: number } | null;
-  onHoverCell?: (cell: { row: number; col: number } | null) => void;
-  onClickCell?: (row: number, col: number) => void;
-  onRightClickRotate?: () => void;
-  /**
-   * Touch flow: there is no hover and no right-click, so a tap or a drag only moves the ghost
-   * (the parent confirms the stitch with a button) and leaving the board never clears it.
-   */
-  touchPlacement?: boolean;
-  /** Touch flow: the ghost was dragged so that its top-left square now sits at (row, col). */
-  onDragGhost?: (row: number, col: number) => void;
+/** A patch that lies on the cloth to try it out. `row` and `col` are its top left square. */
+export interface Ghost extends Spot {
+  patch: Pick<PatchDef, 'color' | 'accent' | 'pattern' | 'buttonIncome'>;
+  cells: readonly CellCoord[];
+  leather: boolean;
+  fits: boolean;
 }
 
-const clampIndex = (value: number, max: number): number =>
-  Math.min(Math.max(0, max), Math.max(0, value));
+export interface QuiltBoardProps {
+  /** Names what is shown. Patches travel only while it stays the same. */
+  board: string;
+  player: PlayerState;
+  label: string;
+  ghost?: Ghost | null;
+  /** A free patch waits for one of the empty squares. */
+  choosing?: boolean;
+  /** Somebody else sews here: their patches come from the three on offer. */
+  others?: boolean;
+  hold?: boolean;
+  /** The ghost was dragged to this place. */
+  onDrag?: (spot: Spot) => void;
+  onSquare?: (spot: Spot) => void;
+  onRightClick?: () => void;
+}
 
-const COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+const SQUARES = Array.from({ length: GRID_SIZE + 1 }, (_, i) => `M0 ${i}H${GRID_SIZE}M${i} 0V${GRID_SIZE}`).join('');
+const part = (squares: number) => `${(squares / GRID_SIZE) * 100}%`;
 
-export const QuiltBoard: React.FC<QuiltBoardProps> = ({
-  player,
-  interactive,
-  compact = false,
-  selectedPatch = null,
-  transformedCells = null,
-  placingLeather = false,
-  hoverCell = null,
-  onHoverCell,
-  onClickCell,
-  onRightClickRotate,
-  touchPlacement = false,
-  onDragGhost,
+function boxOf(cells: readonly CellCoord[]) {
+  const rows = cells.map(([r]) => r);
+  const cols = cells.map(([, c]) => c);
+  const [row, col] = [Math.min(...rows), Math.min(...cols)];
+  return { row, col, style: { left: part(col), top: part(row), width: part(Math.max(...cols) - col + 1), height: part(Math.max(...rows) - row + 1) } };
+}
+
+const Sewn: React.FC<{ patch: PlacedPatch; from?: string; newest: boolean }> = ({ patch, from, newest }) => (
+  <div className="pw-sewn" style={boxOf(patch.cells).style} data-glide={patch.instanceId} data-glide-from={from} data-new={newest || undefined}>
+    <PatchTileArt cells={patch.cells} color={patch.color} accent={patch.accent} pattern={patch.pattern} buttonIncome={patch.buttonIncome} isLeather={patch.isLeather} cellSize={44} pad={0} />
+  </div>
+);
+
+export const QuiltBoard = React.memo<QuiltBoardProps>(({
+  board, player, label, ghost = null, choosing = false, others = false, hold = false, onDrag, onSquare, onRightClick,
 }) => {
-  // Finger drag in progress (touch flow only): where it started and which square the ghost was on.
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    row: number;
-    col: number;
-    lastRow: number;
-    lastCol: number;
-    cellPx: number;
-  } | null>(null);
-  // True once the finger has moved the ghost, so the click that may follow the lift is ignored.
-  const draggedRef = useRef(false);
+  const stage = useRef<HTMLDivElement>(null);
+  useGlide(stage, board, { hold });
+  const drag = useRef<{ x: number; y: number; from: Spot; square: number; moved: boolean } | null>(null);
 
-  const previewValid = useMemo(() => {
-    if (!interactive || !hoverCell) return false;
-    if (placingLeather) {
-      return player.grid[hoverCell.row]?.[hoverCell.col] === null;
-    }
-    if (selectedPatch && transformedCells) {
-      return canPlaceCells(player.grid, transformedCells, hoverCell.row, hoverCell.col);
-    }
-    return false;
-  }, [interactive, hoverCell, placingLeather, player.grid, selectedPatch, transformedCells]);
-
-  const previewCellsSet = useMemo(() => {
-    const set = new Set<string>();
-    if (!interactive || !hoverCell) return set;
-    if (placingLeather) {
-      set.add(`${hoverCell.row},${hoverCell.col}`);
-    } else if (transformedCells) {
-      for (const [dr, dc] of transformedCells) {
-        const nr = hoverCell.row + dr;
-        const nc = hoverCell.col + dc;
-        if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
-          set.add(`${nr},${nc}`);
-        }
-      }
-    }
-    return set;
-  }, [interactive, hoverCell, placingLeather, transformedCells]);
-
-  // Compute rendered SVG bounding box for each placed patch so each tile renders as ONE cohesive stitched piece
-  const placedLayers = useMemo(() => {
-    return player.placedPatches.map((pp) => {
-      const minR = Math.min(...pp.cells.map(([r]) => r));
-      const maxR = Math.max(...pp.cells.map(([r]) => r));
-      const minC = Math.min(...pp.cells.map(([, c]) => c));
-      const maxC = Math.max(...pp.cells.map(([, c]) => c));
-      const rel = pp.cells.map(([r, c]): [number, number] => [r - minR, c - minC]);
-      return {
-        ...pp,
-        minR,
-        minC,
-        rows: maxR - minR + 1,
-        cols: maxC - minC + 1,
-        rel,
-      };
-    });
-  }, [player.placedPatches]);
-
-  const ghostLayer = useMemo(() => {
-    if (!interactive || !hoverCell) return null;
-    if (placingLeather) {
-      return {
-        minR: hoverCell.row,
-        minC: hoverCell.col,
-        rows: 1,
-        cols: 1,
-        rel: [[0, 0]] as Array<[number, number]>,
-        color: '#6b3f22',
-        accent: '#e9c388',
-        pattern: 'sashiko' as const,
-        buttonIncome: 0,
-        isLeather: true,
-      };
-    }
-    if (!selectedPatch || !transformedCells || transformedCells.length === 0) return null;
-    const rows = Math.max(...transformedCells.map(([r]) => r)) + 1;
-    const cols = Math.max(...transformedCells.map(([, c]) => c)) + 1;
-    return {
-      minR: hoverCell.row,
-      minC: hoverCell.col,
-      rows,
-      cols,
-      rel: transformedCells,
-      color: selectedPatch.color,
-      accent: selectedPatch.accent,
-      pattern: selectedPatch.pattern,
-      buttonIncome: selectedPatch.buttonIncome,
-      isLeather: false,
-    };
-  }, [interactive, hoverCell, placingLeather, selectedPatch, transformedCells]);
-
-  const isPlacing = interactive && (Boolean(selectedPatch) || placingLeather);
-  const ghostRows = ghostLayer?.rows ?? 1;
-  const ghostCols = ghostLayer?.cols ?? 1;
-
-  // ─── Touch flow: drag anywhere on the quilt to nudge the ghost ─────
-  // The ghost moves by the distance the finger travels (it does not jump under the fingertip),
-  // so the patch is never hidden by the finger that is moving it.
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    draggedRef.current = false;
-    dragRef.current = null;
-    if (!touchPlacement || !isPlacing || !onDragGhost) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cellPx = rect.width / GRID_SIZE;
-    if (cellPx <= 0) return;
-    // No ghost yet (a leather patch before the first tap): start from the square under the finger.
-    const start = hoverCell ?? {
-      row: clampIndex(Math.floor((e.clientY - rect.top) / cellPx), GRID_SIZE - 1),
-      col: clampIndex(Math.floor((e.clientX - rect.left) / cellPx), GRID_SIZE - 1),
-    };
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      row: start.row,
-      col: start.col,
-      lastRow: start.row,
-      lastCol: start.col,
-      cellPx,
-    };
+  const squareAt = (e: React.PointerEvent): Spot => {
+    const box = stage.current!.getBoundingClientRect();
+    const at = (px: number, of: number) => Math.max(0, Math.min(GRID_SIZE - 1, Math.floor((px / of) * GRID_SIZE)));
+    return { row: at(e.clientY - box.y, box.height), col: at(e.clientX - box.x, box.width) };
+  };
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    stage.current!.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, from: ghost ?? squareAt(e), square: stage.current!.getBoundingClientRect().width / GRID_SIZE, moved: false };
+  };
+  // The patch moves as far as the finger does, wherever the finger is: so the finger never hides it.
+  const move = (e: React.PointerEvent) => {
+    const now = drag.current;
+    if (!now || !onDrag || !(ghost || choosing)) return;
+    const row = now.from.row + Math.round((e.clientY - now.y) / now.square);
+    const col = now.from.col + Math.round((e.clientX - now.x) / now.square);
+    if (!now.moved && row === now.from.row && col === now.from.col) return;
+    now.moved = true;
+    if (row !== ghost?.row || col !== ghost.col) onDrag({ row, col });
+  };
+  const up = (e: React.PointerEvent) => {
+    if (drag.current && !drag.current.moved) onSquare?.(squareAt(e));
+    drag.current = null;
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId || !onDragGhost) return;
-    const dRow = Math.round((e.clientY - drag.startY) / drag.cellPx);
-    const dCol = Math.round((e.clientX - drag.startX) / drag.cellPx);
-    if (!draggedRef.current && dRow === 0 && dCol === 0) return;
-    draggedRef.current = true;
-    const row = clampIndex(drag.row + dRow, GRID_SIZE - ghostRows);
-    const col = clampIndex(drag.col + dCol, GRID_SIZE - ghostCols);
-    if (row === drag.lastRow && col === drag.lastCol) return;
-    drag.lastRow = row;
-    drag.lastCol = col;
-    onDragGhost(row, col);
-  };
-
-  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
-  };
+  const seven = player.hasSevenBySeven ? player.sevenBySevenAnchor : null;
+  const sewn = useMemo(() => player.placedPatches.map((patch, i, all) => (
+    <Sewn
+      key={patch.instanceId} patch={patch} newest={others && i === all.length - 1}
+      from={patch.isLeather ? `space-${patch.slot}` : others ? `slot-${patch.slot}` : undefined}
+    />
+  )), [player.placedPatches, others]);
 
   return (
-    <div
-      className={`pw-quilt-board ${compact ? 'is-compact' : ''} ${
-        isPlacing ? 'is-placing' : ''
-      }`}
-      onMouseLeave={() => {
-        if (!touchPlacement) onHoverCell?.(null);
-      }}
-      onContextMenu={(e) => {
-        if (touchPlacement) {
-          // A long press must not open the browser menu or rotate the patch mid-drag.
-          if (isPlacing) e.preventDefault();
-          return;
-        }
-        if (interactive && selectedPatch && onRightClickRotate) {
+    <div className="pw-quilt" data-placing={ghost || choosing ? true : undefined}>
+      <img src={PATCHWORK_ASSETS.quiltBoardLinen} alt="" draggable={false} />
+      <div
+        ref={stage} className="pw-squares" role={onSquare ? 'application' : 'img'} aria-label={label}
+        onPointerDown={onSquare && down} onPointerMove={onSquare && move} onPointerUp={onSquare && up} onPointerCancel={() => { drag.current = null; }}
+        onContextMenu={(e) => {
+          if (!ghost && !choosing) return;
           e.preventDefault();
-          onRightClickRotate();
-        }
-      }}
-    >
-      <img
-        src={PATCHWORK_ASSETS.quiltBoardLinen}
-        alt={`${player.name}'s 9x9 linen quilt board`}
-        className="pw-quilt-bg"
-        draggable={false}
-      />
-
-      {/* Inner 9x9 stitched quilt area aligned to measured 3.6%..96.5% linen bounds */}
-      <div className="pw-quilt-inner">
-        {!compact && (
-          <div className="pw-quilt-col-labels" aria-hidden="true">
-            {COL_LABELS.map((lbl) => (
-              <span key={lbl}>{lbl}</span>
-            ))}
+          // A long press on a phone asks for this menu as well, and must not turn the patch.
+          if ((e.nativeEvent as PointerEvent).pointerType !== 'touch') onRightClick?.();
+        }}
+      >
+        <svg viewBox={`0 0 ${GRID_SIZE} ${GRID_SIZE}`} aria-hidden="true">
+          <path d={SQUARES} />
+          {choosing && player.grid.map((line, r) => line.map((square, c) => square === null && <rect key={`${r}-${c}`} x={c + 0.08} y={r + 0.08} width={0.84} height={0.84} rx={0.12} />))}
+        </svg>
+        {sewn}
+        {seven && <div className="pw-seven" style={{ left: part(seven.col), top: part(seven.row), width: part(7), height: part(7) }}><img src={PATCHWORK_ASSETS.tokens.bonus7x7} alt="7 by 7" /></div>}
+        {ghost && (
+          <div className="pw-ghost" data-fits={ghost.fits} style={boxOf(ghost.cells.map(([r, c]) => [r + ghost.row, c + ghost.col])).style}>
+            <PatchTileArt
+              cells={ghost.cells} color={ghost.patch.color} accent={ghost.patch.accent} pattern={ghost.patch.pattern} buttonIncome={ghost.patch.buttonIncome}
+              isLeather={ghost.leather} cellSize={44} pad={0} misfit={!ghost.fits}
+            />
           </div>
         )}
-
-        <div className="pw-quilt-grid-stage">
-          {/* Interactive 9x9 cell hit grid */}
-          <div
-            className="pw-quilt-cells"
-            role="grid"
-            aria-label={`${player.name}'s 9 by 9 quilt`}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-          >
-            {Array.from({ length: GRID_SIZE }, (_, r) =>
-              Array.from({ length: GRID_SIZE }, (_, c) => {
-                const filled = player.grid[r][c] !== null;
-                const inPreview = previewCellsSet.has(`${r},${c}`);
-                const leatherTarget = interactive && placingLeather && !filled;
-                const cellCoord = `${COL_LABELS[c]}${r + 1}`;
-                const canClick =
-                  interactive &&
-                  ((placingLeather && !filled) || Boolean(selectedPatch));
-
-                return (
-                  <button
-                    key={`${r}-${c}`}
-                    type="button"
-                    disabled={!canClick}
-                    className={`pw-cell ${filled ? 'is-filled' : 'is-empty'} ${
-                      leatherTarget ? 'is-leather-target' : ''
-                    } ${
-                      inPreview
-                        ? previewValid
-                          ? 'is-preview-valid'
-                          : 'is-preview-invalid'
-                        : ''
-                    }`}
-                    aria-label={`Quilt square ${cellCoord}${filled ? ', stitched' : ', empty'}`}
-                    onMouseEnter={() => {
-                      if (interactive && !touchPlacement) onHoverCell?.({ row: r, col: c });
-                    }}
-                    onFocus={() => {
-                      if (interactive && !touchPlacement) onHoverCell?.({ row: r, col: c });
-                    }}
-                    onClick={() => {
-                      // The lift at the end of a finger drag is not a tap on this square.
-                      if (draggedRef.current) return;
-                      if (canClick) onClickCell?.(r, c);
-                    }}
-                  />
-                );
-              })
-            )}
-          </div>
-
-          {/* Stitched Fabric Patches Layer (pointer-events: none so grid cells stay clickable) */}
-          <div className="pw-quilt-patches-layer" aria-hidden="true">
-            {placedLayers.map((pp) => (
-              <div
-                key={pp.instanceId}
-                className="pw-placed-patch"
-                style={{
-                  left: `${(pp.minC / GRID_SIZE) * 100}%`,
-                  top: `${(pp.minR / GRID_SIZE) * 100}%`,
-                  width: `${(pp.cols / GRID_SIZE) * 100}%`,
-                  height: `${(pp.rows / GRID_SIZE) * 100}%`,
-                }}
-              >
-                <PatchTileArt
-                  cells={pp.rel}
-                  color={pp.color}
-                  accent={pp.accent}
-                  pattern={pp.pattern}
-                  buttonIncome={pp.buttonIncome}
-                  isLeather={pp.isLeather}
-                  cellSize={compact ? 26 : 44}
-                  showButtons
-                  className="pw-placed-patch-svg"
-                />
-              </div>
-            ))}
-
-            {/* 7x7 Golden Embroidered Completion Highlight */}
-            {player.hasSevenBySeven && player.sevenBySevenAnchor && (
-              <div
-                className="pw-seven-frame"
-                style={{
-                  left: `${(player.sevenBySevenAnchor.col / GRID_SIZE) * 100}%`,
-                  top: `${(player.sevenBySevenAnchor.row / GRID_SIZE) * 100}%`,
-                  width: `${(7 / GRID_SIZE) * 100}%`,
-                  height: `${(7 / GRID_SIZE) * 100}%`,
-                }}
-              >
-                <span className="pw-seven-tag">7×7 BONUS (+7)</span>
-              </div>
-            )}
-
-            {/* Live Placement Ghost Preview */}
-            {ghostLayer && (
-              <div
-                className={`pw-ghost-patch ${previewValid ? 'is-valid' : 'is-invalid'}`}
-                style={{
-                  left: `${(ghostLayer.minC / GRID_SIZE) * 100}%`,
-                  top: `${(ghostLayer.minR / GRID_SIZE) * 100}%`,
-                  width: `${(ghostLayer.cols / GRID_SIZE) * 100}%`,
-                  height: `${(ghostLayer.rows / GRID_SIZE) * 100}%`,
-                }}
-              >
-                <PatchTileArt
-                  cells={ghostLayer.rel}
-                  color={ghostLayer.color}
-                  accent={ghostLayer.accent}
-                  pattern={ghostLayer.pattern}
-                  buttonIncome={ghostLayer.buttonIncome}
-                  isLeather={ghostLayer.isLeather}
-                  cellSize={compact ? 26 : 44}
-                  showButtons={!ghostLayer.isLeather}
-                  ghostTone={previewValid ? 'valid' : 'invalid'}
-                  className="pw-placed-patch-svg"
-                />
-              </div>
-            )}
-          </div>
-        </div>
       </div>
     </div>
   );
-};
+});

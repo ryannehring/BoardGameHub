@@ -1,10 +1,11 @@
 import { createSeededRng } from '../../hub/random';
+import { note } from './story';
+import { andList, countOf, dice, enemies, heroInText, newsInText, placeInText, regionInText, symbolsInText, troops } from './tell';
 import {
   BATTLE_DIE_FACES,
   buildBasePlayerDeck,
   CHARACTERS,
   DIFFICULTY_CONFIG,
-  EVENT_CARDS,
   HAND_LIMIT,
   INITIAL_FRIENDLY_SUPPLY,
   INITIAL_SHADOW_SUPPLY,
@@ -13,11 +14,9 @@ import {
   MAX_HOPE,
   OBJECTIVES,
   REGION_ORDER,
-  REGIONS,
   SEARCH_DIE_FACES,
   SHADOW_CARD_TEMPLATES,
   STORY_OBJECTIVE_POOL,
-  SYMBOL_META,
   THREAT_TRACK,
 } from './data';
 import type {
@@ -39,6 +38,7 @@ import type {
   SetupConfig,
   ShadowBanner,
   ShadowCard,
+  StoryNews,
   SymbolType,
   TroopFaction,
 } from './types';
@@ -73,41 +73,46 @@ function allocUid(state: FateGameState, prefix: string): string {
   return `${prefix}-${state.nextUid}`;
 }
 
-function addLog(
-  state: FateGameState,
-  tone: LogEntry['tone'],
-  text: string
-): void {
+/** Everybody reads their own seat as "you". */
+const person = (seat: number): string => `{${seat}}`;
+
+function addLog(state: FateGameState, tone: LogEntry['tone'], text: string, at?: LocationId): void {
   state.log.unshift({
     id: allocUid(state, 'log'),
     round: state.round,
     tone,
-    text,
+    text: text.charAt(0).toUpperCase() + text.slice(1),
+    seat: state.activePlayerIndex,
+    ...(at && { at }),
   });
   if (state.log.length > 160) {
     state.log.length = 160;
   }
 }
 
-function adjustHope(state: FateGameState, delta: number, reason: string): void {
-  if (delta === 0 || state.status !== 'playing') return;
+/** Somebody went or came back. That is not part of anybody's turn. */
+function logPerson(state: FateGameState, text: string): void {
+  addLog(state, 'info', text);
+  delete state.log[0].seat;
+}
+
+/** Hope cannot rise above its limit. */
+const hopeWon = (state: FateGameState, n: number): number => Math.min(n, state.maxHope - state.hope);
+
+/** Hope after the last thing that was written down. `why` ends the sentence "Hope is gone: …". Returns the real change. */
+function adjustHope(state: FateGameState, delta: number, why: string): number {
+  if (delta === 0 || state.status !== 'playing') return 0;
   const before = state.hope;
   state.hope = Math.max(0, Math.min(state.maxHope, state.hope + delta));
-  const actual = state.hope - before;
-  if (actual !== 0) {
-    addLog(
-      state,
-      'hope',
-      `${actual > 0 ? `+${actual}` : `${actual}`} Hope (${state.hope}/${state.maxHope}): ${reason}`
-    );
-  }
+  if (state.hope !== before) state.log[0].hope = state.hope;
   if (state.hope <= 0) {
     state.status = 'lost';
     state.phase = 'game-over';
     state.pendingPrompt = null;
-    state.endReason = `Despair overcame Middle-earth when Hope fell to 0 (${reason}).`;
-    addLog(state, 'shadow', `DEFEAT: ${state.endReason}`);
+    state.endReason = `Hope is gone: ${why}.`;
+    addLog(state, 'shadow', state.endReason);
   }
+  return state.hope - before;
 }
 
 export function getThreatRate(state: FateGameState): number {
@@ -185,10 +190,7 @@ export function getCharacterRemainingActions(
   const seat = state.players[state.activePlayerIndex];
   if (!seat || !seat.characterIds.includes(characterId)) return 0;
 
-  if (!state.primaryCharacterId) {
-    return 4;
-  }
-  if (characterId === state.primaryCharacterId) {
+  if (!state.primaryCharacterId || characterId === state.primaryCharacterId) {
     return state.lockedToSecondary ? 0 : state.primaryActionsLeft;
   }
   if (!state.secondaryCharacterId) {
@@ -212,7 +214,7 @@ function consumeCharacterAction(state: FateGameState, characterId: CharacterId):
   if (!state.primaryCharacterId) {
     state.primaryCharacterId = characterId;
     state.activeTurnCharacterId = characterId;
-    state.primaryActionsLeft = 3;
+    state.primaryActionsLeft -= 1;
     return true;
   }
 
@@ -243,118 +245,49 @@ function consumeCharacterAction(state: FateGameState, characterId: CharacterId):
   return false;
 }
 
-export function getPlayerSymbolCapacity(
-  seat: PlayerSeat
-): Record<SymbolType, number> {
-  const totals: Record<SymbolType, number> = {
-    friendship: seat.tokens.friendship,
-    valor: seat.tokens.valor,
-    cloak: seat.tokens.cloak,
-    ring: seat.tokens.ring,
-  };
-  for (const c of seat.hand) {
-    if (c.kind !== 'region') continue;
-    for (const s of c.symbols) {
-      totals[s] += 1;
-    }
-  }
-  return totals;
+const PAY_ORDER: readonly SymbolType[] = ['friendship', 'valor', 'cloak', 'ring'];
+
+/** What the tokens of this seat leave to be paid, one entry for each symbol. */
+function openSymbols(seat: PlayerSeat, required: Partial<Record<SymbolType, number>>): SymbolType[] {
+  return PAY_ORDER.flatMap((sym) => Array<SymbolType>(Math.max(0, (required[sym] ?? 0) - seat.tokens[sym])).fill(sym));
 }
 
-export function canPaySymbols(
-  seat: PlayerSeat,
-  required: Partial<Record<SymbolType, number>>
-): boolean {
-  const tokens = { ...seat.tokens };
-  const remaining: Partial<Record<SymbolType, number>> = {};
-
-  for (const sym of ['friendship', 'valor', 'cloak', 'ring'] as SymbolType[]) {
-    const need = required[sym] ?? 0;
-    const useTok = Math.min(tokens[sym], need);
-    tokens[sym] -= useTok;
-    if (need - useTok > 0) {
-      remaining[sym] = need - useTok;
-    }
-  }
-
-  const regionCards = seat.hand.filter((c) => c.kind === 'region');
-  const needsList: SymbolType[] = [];
-  for (const sym of ['friendship', 'valor', 'cloak', 'ring'] as SymbolType[]) {
-    for (let i = 0; i < (remaining[sym] ?? 0); i += 1) {
-      needsList.push(sym);
-    }
-  }
-  if (needsList.length === 0) return true;
-
-  // Greedy + backtracking assignment of cards (a card with 2 matching symbols can cover up to 2 needs!)
-  function backtrack(idx: number, usedCardIdx: Set<number>): boolean {
-    if (idx >= needsList.length) return true;
-    const sym = needsList[idx];
-    for (let ci = 0; ci < regionCards.length; ci += 1) {
-      if (usedCardIdx.has(ci)) continue;
-      const countOnCard = regionCards[ci].symbols.filter((s) => s === sym).length;
-      if (countOnCard === 0) continue;
-      // Check if this card can also satisfy consecutive matching symbols
-      usedCardIdx.add(ci);
-      // Count how many of needsList starting at idx (or anywhere) are covered
-      let extraUsed = 0;
-      const cardSyms = [...regionCards[ci].symbols];
-      // Remove first matching sym
-      cardSyms.splice(cardSyms.indexOf(sym), 1);
-      // If card has another symbol, we still only mark card once; check simple recursive cover
-      if (countOnCard >= 2 && idx + 1 < needsList.length && needsList[idx + 1] === sym) {
-        extraUsed = 1;
+/**
+ * The places in the hand of the cards that pay what the tokens do not, or null if they cannot. A card pays one
+ * symbol, or two of a kind if it shows the same one twice. Of all the ways to pay it takes the one with the
+ * fewest cards, and then the one that gives away the fewest symbols.
+ */
+export function findPayment(seat: PlayerSeat, required: Partial<Record<SymbolType, number>>): number[] | null {
+  const needs = openSymbols(seat, required);
+  let best: number[] | null = null;
+  let bestSymbols = Infinity;
+  const pay = (at: number, used: number[], symbols: number) => {
+    if (at >= needs.length) {
+      if (!best || used.length < best.length || (used.length === best.length && symbols < bestSymbols)) {
+        best = [...used];
+        bestSymbols = symbols;
       }
-      if (backtrack(idx + 1 + extraUsed, usedCardIdx)) return true;
-      usedCardIdx.delete(ci);
+      return;
     }
-    return false;
-  }
-
-  return backtrack(0, new Set());
+    if (best && used.length >= best.length) return;
+    seat.hand.forEach((card, i) => {
+      if (card.kind !== 'region' || used.includes(i)) return;
+      const shown = card.symbols.filter((sym) => sym === needs[at]).length;
+      if (shown) pay(at + (shown > 1 && needs[at + 1] === needs[at] ? 2 : 1), [...used, i], symbols + card.symbols.length);
+    });
+  };
+  pay(0, [], 0);
+  return best;
 }
 
-function spendSymbols(
-  state: FateGameState,
-  seat: PlayerSeat,
-  required: Partial<Record<SymbolType, number>>
-): boolean {
-  if (!canPaySymbols(seat, required)) return false;
+export const canPaySymbols = (seat: PlayerSeat, required: Partial<Record<SymbolType, number>>): boolean =>
+  findPayment(seat, required) !== null;
 
-  const rem: Record<SymbolType, number> = {
-    friendship: required.friendship ?? 0,
-    valor: required.valor ?? 0,
-    cloak: required.cloak ?? 0,
-    ring: required.ring ?? 0,
-  };
-
-  // Spend tokens first
-  for (const sym of ['friendship', 'valor', 'cloak', 'ring'] as SymbolType[]) {
-    const useTok = Math.min(seat.tokens[sym], rem[sym]);
-    seat.tokens[sym] -= useTok;
-    rem[sym] -= useTok;
-  }
-
-  // Spend Region cards from hand for any remaining symbol requirements
-  for (const sym of ['friendship', 'valor', 'cloak', 'ring'] as SymbolType[]) {
-    while (rem[sym] > 0) {
-      // Prefer single-symbol matching card first to preserve multi-symbol cards
-      let bestIdx = seat.hand.findIndex(
-        (c) => c.kind === 'region' && c.symbols.length === 1 && c.symbols[0] === sym
-      );
-      if (bestIdx === -1) {
-        bestIdx = seat.hand.findIndex(
-          (c) => c.kind === 'region' && c.symbols.includes(sym)
-        );
-      }
-      if (bestIdx === -1) return false;
-      const [card] = seat.hand.splice(bestIdx, 1);
-      state.playerDiscard.push(card);
-      const matchCount = card.symbols.filter((s) => s === sym).length;
-      rem[sym] = Math.max(0, rem[sym] - matchCount);
-    }
-  }
-  return true;
+function spendSymbols(state: FateGameState, seat: PlayerSeat, required: Partial<Record<SymbolType, number>>): void {
+  const cards = findPayment(seat, required) ?? [];
+  for (const sym of PAY_ORDER) seat.tokens[sym] -= Math.min(seat.tokens[sym], required[sym] ?? 0);
+  state.playerDiscard.push(...cards.map((i) => seat.hand[i]));
+  seat.hand = seat.hand.filter((_, i) => !cards.includes(i));
 }
 
 export function getObjectiveReadiness(
@@ -363,12 +296,12 @@ export function getObjectiveReadiness(
   objectiveId: ObjectiveId
 ): { canComplete: boolean; reason?: string } {
   const prog = state.objectives.find((o) => o.id === objectiveId);
-  if (!prog) return { canComplete: false, reason: 'Objective not active in this match.' };
-  if (prog.completed) return { canComplete: false, reason: 'Already completed.' };
+  if (!prog) return { canComplete: false, reason: 'Not a quest of this match' };
+  if (prog.completed) return { canComplete: false, reason: 'Done' };
 
   const def = OBJECTIVES[objectiveId];
   const charState = state.characters[characterId];
-  if (!charState) return { canComplete: false, reason: 'Character unavailable.' };
+  if (!charState) return { canComplete: false, reason: 'This hero is not here' };
   const seat = state.players[charState.ownerPlayerIndex];
 
   if (def.isFinal) {
@@ -376,40 +309,37 @@ export function getObjectiveReadiness(
     if (unfinishedOthers.length > 0) {
       return {
         canComplete: false,
-        reason: `Complete ${unfinishedOthers.length} remaining story objective${unfinishedOthers.length === 1 ? '' : 's'} first.`,
+        reason: unfinishedOthers.length === 1 ? '1 more quest first' : `${unfinishedOthers.length} more quests first`,
       };
     }
   }
 
   if (def.requiresRingBearer && characterId !== 'frodo-sam') {
-    return { canComplete: false, reason: 'Only Frodo & Sam can Destroy the One Ring.' };
+    return { canComplete: false, reason: 'Only Frodo and Sam can do this' };
   }
 
   if (charState.location !== def.location) {
-    return { canComplete: false, reason: `Must be at ${LOCATIONS[def.location].name}.` };
+    return { canComplete: false, reason: `Go to ${placeInText(def.location)} first` };
   }
 
   const loc = state.locations[def.location];
   if (def.requiresNoShadowAtLocation && loc.shadowTroops > 0) {
-    return { canComplete: false, reason: `Clear ${loc.shadowTroops} Shadow troop${loc.shadowTroops === 1 ? '' : 's'} first.` };
+    return { canComplete: false, reason: `Beat the ${enemies(loc.shadowTroops)} there first` };
   }
 
   if (def.requiresMinFriendlyTroops && loc.friendlyTroops < def.requiresMinFriendlyTroops) {
     return {
       canComplete: false,
-      reason: `Need at least ${def.requiresMinFriendlyTroops} Friendly troops here (have ${loc.friendlyTroops}).`,
+      reason: `Needs ${def.requiresMinFriendlyTroops} of our troops there, ${loc.friendlyTroops} now`,
     };
   }
 
   if (!canPaySymbols(seat, def.requiredSymbols)) {
-    const reqText = (Object.entries(def.requiredSymbols) as Array<[SymbolType, number]>)
-      .map(([s, n]) => `${n} ${SYMBOL_META[s].label}`)
-      .join(' + ');
-    return { canComplete: false, reason: `Requires ${reqText} (tokens or cards).` };
+    return { canComplete: false, reason: `Costs ${symbolsInText(def.requiredSymbols)}` };
   }
 
   if (getCharacterRemainingActions(state, characterId) <= 0) {
-    return { canComplete: false, reason: 'No actions remaining for this character.' };
+    return { canComplete: false, reason: 'No action left' };
   }
 
   return { canComplete: true };
@@ -430,112 +360,70 @@ export function getFrodoSearchDiceCount(
   return Math.max(0, capped - Math.max(0, cloaksToSpend));
 }
 
-function checkHavenCapture(state: FateGameState, locationId: LocationId): void {
+/** A Haven with enemies and none of our troops falls. */
+function fallIfUndefended(state: FateGameState, locationId: LocationId): void {
   const loc = state.locations[locationId];
-  if (loc.hasHaven && loc.shadowTroops > 0 && loc.friendlyTroops === 0) {
-    loc.hasHaven = false;
-    loc.hasShadowStronghold = true;
-    const locName = LOCATIONS[locationId].name;
-    addLog(state, 'shadow', `${locName} fell to Shadow forces and became a Shadow Stronghold!`);
-    state.lastShadowEvent = {
-      id: allocUid(state, 'evt'),
-      kind: 'haven-fallen',
-      title: `${locName} Has Fallen!`,
-      subtitle: 'Undefended Haven captured by Shadow troops — converted into a Shadow Stronghold (-2 Hope).',
-      locationId,
-      regionId: LOCATIONS[locationId].region,
-      hopeDelta: -2,
-    };
-    adjustHope(state, -2, `${locName} fell to the Shadow`);
-  }
+  if (state.status !== 'playing' || !loc.hasHaven || loc.shadowTroops === 0 || loc.friendlyTroops > 0) return;
+  loc.hasHaven = false;
+  loc.hasShadowStronghold = true;
+  state.fallen = [...(state.fallen ?? []), locationId];
+  const news: StoryNews = { kind: 'fallen', place: locationId };
+  addLog(state, 'shadow', newsInText(news), locationId);
+  // The defeat is the last thing that is written down, but the map shows it with this event.
+  const why = `${placeInText(locationId)} fell to the enemy`;
+  adjustHope(state, -2, why);
+  note(state, news);
 }
 
-function spawnShadowTroops(state: FateGameState, locationId: LocationId, count: number): number {
-  const loc = state.locations[locationId];
-  let placed = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (state.shadowSupply <= 0) {
-      adjustHope(state, -1, 'Shadow troop supply exhausted');
-      break;
-    }
-    state.shadowSupply -= 1;
-    if (loc.friendlyTroops > 0) {
-      // Immediate skirmish with defending garrison if entering contested ground
-      loc.shadowTroops += 1;
-    } else {
-      loc.shadowTroops += 1;
-    }
-    placed += 1;
-  }
-  checkHavenCapture(state, locationId);
-  return placed;
+/** Returns how many came, and the Hope it cost when no piece was left for the next one. */
+function spawnShadowTroops(state: FateGameState, locationId: LocationId, count: number): { came: number; hopeLost: number } {
+  const came = Math.min(count, state.shadowSupply);
+  state.shadowSupply -= came;
+  state.locations[locationId].shadowTroops += came;
+  return { came, hopeLost: came < count ? 1 : 0 };
 }
 
-function advanceShadowAlongBattleLine(
-  state: FateGameState,
-  fromId: LocationId,
-  marchCount: number
-): string {
+interface Advance { to: LocationId; count: number; lost: number; hopeLost: number }
+
+function advanceShadowAlongBattleLine(state: FateGameState, fromId: LocationId, marchCount: number): Advance {
   const loc = state.locations[fromId];
   const nextId = LOCATIONS[fromId].battleLineNext;
 
-  // If origin has no Shadow troops, reinforce it first!
-  if (loc.shadowTroops === 0) {
-    const spawned = spawnShadowTroops(state, fromId, Math.max(1, marchCount));
-    return `Shadow host mustered ${spawned} troop${spawned === 1 ? '' : 's'} at ${LOCATIONS[fromId].name}.`;
+  // Nobody is there who could march, or there is no way on: new enemies come instead.
+  if (loc.shadowTroops === 0 || !nextId) {
+    const { came, hopeLost } = spawnShadowTroops(state, fromId, loc.shadowTroops === 0 ? Math.max(1, marchCount) : 1);
+    return { to: fromId, count: came, lost: 0, hopeLost };
   }
 
-  if (!nextId) {
-    const spawned = spawnShadowTroops(state, fromId, 1);
-    return `Shadow garrison reinforced at ${LOCATIONS[fromId].name} (+${spawned}).`;
-  }
-
-  const moving = Math.min(loc.shadowTroops, Math.max(1, marchCount));
-  loc.shadowTroops -= moving;
+  const count = Math.min(loc.shadowTroops, Math.max(1, marchCount));
+  loc.shadowTroops -= count;
   const dest = state.locations[nextId];
-
-  // Clash 1-for-1 if Friendly troops hold the destination
-  let clashKilled = 0;
-  let arriving = moving;
-  if (dest.friendlyTroops > 0) {
-    clashKilled = Math.min(dest.friendlyTroops, arriving);
-    dest.friendlyTroops -= clashKilled;
-    state.friendlySupply += clashKilled;
-    arriving -= clashKilled;
-    state.shadowSupply += clashKilled;
-  }
-  if (arriving > 0) {
-    dest.shadowTroops += arriving;
-  }
-  checkHavenCapture(state, nextId);
-
-  if (clashKilled > 0) {
-    return `${moving} Shadow troop${moving === 1 ? '' : 's'} marched from ${LOCATIONS[fromId].name} into ${LOCATIONS[nextId].name}, clashing for ${clashKilled} mutual ${clashKilled === 1 ? 'casualty' : 'casualties'}!`;
-  }
-  return `${moving} Shadow troop${moving === 1 ? '' : 's'} marched from ${LOCATIONS[fromId].name} to ${LOCATIONS[nextId].name}.`;
+  // They clash one for one with our troops there.
+  const lost = Math.min(dest.friendlyTroops, count);
+  dest.friendlyTroops -= lost;
+  state.friendlySupply += lost;
+  state.shadowSupply += lost;
+  dest.shadowTroops += count - lost;
+  return { to: nextId, count, lost, hopeLost: 0 };
 }
 
-function advanceNearestNazgulTowardFrodo(state: FateGameState): string {
-  const frodoLoc = state.characters['frodo-sam']?.location ?? 'the-shire';
-  const frodoRegion = LOCATIONS[frodoLoc].region;
-  if (state.nazgulRegions.length === 0) return 'No Nazgûl on the wing.';
+function advanceNearestNazgulTowardFrodo(state: FateGameState): { from: RegionId; to: RegionId } | undefined {
+  const frodoRegion = LOCATIONS[state.characters['frodo-sam']?.location ?? 'the-shire'].region;
+  if (state.nazgulRegions.length === 0) return undefined;
 
   let bestIdx = 0;
   let bestDist = Infinity;
-  for (let i = 0; i < state.nazgulRegions.length; i += 1) {
-    const d = getRegionDistance(state.nazgulRegions[i], frodoRegion);
+  state.nazgulRegions.forEach((region, i) => {
+    const d = getRegionDistance(region, frodoRegion);
     if (d > 0 && d < bestDist) {
       bestDist = d;
       bestIdx = i;
     }
-  }
-  const fromReg = state.nazgulRegions[bestIdx];
-  const nextReg = stepRegionToward(fromReg, frodoRegion);
-  state.nazgulRegions[bestIdx] = nextReg;
-  if (fromReg === nextReg) {
-    return `A Nazgûl circles relentlessly over ${REGIONS[nextReg].name}, hunting the Ring-bearer!`;
-  }
-  return `A Nazgûl flew from ${REGIONS[fromReg].name} into ${REGIONS[nextReg].name}, closing on Frodo & Sam.`;
+  });
+  const from = state.nazgulRegions[bestIdx];
+  const to = stepRegionToward(from, frodoRegion);
+  state.nazgulRegions[bestIdx] = to;
+  return { from, to };
 }
 
 function computeBattlePreview(
@@ -595,11 +483,15 @@ function computeBattlePreview(
   };
 }
 
+/** The One Ring, the Mithril Coat or the Phial: whatever the dice say, nothing happens. */
+export const isSearchHarmless = (state: FateGameState, search: SearchRollReport): boolean =>
+  search.usedOneRing || state.ignoreNextSearchDamage;
+
 function computeSearchPreview(
   state: FateGameState,
   search: SearchRollReport
 ): { hopeLost: number; nazgulRecalled: boolean } {
-  if (search.usedOneRing || state.ignoreNextSearchDamage) {
+  if (isSearchHarmless(state, search)) {
     return { hopeLost: 0, nazgulRecalled: false };
   }
   const inHaven = state.locations[search.locationId].hasHaven;
@@ -657,11 +549,7 @@ export function createInitialGame(config: SetupConfig): FateGameState {
     friendlySupply: INITIAL_FRIENDLY_SUPPLY,
     shadowSupply: INITIAL_SHADOW_SUPPLY,
     pendingPrompt: null,
-    lastBattleReport: null,
-    lastSearchReport: null,
-    lastShadowEvent: null,
     ignoreNextSearchDamage: false,
-    protectedRegionThisRound: null,
     log: [],
   };
 
@@ -779,7 +667,6 @@ export function createInitialGame(config: SetupConfig): FateGameState {
       kind: 'skies-darken',
       symbols: [],
       title: 'The Skies Darken',
-      description: 'Threat escalates, Sauron’s Eye shifts, Shadow forces muster, and the Shadow discard reshuffles onto the deck!',
     });
     shuffleInPlace(state, piles[p]);
     stackedDeck.push(...piles[p]);
@@ -794,11 +681,7 @@ export function createInitialGame(config: SetupConfig): FateGameState {
   shuffleInPlace(state, sDeck);
   state.shadowDeck = sDeck;
 
-  addLog(
-    state,
-    'info',
-    `The Fellowship departs (${diff.label}, Hope ${state.hope}/${state.maxHope}). Complete ${diff.storyObjectivesCount} Story Objectives and Destroy the One Ring at Mount Doom!`
-  );
+  logPerson(state, `${diff.storyObjectivesCount} quests to do, then the Ring must go to Mount Doom.`);
 
   return state;
 }
@@ -814,7 +697,6 @@ function advanceTurnToNextPlayer(state: FateGameState): void {
   const nextIdx = (state.activePlayerIndex + 1) % state.players.length;
   if (nextIdx === 0) {
     state.round += 1;
-    state.protectedRegionThisRound = null;
   }
 
   state.activePlayerIndex = nextIdx;
@@ -825,78 +707,93 @@ function advanceTurnToNextPlayer(state: FateGameState): void {
   state.secondaryActionsLeft = 1;
   state.lockedToSecondary = false;
   state.activeTurnCharacterId = state.players[nextIdx].characterIds[0] ?? null;
+}
 
-  addLog(
-    state,
-    'info',
-    `Round ${state.round} — ${state.players[nextIdx].name}'s turn (4 Primary + 1 Secondary action).`
-  );
+function shuffleShadowDiscardIn(state: FateGameState): void {
+  state.shadowDeck = [...shuffleInPlace(state, state.shadowDiscard), ...state.shadowDeck];
+  state.shadowDiscard = [];
 }
 
 function resolveSkiesDarken(state: FateGameState): void {
+  const cardsBefore = getThreatRate(state);
   state.threatStep = Math.min(THREAT_TRACK.length - 1, state.threatStep + 1);
-  const bottomCard = state.shadowDeck.pop();
-  let subtitle = `Threat increased to ${getThreatRate(state)} Shadow cards/turn.`;
+  const cards = getThreatRate(state);
 
-  if (bottomCard) {
-    state.eyeRegion = bottomCard.region;
-    const spawned = spawnShadowTroops(state, bottomCard.targetLocation, 2);
-    // Move one Nazgûl to this region
-    if (state.nazgulRegions.length > 0) {
-      state.nazgulRegions[0] = bottomCard.region;
-    }
-    state.shadowDiscard.push(bottomCard);
-    subtitle = `Sauron’s Eye turns to ${REGIONS[bottomCard.region].name}! +${spawned} Shadow troops at ${LOCATIONS[bottomCard.targetLocation].name} & Shadow discard reshuffled on top.`;
+  if (state.shadowDeck.length === 0) shuffleShadowDiscardIn(state);
+  const { region, targetLocation: place } = state.shadowDeck[state.shadowDeck.length - 1];
+  state.shadowDiscard.push(state.shadowDeck.pop()!);
 
-    // Check if Frodo & Sam are caught beneath the Eye!
-    const frodoLoc = state.characters['frodo-sam']?.location;
-    if (frodoLoc && LOCATIONS[frodoLoc].region === bottomCard.region) {
-      if (state.ignoreNextSearchDamage) {
-        state.ignoreNextSearchDamage = false;
-        addLog(state, 'hope', 'Frodo & Sam were shielded from the Eye of Sauron by their Elven relic!');
-      } else {
-        adjustHope(state, -1, `Eye of Sauron swept over Frodo & Sam in ${REGIONS[bottomCard.region].name}`);
-      }
-    }
-  }
+  state.eyeRegion = region;
+  const { came, hopeLost } = spawnShadowTroops(state, place, 2);
+  if (state.nazgulRegions.length > 0) state.nazgulRegions[0] = region;
 
-  // Classic Pandemic escalation: shuffle Shadow discard and place ON TOP of Shadow deck
-  if (state.shadowDiscard.length > 0) {
-    shuffleInPlace(state, state.shadowDiscard);
-    state.shadowDeck = [...state.shadowDiscard, ...state.shadowDeck];
-    state.shadowDiscard = [];
-  }
+  const frodoAt = state.characters['frodo-sam']?.location;
+  const found = Boolean(frodoAt) && LOCATIONS[frodoAt!].region === region;
+  const shielded = found && state.ignoreNextSearchDamage;
+  if (shielded) state.ignoreNextSearchDamage = false;
 
-  addLog(state, 'shadow', `THE SKIES DARKEN! ${subtitle}`);
-  state.lastShadowEvent = {
-    id: allocUid(state, 'evt'),
-    kind: 'skies-darken',
-    title: 'The Skies Darken!',
-    subtitle,
-    locationId: bottomCard?.targetLocation,
-    regionId: bottomCard?.region,
+  // As in Pandemic: what came up before comes up again.
+  shuffleShadowDiscardIn(state);
+
+  const news: StoryNews = {
+    kind: 'darken', region, place, count: came, found, ...(shielded && { shielded }),
+    hopeLost: hopeLost + (found && !shielded ? 1 : 0), cards, more: cards > cardsBefore,
   };
+  addLog(state, 'shadow', `The Skies Darken: ${newsInText(news)}`, place);
+  adjustHope(state, -news.hopeLost, found && !shielded ? `the Eye found Frodo and Sam in ${regionInText(region)}` : 'there were too many enemies');
+  note(state, news);
+  fallIfUndefended(state, place);
 }
 
 function startShadowPhase(state: FateGameState): void {
   if (state.status !== 'playing') return;
   state.phase = 'shadow';
   state.shadowCardsRemainingToDraw = getThreatRate(state);
-  addLog(
-    state,
-    'shadow',
-    `Shadow Phase begins: draw ${state.shadowCardsRemainingToDraw} Shadow cards (Threat ${getThreatRate(state)}).`
-  );
+}
+
+/** The seat that has to do something now: whoever a question is for, or else whoever is on turn. */
+export function getActingSeat(state: FateGameState): number {
+  const prompt = state.pendingPrompt;
+  if (prompt?.kind === 'battle-mitigate') return prompt.battle.actorPlayerIndex;
+  if (prompt?.kind === 'search-mitigate') return prompt.search.actorPlayerIndex;
+  return prompt ? prompt.playerIndex : state.activePlayerIndex;
+}
+
+/** Whether this hero of the person on turn is close enough to one of the other seat's heroes to hand over a card. */
+export function canShareWith(state: FateGameState, characterId: CharacterId, otherSeat: number): boolean {
+  const here = state.characters[characterId].location;
+  return state.players[otherSeat].characterIds.some((cid) => {
+    const there = state.characters[cid].location;
+    return there === here
+      || ((characterId === 'gandalf' || cid === 'gandalf') && LOCATIONS[there].region === LOCATIONS[here].region);
+  });
 }
 
 export function applyAction(prevState: FateGameState, action: FateAction): FateGameState {
   if (prevState.status !== 'playing') return prevState;
   const state = cloneState(prevState);
 
-  if (action.type === 'DISMISS_CUTSCENE') {
-    state.lastBattleReport = null;
-    state.lastSearchReport = null;
-    state.lastShadowEvent = null;
+  // Somebody goes or comes back. That may happen at any time, also while a question is open.
+  if (action.type === 'STAND_IN') {
+    const seat = state.players[action.seat];
+    if (!seat || (action.on ? seat.isAi : !seat.standIn)) return prevState;
+    seat.isAi = action.on;
+    if (action.on) seat.standIn = true;
+    else delete seat.standIn;
+    logPerson(state, action.on ? `The computer plays for ${person(action.seat)} now.` : `${person(action.seat)} came back.`);
+    return state;
+  }
+  if (action.type === 'TAKE_OVER') {
+    const seat = state.players[action.seat];
+    const name = action.name.trim();
+    if (!seat?.isAi || seat.standIn || !name) return prevState;
+    const before = seat.name;
+    const taken = state.players.filter((p) => p !== seat).map((p) => p.name);
+    let nth = 1;
+    while (taken.includes(nth > 1 ? `${name} ${nth}` : name)) nth += 1;
+    seat.name = nth > 1 ? `${name} ${nth}` : name;
+    seat.isAi = false;
+    logPerson(state, `${person(action.seat)} took over from ${before}.`);
     return state;
   }
 
@@ -913,17 +810,14 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         if (action.dieIndex < 0 || action.dieIndex >= battle.diceFaces.length) return prevState;
         seat.tokens.ring -= 1;
         battle.rerollsSpent += 1;
+        battle.rolls = battle.diceFaces.map((_, i) => (battle.rolls?.[i] ?? 0) + (i === action.dieIndex ? 1 : 0));
         battle.diceFaces[action.dieIndex] =
           BATTLE_DIE_FACES[nextInt(state, BATTLE_DIE_FACES.length)];
         const preview = computeBattlePreview(state, battle);
         battle.shadowRemoved = preview.shadowRemoved;
         battle.friendlyRemoved = preview.friendlyRemoved;
         battle.nazgulPushed = preview.nazgulPushed;
-        addLog(
-          state,
-          'combat',
-          `${seat.name} spent 1 Ring token to reroll Battle Die #${action.dieIndex + 1} → ${battle.diceFaces[action.dieIndex].toUpperCase()}.`
-        );
+        addLog(state, 'combat', `${person(seat.index)} paid 1 Ring to roll a die again.`, battle.locationId);
         return state;
       }
 
@@ -937,7 +831,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         battle.shadowRemoved = preview.shadowRemoved;
         battle.friendlyRemoved = preview.friendlyRemoved;
         battle.nazgulPushed = preview.nazgulPushed;
-        addLog(state, 'combat', `${seat.name} spent 1 Valor token (+1 Shadow troop struck).`);
+        addLog(state, 'combat', `${person(seat.index)} paid 1 Valor for one more hit.`, battle.locationId);
         return state;
       }
 
@@ -958,13 +852,11 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         battle.shadowRemoved = preview.shadowRemoved;
         battle.friendlyRemoved = preview.friendlyRemoved;
         battle.nazgulPushed = preview.nazgulPushed;
-        battle.resolved = true;
-        battle.summary = `Removed ${preview.shadowRemoved} Shadow & lost ${preview.friendlyRemoved} Friendly at ${LOCATIONS[battle.locationId].name}${preview.nazgulPushed ? ' (Éowyn banished a Nazgûl!)' : ''}.`;
-
-        addLog(state, 'combat', `Battle at ${LOCATIONS[battle.locationId].name}: ${battle.summary}`);
-        state.lastBattleReport = { ...battle };
         state.pendingPrompt = null;
-        checkHavenCapture(state, battle.locationId);
+        const news: StoryNews = { kind: 'battle', battle };
+        addLog(state, 'combat', newsInText(news), battle.locationId);
+        note(state, news);
+        fallIfUndefended(state, battle.locationId);
         return state;
       }
       return prevState;
@@ -977,6 +869,8 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
 
       if (action.type === 'SEARCH_REROLL') {
         if (action.dieIndex < 0 || action.dieIndex >= search.diceFaces.length) return prevState;
+        // Nothing can happen any more, so a new roll would only waste a Ring.
+        if (isSearchHarmless(state, search)) return prevState;
         if (action.useSamAid) {
           if (frodoChar.abilityUsedThisTurn) return prevState;
           frodoChar.abilityUsedThisTurn = true;
@@ -986,15 +880,16 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           seat.tokens.ring -= 1;
           search.rerollsSpent += 1;
         }
+        search.rolls = search.diceFaces.map((_, i) => (search.rolls?.[i] ?? 0) + (i === action.dieIndex ? 1 : 0));
         search.diceFaces[action.dieIndex] =
           SEARCH_DIE_FACES[nextInt(state, SEARCH_DIE_FACES.length)];
         const preview = computeSearchPreview(state, search);
         search.hopeLost = preview.hopeLost;
         search.nazgulRecalled = preview.nazgulRecalled;
         addLog(
-          state,
-          'action',
-          `${action.useSamAid ? "Sam's Aid" : `${seat.name} (1 Ring token)`} rerolled Search Die #${action.dieIndex + 1} → ${search.diceFaces[action.dieIndex].toUpperCase()}.`
+          state, 'action',
+          action.useSamAid ? 'Sam helped: a die was rolled again.' : `${person(seat.index)} paid 1 Ring to roll a die again.`,
+          search.locationId
         );
         return state;
       }
@@ -1003,9 +898,9 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         if (search.usedOneRing || state.hope <= 1) return prevState;
         search.usedOneRing = true;
         search.hopeLost = 0;
-        addLog(state, 'hope', 'Frodo Put on the One Ring! (-1 Hope, canceling all Search dice penalties.)');
-        adjustHope(state, -1, 'Frodo Put on the One Ring');
-        if (state.status !== 'playing') return state;
+        search.nazgulRecalled = false;
+        addLog(state, 'hope', 'Frodo put on the Ring: 1 Hope lost, but no die can hurt him.', search.locationId);
+        adjustHope(state, -1, 'Frodo put on the Ring');
         return state;
       }
 
@@ -1013,6 +908,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         const preview = computeSearchPreview(state, search);
         if (state.ignoreNextSearchDamage) {
           state.ignoreNextSearchDamage = false;
+          search.shielded = true;
         }
         if (preview.nazgulRecalled) {
           const nIdx = state.nazgulRegions.indexOf(search.regionId);
@@ -1022,20 +918,11 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         }
         search.hopeLost = preview.hopeLost;
         search.nazgulRecalled = preview.nazgulRecalled;
-        search.resolved = true;
-        search.summary = search.usedOneRing
-          ? `Frodo slipped away wearing the One Ring at ${LOCATIONS[search.locationId].name}.`
-          : preview.hopeLost > 0
-            ? `Search at ${LOCATIONS[search.locationId].name} cost ${preview.hopeLost} Hope.`
-            : `Frodo & Sam slipped past unseen at ${LOCATIONS[search.locationId].name}!`;
-
-        state.lastSearchReport = { ...search };
         state.pendingPrompt = null;
-        if (preview.hopeLost > 0) {
-          adjustHope(state, -preview.hopeLost, `Search roll at ${LOCATIONS[search.locationId].name}`);
-        } else {
-          addLog(state, 'action', search.summary);
-        }
+        const news: StoryNews = { kind: 'search', search };
+        addLog(state, preview.hopeLost > 0 ? 'hope' : 'action', newsInText(news), search.locationId);
+        adjustHope(state, -preview.hopeLost, `the Eye found Frodo and Sam at ${placeInText(search.locationId)}`);
+        note(state, news);
         return state;
       }
       return prevState;
@@ -1049,7 +936,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       if (cIdx === -1) return prevState;
       const [discarded] = seat.hand.splice(cIdx, 1);
       state.playerDiscard.push(discarded);
-      addLog(state, 'info', `${seat.name} discarded ${discarded.title} to meet the 7-card hand limit.`);
+      addLog(state, 'info', `${person(seat.index)} put away ${discarded.title}.`);
       if (seat.hand.length <= HAND_LIMIT) {
         state.pendingPrompt = null;
         startShadowPhase(state);
@@ -1070,7 +957,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       const reordered = action.orderedUids.map((u) => map.get(u)!);
       state.shadowDeck = [...reordered, ...state.shadowDeck.slice(topN)];
       state.pendingPrompt = null;
-      addLog(state, 'action', `Galadriel gazed into her Mirror and reordered the top ${topN} Shadow cards.`);
+      addLog(state, 'action', `Galadriel looked into her Mirror and sorted the next ${topN} Shadow cards.`);
       return state;
     }
 
@@ -1079,6 +966,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
 
   // Free Event Card play (allowed during actions phase at 0 action cost!)
   if (action.type === 'PLAY_EVENT') {
+    if (action.playerIndex !== state.activePlayerIndex) return prevState;
     const seat = state.players[action.playerIndex];
     if (!seat) return prevState;
     const cIdx = seat.hand.findIndex((c) => c.uid === action.cardUid && c.kind === 'event');
@@ -1093,7 +981,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         if (!dest || !state.locations[dest].hasHaven) return prevState;
         const charId = action.targetCharacterId ?? activeCharId;
         state.characters[charId].location = dest;
-        addLog(state, 'action', `Event — Eagles of the Misty Mountains: ${CHARACTERS[charId].name} soared to ${LOCATIONS[dest].name}!`);
+        addLog(state, 'action', `The Eagles carried ${heroInText(charId)} to ${placeInText(dest)}.`, dest);
         break;
       }
       case 'anduril-reforged': {
@@ -1102,12 +990,13 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         const removed = Math.min(2, state.locations[target].shadowTroops);
         state.locations[target].shadowTroops -= removed;
         state.shadowSupply += removed;
-        addLog(state, 'combat', `Event — Andúril Reforged: struck down ${removed} Shadow troop${removed === 1 ? '' : 's'} at ${LOCATIONS[target].name}!`);
+        addLog(state, 'combat', `Andúril struck down ${enemies(removed)} at ${placeInText(target)}.`, target);
         break;
       }
       case 'lembas-bread': {
         seat.tokens.cloak += 1;
-        adjustHope(state, 2, 'Event — Lembas Waybread (+1 Cloak token)');
+        addLog(state, 'hope', `Lembas gave ${andList([...(hopeWon(state, 2) ? [`${hopeWon(state, 2)} Hope`] : []), '1 Cloak'])}.`);
+        adjustHope(state, 2, '');
         break;
       }
       case 'lighting-the-beacons': {
@@ -1116,14 +1005,14 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         const placed = Math.min(2, state.friendlySupply);
         state.locations[dest].friendlyTroops += placed;
         state.friendlySupply -= placed;
-        addLog(state, 'action', `Event — Lighting the Beacons: +${placed} Friendly troops mustered at ${LOCATIONS[dest].name}!`);
+        addLog(state, 'action', `The beacons called ${troops(placed)} to ${placeInText(dest)}.`, dest);
         break;
       }
       case 'phial-of-galadriel': {
         const nIdx = state.nazgulRegions.findIndex((r) => r !== 'mordor');
         if (nIdx !== -1) state.nazgulRegions[nIdx] = 'mordor';
         state.ignoreNextSearchDamage = true;
-        addLog(state, 'hope', 'Event — Phial of Galadriel: banished a Nazgûl to Mordor & shielded the next Search roll!');
+        addLog(state, 'hope', `The Phial of Galadriel ${nIdx !== -1 ? 'drove a Nazgûl back to Mordor and ' : ''}protects Frodo and Sam from the next search.`);
         break;
       }
       case 'horn-of-the-mark': {
@@ -1133,18 +1022,19 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         } else {
           state.primaryActionsLeft += 2;
         }
-        addLog(state, 'action', `Event — Horn of the Mark: ${seat.name} gained +2 actions this turn!`);
+        addLog(state, 'action', `The Horn of the Mark gave ${person(state.activePlayerIndex)} 2 more actions.`);
         break;
       }
       case 'shadowfax-ride': {
         seat.tokens.friendship += 1;
         seat.tokens.ring += 1;
-        addLog(state, 'action', `Event — Swift Ride of Shadowfax: ${seat.name} gained +1 Friendship & +1 Ring token!`);
+        addLog(state, 'action', `Shadowfax brought ${person(seat.index)} 1 Friendship and 1 Ring.`);
         break;
       }
       case 'mithril-coat': {
         state.ignoreNextSearchDamage = true;
-        adjustHope(state, 1, 'Event — Mithril Coat (next Search damage ignored)');
+        addLog(state, 'hope', `The Mithril Coat ${hopeWon(state, 1) ? 'gave 1 Hope and ' : ''}protects Frodo and Sam from the next search.`);
+        adjustHope(state, 1, '');
         break;
       }
     }
@@ -1157,13 +1047,6 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
   // Phase: ACTIONS
   if (state.phase === 'actions') {
     const activeSeat = state.players[state.activePlayerIndex];
-
-    if (action.type === 'SELECT_ACTIVE_CHARACTER') {
-      if (!activeSeat.characterIds.includes(action.characterId)) return prevState;
-      if (getCharacterRemainingActions(state, action.characterId) <= 0) return prevState;
-      state.activeTurnCharacterId = action.characterId;
-      return state;
-    }
 
     if (action.type === 'END_ACTIONS') {
       state.phase = 'draw';
@@ -1193,7 +1076,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         state.locations[action.destination].friendlyTroops += carry;
       }
 
-      // Merry & Pippin free tag-along
+      // Merry & Pippin may tag along for free
       let tagAlongText = '';
       if (
         action.bringCompanionId === 'merry-pippin' &&
@@ -1201,24 +1084,23 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         state.characters['merry-pippin']?.location === originId
       ) {
         state.characters['merry-pippin'].location = action.destination;
-        tagAlongText = ' (with Merry & Pippin tagging along)';
+        tagAlongText = ' Merry and Pippin came along.';
       }
 
+      const cloaks = action.characterId === 'frodo-sam' ? Math.min(activeSeat.tokens.cloak, Math.max(0, action.cloaksToSpend ?? 0)) : 0;
       addLog(
-        state,
-        'action',
-        `${CHARACTERS[action.characterId].name} traveled from ${LOCATIONS[originId].name} to ${LOCATIONS[action.destination].name}${carry > 0 ? ` leading ${carry} troop${carry === 1 ? '' : 's'}` : ''}${tagAlongText}.`
+        state, 'action',
+        `${heroInText(action.characterId)} went from ${placeInText(originId)} to ${placeInText(action.destination)}${carry > 0 ? ` with ${troops(carry)}` : ''}${cloaks > 0 ? `, hidden by ${symbolsInText({ cloak: cloaks })}` : ''}.${tagAlongText}`,
+        action.destination
       );
 
-      // If Frodo & Sam travel, resolve Search Roll if danger > 0!
+      // Frodo & Sam are searched for wherever there is danger.
       if (action.characterId === 'frodo-sam') {
-        const cloaks = Math.min(activeSeat.tokens.cloak, Math.max(0, action.cloaksToSpend ?? 0));
-        if (cloaks > 0) {
-          activeSeat.tokens.cloak -= cloaks;
-        }
+        activeSeat.tokens.cloak -= cloaks;
         const diceCount = getFrodoSearchDiceCount(state, action.destination, cloaks);
         if (action.useOneRing && diceCount > 0 && state.hope > 1) {
-          adjustHope(state, -1, `Frodo Put on the One Ring entering ${LOCATIONS[action.destination].name}`);
+          addLog(state, 'hope', 'Frodo put on the Ring: 1 Hope lost, but nobody found him.', action.destination);
+          adjustHope(state, -1, 'Frodo put on the Ring');
           return state;
         }
         if (diceCount > 0) {
@@ -1239,8 +1121,6 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
             samAidUsed: false,
             hopeLost: 0,
             nazgulRecalled: false,
-            resolved: false,
-            summary: '',
           };
           const preview = computeSearchPreview(state, report);
           report.hopeLost = preview.hopeLost;
@@ -1260,6 +1140,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       if (!consumeCharacterAction(state, action.characterId)) return prevState;
 
       const gained: SymbolType[] = [];
+      let traded = '';
       if (action.cardUid) {
         const cIdx = activeSeat.hand.findIndex(
           (c) => c.uid === action.cardUid && c.kind === 'region'
@@ -1267,6 +1148,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         if (cIdx !== -1) {
           const [card] = activeSeat.hand.splice(cIdx, 1);
           state.playerDiscard.push(card);
+          traded = ` for ${card.title}`;
           for (const s of card.symbols) {
             activeSeat.tokens[s] += 1;
             gained.push(s);
@@ -1301,15 +1183,13 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         activeSeat.tokens.ring += 1;
         gained.push('ring');
       }
-      if (action.characterId === 'elrond' && charState.location === 'rivendell' && state.hope < 10) {
-        adjustHope(state, 1, 'Elrond’s counsel at Rivendell');
-      }
-
+      const counsel = action.characterId === 'elrond' && charState.location === 'rivendell' && state.hope < 10;
       addLog(
-        state,
-        'action',
-        `${CHARACTERS[action.characterId].name} Prepared at ${LOCATIONS[charState.location].name} (+${gained.map((s) => SYMBOL_META[s].label).join(', ')}).`
+        state, 'action',
+        `${heroInText(action.characterId)} got ${symbolsInText(countOf(gained))} at ${placeInText(charState.location)}${traded}${counsel ? ', and 1 Hope' : ''}.`,
+        charState.location
       );
+      if (counsel) adjustHope(state, 1, '');
       return state;
     }
 
@@ -1336,11 +1216,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       loc.friendlyTroops += placed;
       state.friendlySupply -= placed;
 
-      addLog(
-        state,
-        'action',
-        `${CHARACTERS[action.characterId].name} Mustered ${placed} Friendly troop${placed === 1 ? '' : 's'} at ${LOCATIONS[charState.location].name}.`
-      );
+      addLog(state, 'action', `${heroInText(action.characterId)} called ${troops(placed)} to ${placeInText(charState.location)}.`, charState.location);
       return state;
     }
 
@@ -1375,8 +1251,6 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
         shadowRemoved: 0,
         friendlyRemoved: 0,
         nazgulPushed: false,
-        resolved: false,
-        summary: '',
       };
       const preview = computeBattlePreview(state, battle);
       battle.shadowRemoved = preview.shadowRemoved;
@@ -1384,6 +1258,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       battle.nazgulPushed = preview.nazgulPushed;
 
       state.pendingPrompt = { kind: 'battle-mitigate', battle };
+      addLog(state, 'combat', `${heroInText(action.characterId)} attacked at ${placeInText(charState.location)} with ${dice(diceCount)}.`, charState.location);
       return state;
     }
 
@@ -1400,17 +1275,10 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       }
       loc.hasShadowStronghold = false;
       loc.hasHaven = true;
-      const locName = LOCATIONS[charState.location].name;
-      addLog(state, 'objective', `${CHARACTERS[action.characterId].name} Captured & liberated ${locName}! (+1 Hope)`);
-      state.lastShadowEvent = {
-        id: allocUid(state, 'evt'),
-        kind: 'stronghold-captured',
-        title: `${locName} Liberated!`,
-        subtitle: `${CHARACTERS[action.characterId].name} cast down the Shadow Stronghold and restored a Haven (+1 Hope).`,
-        locationId: charState.location,
-        hopeDelta: 1,
-      };
-      adjustHope(state, 1, `${locName} liberated from Shadow`);
+      const news: StoryNews = { kind: 'freed', place: charState.location, hero: action.characterId, seat: state.activePlayerIndex, hope: hopeWon(state, 1) };
+      addLog(state, 'objective', newsInText(news), charState.location);
+      adjustHope(state, 1, '');
+      note(state, news);
       return state;
     }
 
@@ -1426,23 +1294,10 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       const toSeat = state.players[action.toPlayerIndex];
       if (!fromSeat || !toSeat) return prevState;
 
-      // Verify characters share a location (or same Region if Gandalf is one of them)
-      const activeChar = state.activeTurnCharacterId ?? activeSeat.characterIds[0];
-      const activeLoc = state.characters[activeChar].location;
-      const activeReg = LOCATIONS[activeLoc].region;
+      const activeChar = action.characterId ?? state.activeTurnCharacterId ?? activeSeat.characterIds[0];
+      if (!activeSeat.characterIds.includes(activeChar)) return prevState;
       const otherSeat = action.fromPlayerIndex === state.activePlayerIndex ? toSeat : fromSeat;
-      const canShare = otherSeat.characterIds.some((cid) => {
-        const loc = state.characters[cid].location;
-        if (loc === activeLoc) return true;
-        if (
-          (activeChar === 'gandalf' || cid === 'gandalf') &&
-          LOCATIONS[loc].region === activeReg
-        ) {
-          return true;
-        }
-        return false;
-      });
-      if (!canShare) return prevState;
+      if (!canShareWith(state, activeChar, otherSeat.index)) return prevState;
 
       const cIdx = fromSeat.hand.findIndex((c) => c.uid === action.cardUid);
       if (cIdx === -1) return prevState;
@@ -1450,7 +1305,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
 
       const [card] = fromSeat.hand.splice(cIdx, 1);
       toSeat.hand.push(card);
-      addLog(state, 'action', `${fromSeat.name} shared ${card.title} with ${toSeat.name}.`);
+      addLog(state, 'action', `${person(fromSeat.index)} gave ${card.title} to ${person(toSeat.index)}.`, state.characters[activeChar].location);
       return state;
     }
 
@@ -1462,37 +1317,31 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       if (!consumeCharacterAction(state, action.characterId)) return prevState;
 
       const def = OBJECTIVES[action.objectiveId];
-      if (!spendSymbols(state, activeSeat, def.requiredSymbols)) return prevState;
+      spendSymbols(state, activeSeat, def.requiredSymbols);
 
       const prog = state.objectives.find((o) => o.id === action.objectiveId)!;
       prog.completed = true;
       prog.completedRound = state.round;
+      prog.doneBy = { hero: action.characterId, seat: state.activePlayerIndex };
       if (def.tokenReward) {
         activeSeat.tokens[def.tokenReward] += 1;
       }
 
-      addLog(
-        state,
-        'objective',
-        `OBJECTIVE COMPLETED — ${def.title} by ${CHARACTERS[action.characterId].name}! (+${def.hopeReward} Hope${def.tokenReward ? `, +1 ${SYMBOL_META[def.tokenReward].label}` : ''})`
-      );
-      adjustHope(state, def.hopeReward, `Completed ${def.title}`);
-
-      state.lastShadowEvent = {
-        id: allocUid(state, 'evt'),
-        kind: 'objective-complete',
-        title: `Objective Complete: ${def.title}`,
-        subtitle: def.flavor,
-        locationId: def.location,
-        hopeDelta: def.hopeReward,
+      const news: StoryNews = {
+        kind: 'quest', quest: def.id, hero: action.characterId, seat: state.activePlayerIndex,
+        hope: hopeWon(state, def.hopeReward), ...(def.tokenReward && { token: def.tokenReward }),
+        left: state.objectives.filter((o) => !o.completed && !OBJECTIVES[o.id].isFinal).length,
       };
+      addLog(state, 'objective', newsInText(news), def.location);
+      adjustHope(state, def.hopeReward, '');
+      note(state, news);
 
       if (def.isFinal) {
         state.status = 'won';
         state.phase = 'game-over';
         state.pendingPrompt = null;
-        state.endReason = 'The One Ring is unmade in the fires of Mount Doom! Barad-dûr crumbles and Middle-earth is saved!';
-        addLog(state, 'objective', `VICTORY! ${state.endReason}`);
+        state.endReason = 'The Ring is destroyed.';
+        addLog(state, 'objective', state.endReason, def.location);
       }
       return state;
     }
@@ -1508,7 +1357,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           if (!loc.hasHaven) return prevState;
           activeSeat.tokens.cloak += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', "Sam's Aid: prepared 1 extra Cloak token at the Haven.");
+          addLog(state, 'action', `Sam got 1 more Cloak at ${placeInText(charState.location)}.`, charState.location);
           return state;
         }
         case 'gandalf': {
@@ -1516,7 +1365,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           if (!dest || !state.locations[dest].hasHaven || dest === charState.location) return prevState;
           charState.location = dest;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', `Gandalf rode Shadowfax directly to ${LOCATIONS[dest].name}!`);
+          addLog(state, 'action', `Gandalf rode Shadowfax to ${placeInText(dest)}.`, dest);
           return state;
         }
         case 'aragorn': {
@@ -1524,7 +1373,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           loc.shadowTroops -= 1;
           state.shadowSupply += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'combat', `Aragorn’s Andúril Strike felled 1 Shadow troop at ${LOCATIONS[charState.location].name}!`);
+          addLog(state, 'combat', `Aragorn struck down 1 enemy at ${placeInText(charState.location)}.`, charState.location);
           return state;
         }
         case 'legolas': {
@@ -1536,7 +1385,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           state.locations[target].shadowTroops -= 1;
           state.shadowSupply += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'combat', `Legolas loosed an Elven arrow into ${LOCATIONS[target].name}, removing 1 Shadow troop!`);
+          addLog(state, 'combat', `Legolas shot 1 enemy at ${placeInText(target)}.`, target);
           return state;
         }
         case 'gimli': {
@@ -1545,7 +1394,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           loc.friendlyTroops += placed;
           state.friendlySupply -= placed;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', `Gimli rallied ${placed} Dwarven troops at ${LOCATIONS[charState.location].name}!`);
+          addLog(state, 'action', `Gimli called ${troops(placed)} to ${placeInText(charState.location)}.`, charState.location);
           return state;
         }
         case 'boromir': {
@@ -1554,25 +1403,29 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           state.friendlySupply -= placed;
           activeSeat.tokens.valor += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', `Boromir blew the Horn of Gondor (+${placed} troops, +1 Valor token)!`);
+          addLog(state, 'action', `Boromir blew his horn at ${placeInText(charState.location)}: ${placed ? `${troops(placed)} and ` : ''}1 Valor.`, charState.location);
           return state;
         }
         case 'merry-pippin': {
           const frodoReg = LOCATIONS[state.characters['frodo-sam'].location].region;
           const mpReg = LOCATIONS[charState.location].region;
           const nIdx = state.nazgulRegions.indexOf(frodoReg);
-          if (nIdx !== -1 && frodoReg !== mpReg) {
-            state.nazgulRegions[nIdx] = mpReg;
-          }
+          const lured = nIdx !== -1 && frodoReg !== mpReg;
+          if (lured) state.nazgulRegions[nIdx] = mpReg;
           activeSeat.tokens.friendship += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', `Merry & Pippin created a decoy in ${REGIONS[mpReg].name} (+1 Friendship token)!`);
+          addLog(
+            state, 'action',
+            `Merry and Pippin ${lured ? `lured a Nazgûl from ${regionInText(frodoReg)} to ${regionInText(mpReg)} and got` : 'sang and got'} 1 Friendship.`,
+            charState.location
+          );
           return state;
         }
         case 'arwen': {
           activeSeat.tokens.friendship += 1;
           charState.abilityUsedThisTurn = true;
-          adjustHope(state, 1, 'Arwen’s Grace of the Eldar (+1 Friendship token)');
+          addLog(state, 'hope', `Arwen gave ${andList([...(hopeWon(state, 1) ? ['1 Hope'] : []), '1 Friendship'])}.`, charState.location);
+          adjustHope(state, 1, '');
           return state;
         }
         case 'faramir': {
@@ -1581,7 +1434,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           state.shadowSupply += 1;
           activeSeat.tokens.cloak += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'combat', `Faramir’s Ithilien Ambush eliminated 1 Shadow troop & gained +1 Cloak token!`);
+          addLog(state, 'combat', `Faramir beat 1 enemy at ${placeInText(charState.location)} and got 1 Cloak.`, charState.location);
           return state;
         }
         case 'galadriel': {
@@ -1602,23 +1455,22 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           loc.friendlyTroops -= carry;
           state.locations[dest].friendlyTroops += carry;
           charState.location = dest;
-          if (state.locations[dest].shadowTroops > 0) {
+          const hit = state.locations[dest].shadowTroops > 0;
+          if (hit) {
             state.locations[dest].shadowTroops -= 1;
             state.shadowSupply += 1;
           }
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'combat', `Éomer led a Ride of the Rohirrim into ${LOCATIONS[dest].name} (${carry} troops, -1 Shadow)!`);
+          addLog(state, 'combat', `Éomer rode to ${placeInText(dest)}${carry ? ` with ${troops(carry)}` : ''}${hit ? ' and beat 1 enemy' : ''}.`, dest);
           return state;
         }
         case 'eowyn': {
           const reg = LOCATIONS[charState.location].region;
-          const nIdx = state.nazgulRegions.indexOf(reg);
-          if (nIdx !== -1 && reg !== 'mordor') {
-            state.nazgulRegions[nIdx] = 'mordor';
-          }
+          const nIdx = reg === 'mordor' ? -1 : state.nazgulRegions.indexOf(reg);
+          if (nIdx !== -1) state.nazgulRegions[nIdx] = 'mordor';
           activeSeat.tokens.valor += 1;
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'combat', `Éowyn defied the Shadow in ${REGIONS[reg].name} (+1 Valor token${nIdx !== -1 ? ', Nazgûl banished!' : ''})!`);
+          addLog(state, 'combat', `Éowyn ${nIdx !== -1 ? `drove a Nazgûl from ${regionInText(reg)} back to Mordor and ` : ''}got 1 Valor.`, charState.location);
           return state;
         }
         case 'elrond': {
@@ -1628,7 +1480,7 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
           const [recovered] = state.playerDiscard.splice(actualIdx, 1);
           activeSeat.hand.push(recovered);
           charState.abilityUsedThisTurn = true;
-          addLog(state, 'action', `Elrond’s Council Lore recovered ${recovered.title} from the discard pile!`);
+          addLog(state, 'action', `Elrond took ${recovered.title} back from the used cards.`, charState.location);
           return state;
         }
       }
@@ -1641,26 +1493,33 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
   if (state.phase === 'draw') {
     if (action.type !== 'DRAW_PLAYER_CARDS') return prevState;
     const seat = state.players[state.activePlayerIndex];
+    const titles: string[] = [];
+    const tellDrawn = () => {
+      if (titles.length) addLog(state, 'info', `${person(seat.index)} drew ${andList(titles.splice(0))}.`);
+    };
 
     for (let i = 0; i < 2; i += 1) {
       if (state.status !== 'playing') return state;
       const drawn = state.playerDeck.shift();
       if (!drawn) {
+        tellDrawn();
         state.status = 'lost';
         state.phase = 'game-over';
-        state.endReason = 'Time ran out — the Player Deck was exhausted before the Ring could be destroyed.';
-        addLog(state, 'shadow', `DEFEAT: ${state.endReason}`);
+        state.endReason = 'Time ran out: there was no card left to draw.';
+        addLog(state, 'shadow', state.endReason);
         return state;
       }
 
       if (drawn.kind === 'skies-darken') {
+        tellDrawn();
         state.playerDiscard.push(drawn);
         resolveSkiesDarken(state);
       } else {
         seat.hand.push(drawn);
-        addLog(state, 'info', `${seat.name} drew ${drawn.title}.`);
+        titles.push(drawn.title);
       }
     }
+    tellDrawn();
 
     if (state.status !== 'playing') return state;
 
@@ -1685,56 +1544,34 @@ export function applyAction(prevState: FateGameState, action: FateAction): FateG
       return state;
     }
 
-    if (state.shadowDeck.length === 0) {
-      if (state.shadowDiscard.length > 0) {
-        state.shadowDeck = [...state.shadowDiscard];
-        state.shadowDiscard = [];
-        shuffleInPlace(state, state.shadowDeck);
-      } else {
-        state.shadowCardsRemainingToDraw = 0;
-        advanceTurnToNextPlayer(state);
-        return state;
-      }
-    }
+    if (state.shadowDeck.length === 0) shuffleShadowDiscardIn(state);
 
-    // Authentic Dual-Banner Mechanic: the card back NOW on top of the deck determines Top (march) vs Bottom (hunt)
-    const activeBanner = getNextShadowBanner(state);
+    // The back of the card that is on top now decides whether enemies march or new ones come.
+    const march = getNextShadowBanner(state) === 'march';
     const drawn = state.shadowDeck.shift()!;
     state.shadowDiscard.push(drawn);
     state.shadowCardsRemainingToDraw -= 1;
 
-    let summary = '';
-    if (activeBanner === 'march') {
-      summary = advanceShadowAlongBattleLine(state, drawn.targetLocation, drawn.marchCount);
-      if (drawn.eyeMovesHere) {
-        state.eyeRegion = drawn.region;
-      }
+    const from = drawn.targetLocation;
+    let went: Advance;
+    if (march) {
+      went = advanceShadowAlongBattleLine(state, from, drawn.marchCount);
     } else {
-      const spawned = spawnShadowTroops(state, drawn.targetLocation, drawn.spawnCount);
-      const nazgulText = drawn.moveNazgul ? ` ${advanceNearestNazgulTowardFrodo(state)}` : '';
-      if (drawn.eyeMovesHere) {
-        state.eyeRegion = drawn.region;
-      }
-      summary = `Shadow mustered +${spawned} troop${spawned === 1 ? '' : 's'} at ${LOCATIONS[drawn.targetLocation].name}.${nazgulText}`;
+      const { came, hopeLost } = spawnShadowTroops(state, from, drawn.spawnCount);
+      went = { to: from, count: came, lost: 0, hopeLost };
     }
+    const nazgul = !march && drawn.moveNazgul ? advanceNearestNazgulTowardFrodo(state) : undefined;
+    const eye = drawn.eyeMovesHere && state.eyeRegion !== drawn.region ? drawn.region : undefined;
+    if (eye) state.eyeRegion = eye;
 
-    addLog(
-      state,
-      'shadow',
-      `Shadow Card [${activeBanner === 'march' ? 'CRIMSON MARCH' : 'OBSIDIAN HUNT'}] — ${drawn.title}: ${summary}`
-    );
-
-    if (state.lastShadowEvent?.kind !== 'haven-fallen') {
-      state.lastShadowEvent = {
-        id: allocUid(state, 'evt'),
-        kind: 'shadow-card',
-        title: drawn.title,
-        subtitle: summary,
-        locationId: drawn.targetLocation,
-        regionId: drawn.region,
-        banner: activeBanner,
-      };
-    }
+    const news: StoryNews = {
+      kind: 'card', title: drawn.title, march, from, to: went.to, count: went.count, lost: went.lost,
+      ...(nazgul && { nazgul }), ...(eye && { eye }), ...(went.hopeLost && { hopeLost: went.hopeLost }),
+    };
+    addLog(state, 'shadow', `${drawn.title}: ${newsInText(news)}`, went.to);
+    adjustHope(state, -went.hopeLost, 'there were too many enemies');
+    note(state, news);
+    fallIfUndefended(state, went.to);
 
     if (state.status === 'playing' && state.shadowCardsRemainingToDraw <= 0) {
       advanceTurnToNextPlayer(state);

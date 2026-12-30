@@ -149,6 +149,46 @@ describe('the story every screen tells', () => {
     expect(rituals).toBeGreaterThan(5);
   });
 
+  it('shows teammates only to pirates during setup', () => {
+    const state = createFeedTheKrakenGame({
+      players: Array.from({ length: 11 }, (_, i) => ({
+        id: `p_${i + 1}`,
+        name: `Crew ${i + 1}`,
+        isAi: false,
+        avatarId: CREW_AVATARS[i].id,
+      })),
+      journey: 'long',
+      seed: 42,
+    });
+    expect(state.phase).toBe('role_briefing');
+
+    const pirates = state.players.filter((p) => p.role === 'pirate');
+    const cultLeader = state.players.find((p) => p.role === 'cult_leader')!;
+    const cultist = state.players.find((p) => p.role === 'cultist')!;
+    const sailor = state.players.find((p) => p.role === 'sailor')!;
+
+    for (const p of pirates) {
+      const html = renderToStaticMarkup(createElement(RoleCard, { state, me: p }));
+      expect(html).toContain('On your team');
+      for (const mate of pirates.filter((x) => x.id !== p.id)) {
+        expect(html).toContain(`<b>${mate.name}</b>`);
+      }
+      expect(html).not.toContain(`<b>${sailor.name}</b>`);
+    }
+
+    const leaderHtml = renderToStaticMarkup(createElement(RoleCard, { state, me: cultLeader }));
+    expect(leaderHtml).not.toContain('On your team');
+    expect(leaderHtml).not.toContain(`<b>${cultist.name}</b>`);
+
+    const cultistHtml = renderToStaticMarkup(createElement(RoleCard, { state, me: cultist }));
+    expect(cultistHtml).not.toContain('Your cult leader');
+    expect(cultistHtml).not.toContain(`<b>${cultLeader.name}</b>`);
+
+    const sailorHtml = renderToStaticMarkup(createElement(RoleCard, { state, me: sailor }));
+    expect(sailorHtml).not.toContain('On your team');
+    expect(sailorHtml).not.toContain(`<b>${cultLeader.name}</b>`);
+  });
+
   it('never tells a pirate that the cult has recruited the other one', () => {
     let recruited = 0;
     const cards = new Map<string, string>();

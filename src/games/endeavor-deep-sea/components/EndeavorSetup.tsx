@@ -1,660 +1,311 @@
-import React from 'react';
-import {
-  ArrowLeft,
-  Bot,
-  Check,
-  Compass,
-  Copy,
-  HelpCircle,
-  Info,
-  Map as MapIcon,
-  Shield,
-  Trophy,
-  Users,
-  Wifi,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, Play } from 'lucide-react';
+import { generateShortRoomCode } from '../../../hub/lanNetwork';
+import { animalsOf, useOwnAnimal } from '../../../hub/partyLobby';
+import { savedPlayerName, savePlayerName } from '../../../hub/partyCoach';
+import { resolveGameSeed } from '../../../hub/random';
 import { SeedInputRow } from '../../../hub/SeedControls';
+import { GuideButton } from '../../../hub/tableCoach';
+import { roomBots, roomSeats, TableRoom } from '../../../hub/tableRoom';
 import type { useLanRoom } from '../../../hub/useLanRoom';
-import { SCENARIO_ART, SUB_ART, teamLeaderArt } from '../assets';
-import { FACTION_META, FACTIONS, SCENARIOS, scenarioById, zoneById } from '../data';
+import { NameInput, WaysToPlay, type Way } from '../../../hub/waysToPlay';
+import { distinctNames, isMadeUp } from '../../../hub/words';
+import { DISC_ART, SCENARIO_ART, SUB_ART } from '../assets';
+import { FACTION_META, FACTIONS, SCENARIOS, scenarioById } from '../data';
 import { ENDEAVOR_DELUXE_ASSETS } from '../endeavorCutoutAssets';
-import { EndeavorHelpCard, type HelpTarget } from '../EndeavorHelpCard';
-import { referenceGalleryZoom, ZoomReaderModal, type ZoomSpec } from '../EndeavorVisuals';
-import type { CoopDifficulty, EndeavorState, FactionId, GameMode, ScenarioDef } from '../types';
-import { defaultSeats, depthSummaryBadges, type SeatConfig } from '../viewHelpers';
+import { applyAction, createGame } from '../engine';
+import { ENDEAVOR_GUIDE } from '../guide';
+import { count } from '../tell';
+import type { CoopDifficulty, CreateEndeavorOptions, EndeavorState, FactionId, ScenarioDef } from '../types';
 
-export interface EndeavorLanLobbyProps {
-  lan: ReturnType<typeof useLanRoom<EndeavorState>>;
-  isLanHost: boolean;
-  onBackHome: () => void;
-  copyInviteLink: () => void;
-  linkCopyState: 'copied' | 'failed' | null;
-  lanAiBots: number;
-  setLanAiBots: (n: number) => void;
-  scenarioId: ScenarioDef['id'];
-  seedInput: string;
-  setSeedInput: (s: string) => void;
-  handleStartLan: () => void;
-  zoomSpec: ZoomSpec | null;
-  setZoomSpec: (z: ZoomSpec | null) => void;
-  helpTarget: HelpTarget | null;
-  setHelpTarget: (t: HelpTarget | null) => void;
-}
+type Lan = ReturnType<typeof useLanRoom<EndeavorState>>;
+type MissionId = ScenarioDef['id'];
 
-export const EndeavorLanLobby: React.FC<EndeavorLanLobbyProps> = ({
-  lan,
-  isLanHost,
-  onBackHome,
-  copyInviteLink,
-  linkCopyState,
-  lanAiBots,
-  setLanAiBots,
-  scenarioId,
-  seedInput,
-  setSeedInput,
-  handleStartLan,
-  zoomSpec,
-  setZoomSpec,
-  helpTarget,
-  setHelpTarget,
-}) => {
-  if (!lan.lobby) return null;
-  const members = lan.lobby.members;
-  const me = members.find((m) => m.clientId === lan.clientId);
-  const myFaction = (me?.meta?.faction as FactionId | undefined) ?? null;
-  const takenByOthers = new Set<FactionId>(
-    members
-      .filter((m) => m.clientId !== lan.clientId)
-      .map((m) => m.meta?.faction as FactionId | undefined)
-      .filter((f): f is FactionId => Boolean(f))
-  );
-  const maxBots = Math.max(0, 4 - members.length);
-  const effBots = Math.min(lanAiBots, maxBots);
-  const totalSeats = members.length + effBots;
-  const lobbySc = (lan.lobby.settings?.scenarioId as ScenarioDef['id'] | undefined) ?? scenarioId;
-  const lobbyMode = (lan.lobby.settings?.mode as GameMode | undefined) ?? 'competitive';
-  const allReady = members.every((m) => m.ready);
+const COMPUTERS = ['Nora', 'Theo', 'Mila'];
+const TEAM = 'team';
+const TEAMS = FACTIONS.map((id) => ({ id, label: FACTION_META[id].name, emoji: '' }));
 
+const GOAL_COUNTS: readonly { id: CoopDifficulty; text: string }[] = [
+  { id: 4, text: 'Right for a first try, especially on Mission 1.' },
+  { id: 5, text: 'Needs a plan from the start.' },
+  { id: 6, text: 'For people who know the game well.' },
+  { id: 7, text: 'Every single goal. Good luck!' },
+];
+const goalsText = (n: CoopDifficulty) => GOAL_COUNTS.find((g) => g.id === n)!.text;
+
+const missionOf = (id: unknown): ScenarioDef => SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
+const goalsOf = (n: unknown): CoopDifficulty => GOAL_COUNTS.find((g) => String(g.id) === String(n))?.id ?? 4;
+
+/* ==================== The waiting room, and “Who are you?” ==================== */
+
+export const EndeavorRoom: React.FC<{ lan: Lan; initialCode: string | null; state: EndeavorState | null; onRules: () => void; onWatch: () => void }> = ({ lan, initialCode, state, onRules, onWatch }) => {
+  const { lobby, clientId } = lan;
+  const members = lobby?.members ?? [];
+  useOwnAnimal(lan.phase === 'lobby' ? members : [], clientId, TEAMS, TEAM, lan.updateMember);
+  const teams = animalsOf(members, TEAMS, TEAM);
+  const mine = teams[members.findIndex((m) => m.clientId === clientId)];
+  const ownerOf = (id: string) => members.find((m) => m.clientId !== clientId && m.meta?.[TEAM] === id);
+  const mission = missionOf(lobby?.settings?.mission);
+  const together = lobby?.settings?.mode === 'coop';
+  const goals = goalsOf(lobby?.settings?.goals);
+  const playing = state !== null && state.phase !== 'game-over';
+  const look = (faction: FactionId) => ({ image: DISC_ART[faction], color: FACTION_META[faction].color });
+
+  const start = () => {
+    if (!lobby) return;
+    const people = roomSeats(lobby, lan.here, clientId, 4, COMPUTERS);
+    const picked = animalsOf(people.flatMap((p) => p.member ?? []), TEAMS, TEAM);
+    const free = TEAMS.filter((t) => !picked.includes(t));
+    const players = people.map((p, i) => ({ name: p.name, faction: (picked[i] ?? free.shift() ?? TEAMS[i]).id, ai: p.isAi }));
+    const owners = Object.fromEntries(people.flatMap((p, i) => (p.clientId ? [[String(i), p.clientId]] : [])));
+    void lan.startGame(createGame({ players, scenarioId: mission.id, mode: together ? 'coop' : 'competitive', coopDifficulty: goals, seed: resolveGameSeed('') }), owners);
+  };
+
+  const taken = TEAMS.flatMap((t) => {
+    const owner = ownerOf(t.id);
+    return owner ? [`${t.label}: ${isMadeUp(owner.name) ? 'somebody new' : owner.name}`] : [];
+  });
   return (
-    <div
-      className="eds"
-      style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
-    >
-      <header className="eds-top">
-        <button
-          type="button"
-          className="eds-back"
-          onClick={() => {
-            void lan.leaveRoom();
-            onBackHome();
-          }}
-        >
-          <ArrowLeft size={16} /> Hub
-        </button>
-        <div className="eds-top-title">
-          <span className="eds-kicker">Endeavor: Deep Sea · LAN Lobby</span>
-          <h1>Room {lan.roomId}</h1>
-        </div>
-        <div className="eds-top-right">
-          <button type="button" className="eds-btn eds-btn-sm" onClick={copyInviteLink}>
-            {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-            {linkCopyState === 'copied' ? 'Copied Link' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-          </button>
-          <span className={`eds-conn ${lan.connected ? 'is-ok' : ''}`}>
-            <Wifi size={13} /> {lan.clientsCount} online
-          </span>
-        </div>
-      </header>
-
-      <div className="eds-lobby-grid">
-        <section className="eds-card">
-          <h2>Select Your Research Institute</h2>
-          <div className="eds-faction-grid">
-            {FACTIONS.map((fid) => {
-              const taken = takenByOthers.has(fid);
-              const selected = myFaction === fid;
-              return (
-                <div
-                  key={fid}
-                  className={`eds-fcard ${selected ? 'is-selected' : ''} ${taken ? 'is-taken' : ''}`}
-                  style={{ '--fc': FACTION_META[fid].color } as React.CSSProperties}
-                  onClick={() => !taken && void lan.updateMember({ meta: { faction: fid } })}
-                  role="button"
-                  tabIndex={taken ? -1 : 0}
-                >
-                  <div className="eds-fcard-art">
-                    <img src={teamLeaderArt(fid)} alt={FACTION_META[fid].name} />
-                    <img src={SUB_ART[fid]} alt="" className="eds-fcard-sub" />
-                  </div>
-                  <div className="eds-fcard-info">
-                    <strong>{FACTION_META[fid].name}</strong>
-                    <small>{FACTION_META[fid].motto}</small>
-                  </div>
-                </div>
-              );
-            })}
+    <TableRoom
+      lan={lan} gameType="endeavor-deep-sea" guide={ENDEAVOR_GUIDE} theme="maritime" cover={ENDEAVOR_DELUXE_ASSETS.hubCover} background={ENDEAVOR_DELUXE_ASSETS.tabletopBg}
+      initialCode={initialCode} minPlayers={2} maxPlayers={4} computers
+      options={(
+        <>
+          <div>
+            <span>Mission</span>
+            <select aria-label="Mission" value={mission.id} onChange={(e) => void lan.updateSettings({ mission: e.target.value })}>
+              {SCENARIOS.map((s) => <option key={s.id} value={s.id}>{s.name.replace('Mission ', '')}</option>)}
+            </select>
+            <small>{mission.subtitle} {rulesText(mission)}</small>
           </div>
-        </section>
-
-        <aside className="eds-card eds-lobby-side">
-          <h3>Expedition Crew ({totalSeats}/4)</h3>
-          <div className="eds-member-list">
-            {members.map((m) => {
-              const fid = m.meta?.faction as FactionId | undefined;
-              return (
-                <div key={m.clientId} className="eds-member-row">
-                  <div>
-                    <strong>
-                      {m.name} {m.clientId === lan.lobby?.hostClientId ? '★' : ''}
-                    </strong>
-                    <small>{fid ? FACTION_META[fid].name : 'Choosing faction…'}</small>
-                  </div>
-                  <span className={`eds-pill ${m.ready ? 'is-ok' : ''}`}>
-                    {m.ready ? 'Ready' : 'Waiting'}
-                  </span>
-                </div>
-              );
-            })}
+          <div>
+            <span>How do you play?</span>
+            <select aria-label="How do you play?" value={together ? 'coop' : 'competitive'} onChange={(e) => void lan.updateSettings({ mode: e.target.value })}>
+              <option value="competitive">Against each other</option>
+              <option value="coop">Together, as one team</option>
+            </select>
+            <small>{together ? togetherText(roomBots(lobby) > 0) : 'The most points win.'}</small>
           </div>
-
-          <button
-            type="button"
-            className={me?.ready ? 'eds-btn is-on' : 'eds-btn'}
-            onClick={() => void lan.updateMember({ ready: !me?.ready })}
-          >
-            {me?.ready ? '✓ Ready — Cancel' : 'Mark Ready'}
-          </button>
-
-          {isLanHost ? (
-            <div className="eds-host-box">
-              <label className="eds-field">
-                <span>Scenario</span>
-                <select
-                  value={lobbySc}
-                  onChange={(e) =>
-                    void lan.updateSettings({
-                      ...(lan.lobby?.settings ?? {}),
-                      scenarioId: e.target.value,
-                    })
-                  }
-                >
-                  {SCENARIOS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="eds-field">
-                <span>Mode</span>
-                <select
-                  value={lobbyMode}
-                  onChange={(e) =>
-                    void lan.updateSettings({
-                      ...(lan.lobby?.settings ?? {}),
-                      mode: e.target.value,
-                    })
-                  }
-                >
-                  <option value="competitive">Competitive (6 Rounds)</option>
-                  <option value="coop">Cooperative (Team Goals + Setbacks)</option>
-                </select>
-              </label>
-              <label className="eds-field">
-                <span>AI Vessels to Add</span>
-                <select value={effBots} onChange={(e) => setLanAiBots(Number(e.target.value))}>
-                  {Array.from({ length: maxBots + 1 }, (_, n) => (
-                    <option key={n} value={n}>
-                      {n} AI {n === 1 ? 'bot' : 'bots'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-              <button
-                type="button"
-                className="eds-go"
-                disabled={totalSeats < 1 || (!allReady && members.length > 1)}
-                onClick={() => void handleStartLan()}
-              >
-                Launch Expedition ({totalSeats}P)
-              </button>
+          {together && (
+            <div>
+              <span>Goals you need</span>
+              <select aria-label="Goals you need" value={goals} onChange={(e) => void lan.updateSettings({ goals: e.target.value })}>
+                {GOAL_COUNTS.map((g) => <option key={g.id} value={g.id}>{g.id} of 7</option>)}
+              </select>
+              <small>{goalsText(goals)}</small>
             </div>
-          ) : (
-            <p className="eds-muted">Waiting for host to launch…</p>
           )}
-
-          {lan.error ? <p className="eds-err">{lan.error}</p> : null}
-          <button type="button" className="eds-link" onClick={() => void lan.leaveRoom()}>
-            Leave Room
-          </button>
-        </aside>
-      </div>
-
-      <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
-      <EndeavorHelpCard
-        target={helpTarget}
-        activeScenarioId={lobbySc}
-        onClose={() => setHelpTarget(null)}
-        onSelectTarget={setHelpTarget}
-        onOpenFullSheet={() => {
-          setHelpTarget(null);
-          setZoomSpec(referenceGalleryZoom(lobbySc, 'sharks'));
-        }}
-      />
-    </div>
+        </>
+      )}
+      pick={(
+        <section className="pl-picks eds-teams">
+          <h2>Your team</h2>
+          <div role="group" aria-label="Your team">
+            {TEAMS.map(({ id, label }) => {
+              const owner = ownerOf(id);
+              const ownerName = owner ? (isMadeUp(owner.name) ? 'somebody new' : owner.name) : null;
+              return (
+                <button key={id} type="button" aria-pressed={id === mine?.id} aria-label={ownerName ? `${label} (taken by ${ownerName})` : label} disabled={Boolean(owner)} onClick={() => void lan.updateMember({ meta: { [TEAM]: id }, uniqueMetaKey: TEAM })}>
+                  <img src={SUB_ART[id]} alt="" />
+                </button>
+              );
+            })}
+          </div>
+          <p>{mine && `You are the ${mine.label}. `}All four play the same.</p>
+          {taken.length > 0 && <p>Taken: {taken.join(', ')}.</p>}
+          <p className="eds-plan"><b>{mission.name}.</b> {together ? `You play together, as one team. You need ${goals} of 7 goals.` : 'You play against each other. The most points win.'}</p>
+        </section>
+      )}
+      lookOf={(m, i) => look((teams[members.findIndex((other) => other.clientId === m.clientId)] ?? TEAMS[i % 4]).id)}
+      seats={state?.players.map((p) => ({ id: String(p.id), name: p.name, look: look(p.faction), computer: p.ai && !p.standIn }))}
+      onTakeOver={playing ? (id, name) => lan.mutateShared((now) => {
+        const seat = Number(id);
+        const target = now.players[seat];
+        if (!target || !target.ai || now.phase === 'game-over') return now;
+        const others = now.players.filter((p) => p.id !== seat).map((p) => p.name);
+        const unique = distinctNames([...others, name.trim() || target.name]).at(-1)!;
+        return applyAction(now, { type: 'take-over', seat, name: unique });
+      }, () => true) : undefined}
+      onStart={start} onRules={onRules} onWatch={onWatch}
+    />
   );
 };
 
-export interface EndeavorSetupProps {
-  onBackHome: () => void;
-  scenarioId: ScenarioDef['id'];
-  setScenarioId: (id: ScenarioDef['id']) => void;
-  setupChannel: 'ai' | 'local' | 'lan';
-  switchSetupChannel: (c: 'ai' | 'local' | 'lan') => void;
-  gameMode: GameMode;
-  setGameMode: (m: GameMode) => void;
-  playerCount: number;
-  setPlayerCount: (n: number) => void;
-  coopDiff: CoopDifficulty;
-  setCoopDiff: (d: CoopDifficulty) => void;
-  seats: SeatConfig[];
-  setSeats: React.Dispatch<React.SetStateAction<SeatConfig[]>>;
-  seedInput: string;
-  setSeedInput: (s: string) => void;
-  startLocalGame: () => void;
-  lan: ReturnType<typeof useLanRoom<EndeavorState>>;
-  lanName: string;
-  setLanName: (s: string) => void;
-  lanRoomInput: string;
-  setLanRoomInput: (s: string) => void;
-  handleCreateLan: () => void;
-  handleJoinLan: () => void;
-  zoomSpec: ZoomSpec | null;
-  setZoomSpec: (z: ZoomSpec | null) => void;
-  helpTarget: HelpTarget | null;
-  setHelpTarget: (t: HelpTarget | null) => void;
+/* ==================== The first page ==================== */
+
+export interface SetupChoices {
+  way: Way;
+  name: string;
+  /** Computer players */
+  opponents: number;
+  /** Everybody who shares this device */
+  people: string[];
+  team: FactionId;
+  together: boolean;
+  goals: CoopDifficulty;
+  mission: MissionId;
+  seed: string;
 }
 
-export const EndeavorSetup: React.FC<EndeavorSetupProps> = ({
-  onBackHome,
-  scenarioId,
-  setScenarioId,
-  setupChannel,
-  switchSetupChannel,
-  gameMode,
-  setGameMode,
-  playerCount,
-  setPlayerCount,
-  coopDiff,
-  setCoopDiff,
-  seats,
-  setSeats,
-  seedInput,
-  setSeedInput,
-  startLocalGame,
-  lan,
-  lanName,
-  setLanName,
-  lanRoomInput,
-  setLanRoomInput,
-  handleCreateLan,
-  handleJoinLan,
-  zoomSpec,
-  setZoomSpec,
-  helpTarget,
-  setHelpTarget,
-}) => {
-  const activeSeats = gameMode === 'solo' ? seats.slice(0, 1) : seats.slice(0, playerCount);
-  const taken = new Set(activeSeats.map((s) => s.faction));
-  const duplicate = taken.size !== activeSeats.length;
+export const firstChoices = (): SetupChoices => ({
+  way: 'friends', name: savedPlayerName(), opponents: 1, people: ['', ''], team: 'rangers', together: false, goals: 4, mission: 'mission-1', seed: '',
+});
 
+const nameless = (i: number) => `Player ${i + 1}`;
+
+/** A match without a room */
+export function localMatch({ way, name, opponents, people, team, together, goals, mission, seed }: SetupChoices): CreateEndeavorOptions {
+  const names = way === 'device' ? people.map((p, i) => p.trim() || nameless(i)) : [name.trim() || 'You', ...(way === 'computer' ? COMPUTERS.slice(0, opponents) : [])];
+  const teams = [team, ...FACTIONS.filter((f) => f !== team)];
+  return {
+    players: distinctNames(names).map((n, i) => ({ name: n, faction: teams[i], ai: way === 'computer' && i > 0 })),
+    scenarioId: mission, mode: way === 'alone' ? 'solo' : together ? 'coop' : 'competitive', coopDifficulty: goals, seed: resolveGameSeed(seed),
+  };
+}
+
+/** For another game with the same people. The page may have been reloaded since they typed their names. */
+export function choicesOf({ players, scenarioId, mode, coopDifficulty }: EndeavorState): Partial<SetupChoices> {
+  const computers = players.filter((p) => p.ai && !p.standIn).length;
+  return {
+    mission: scenarioId, team: players[0].faction, together: mode === 'coop', goals: coopDifficulty,
+    ...(computers > 0 ? { way: 'computer', opponents: computers } : players.length === 1 ? { way: 'alone' }
+      : { way: 'device', people: players.map((p, i) => (p.name === nameless(i) ? '' : p.name)) }),
+  };
+}
+
+const rulesText = (mission: ScenarioDef): string => {
+  const n = mission.printed?.rules.length ?? 0;
+  return n === 0 ? 'No rules of its own.' : `${count(n, 'extra rule')}.`;
+};
+const togetherText = (withComputers: boolean): string =>
+  `You reach goals as one team, or you all lose.${withComputers ? ' The computer helps, but you have to lead.' : ''}`;
+
+function Pick<T extends string | number>({ label, options, value, onPick, text, children }: {
+  label: string; options: readonly { id: T; label: string }[]; value: T; onPick: (id: T) => void; text?: string; children?: React.ReactNode;
+}) {
   return (
-    <div
-      className="eds"
-      style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
-    >
-      <header className="eds-top">
-        <button type="button" className="eds-back" onClick={onBackHome}>
-          <ArrowLeft size={16} /> Hub
-        </button>
-        <div className="eds-top-title">
-          <span className="eds-kicker">Kennerspiel des Jahres · 1–4 Players</span>
-          <h1>Endeavor: Deep Sea</h1>
-        </div>
-        <div className="eds-top-right">
-          <button
-            type="button"
-            className="eds-btn eds-btn-sm"
-            onClick={() => setHelpTarget({ kind: 'guide', tab: 'actions' })}
-          >
-            <HelpCircle size={14} /> Guide &amp; Icons
-          </button>
-          <button
-            type="button"
-            className="eds-btn eds-btn-sm"
-            onClick={() => setZoomSpec(referenceGalleryZoom(scenarioId, 'sharks'))}
-          >
-            <MapIcon size={14} /> Official Boards
-          </button>
-        </div>
-      </header>
+    <section className="eds-pick">
+      <h2>{label}</h2>
+      <div role="group" aria-label={label}>{options.map((o) => <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.label}</button>)}</div>
+      {text && <p>{text}</p>}
+      {children}
+    </section>
+  );
+}
 
-      <div className="eds-setup-grid">
-        {/* LEFT: VISUAL SCENARIO PICKER (ZERO WALLS OF PROSE) */}
-        <div className="eds-hero-col">
-          <div className="eds-setup-section-head">
-            <span className="eds-kicker">Select Mission Scenario</span>
-            <span className="eds-muted">{SCENARIOS.length} official Missions</span>
-          </div>
+const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i, label: String(from + i) }));
 
-          <div className="eds-sc-visual-list">
-            {SCENARIOS.map((sc) => {
-              const isSelected = scenarioId === sc.id;
-              const depths = depthSummaryBadges(sc);
-              const launchLabel =
-                sc.launchZoneId === 'any-depth-1'
-                  ? 'Any Depth 1'
-                  : zoneById(sc.launchZoneId).name;
-
-              return (
-                <div
-                  key={sc.id}
-                  className={`eds-sc-visual-card ${isSelected ? 'is-on' : ''}`}
-                >
-                  <div className="eds-sc-thumb">
-                    <button
-                      type="button"
-                      className="eds-sc-thumb-btn"
-                      aria-label={`Select ${sc.name}`}
-                      aria-pressed={isSelected}
-                      onClick={() => setScenarioId(sc.id)}
-                    >
-                      <img src={SCENARIO_ART[sc.id]} alt={sc.name} />
-                      <span className="eds-sc-num">Mission {sc.number}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="eds-zoom-fab"
-                      aria-label={`Inspect ${sc.name}`}
-                      title={`Inspect ${sc.name} goals & Impact board`}
-                      onClick={() => setHelpTarget({ kind: 'scenario', scenarioId: sc.id })}
-                    >
-                      <Info size={12} />
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="eds-sc-content eds-sc-content-btn"
-                    onClick={() => setScenarioId(sc.id)}
-                  >
-                    <div className="eds-sc-title-row">
-                      <strong>{sc.name.replace(/^Mission \d+:\s*/, '')}</strong>
-                      <span className="eds-sc-launch">⚓ {launchLabel}</span>
-                    </div>
-
-                    <div className="eds-sc-depth-row">
-                      {depths.map((d) => (
-                        <span key={d.depth} className={`eds-sc-depth-badge d-${d.depth}`}>
-                          D{d.depth} ×{d.count}
-                        </span>
-                      ))}
-                      <span className="eds-sc-depth-badge is-hex">
-                        ★ {sc.impactHexes.length} Impact Nodes
-                      </span>
-                    </div>
-
-                    <div className="eds-sc-goal-badges">
-                      {sc.goals.map((g, gi) => (
-                        <span key={g.id} className="eds-sc-goal-pill" title={g.description}>
-                          <b>G{gi + 1}</b> {g.title.replace(/^Goal \d+:\s*/, '')}
-                          {g.firstBonus > 0 ? <em>+{g.firstBonus}</em> : null}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* RIGHT: EXPEDITION SETUP PANEL */}
-        <div className="eds-card eds-setup-panel">
-          <div className="eds-mode-tabs is-three">
-            <button
-              type="button"
-              className={setupChannel === 'ai' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
-              onClick={() => switchSetupChannel('ai')}
-            >
-              <Bot size={15} /> vs AI / Solo
-            </button>
-            <button
-              type="button"
-              className={setupChannel === 'local' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
-              onClick={() => switchSetupChannel('local')}
-            >
-              <Users size={15} /> Local
-            </button>
-            <button
-              type="button"
-              className={setupChannel === 'lan' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
-              onClick={() => switchSetupChannel('lan')}
-            >
-              <Wifi size={15} /> LAN
-            </button>
-          </div>
-
-          {setupChannel !== 'lan' ? (
-            <>
-              <div className="eds-row-group">
-                <span className="eds-kicker">Expedition Mode</span>
-                <div className="eds-mode-toggle-grid">
-                  <button
-                    type="button"
-                    className={`eds-mode-tile ${gameMode === 'competitive' ? 'is-on' : ''}`}
-                    onClick={() => {
-                      setGameMode('competitive');
-                      if (playerCount < 2) setPlayerCount(2);
-                    }}
-                  >
-                    <Trophy size={15} />
-                    <strong>Competitive</strong>
-                    <small>6 Rounds · Most VP</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={`eds-mode-tile ${gameMode === 'coop' ? 'is-on' : ''}`}
-                    onClick={() => {
-                      setGameMode('coop');
-                      if (playerCount < 2) setPlayerCount(2);
-                    }}
-                  >
-                    <Shield size={15} />
-                    <strong>Cooperative</strong>
-                    <small>Team Goals + Setbacks</small>
-                  </button>
-                  {setupChannel === 'ai' ? (
-                    <button
-                      type="button"
-                      className={`eds-mode-tile ${gameMode === 'solo' ? 'is-on' : ''}`}
-                      onClick={() => setGameMode('solo')}
-                    >
-                      <Compass size={15} />
-                      <strong>Solo</strong>
-                      <small>1P · 7 Rounds</small>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              {gameMode !== 'solo' ? (
-                <div className="eds-row-group">
-                  <span className="eds-kicker">Institutes</span>
-                  <div className="eds-chip-row">
-                    {[2, 3, 4].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`eds-btn eds-btn-sm ${playerCount === n ? 'is-on' : ''}`}
-                        onClick={() => {
-                          setPlayerCount(n);
-                          setSeats((cur) => {
-                            const next = cur.slice(0, n);
-                            const defaults = defaultSeats(n, setupChannel === 'ai');
-                            while (next.length < n) next.push(defaults[next.length]!);
-                            return next;
-                          });
-                        }}
-                      >
-                        {n} Players
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {gameMode === 'coop' || gameMode === 'solo' ? (
-                <div className="eds-row-group">
-                  <span className="eds-kicker">Co-op Target (Goals Needed)</span>
-                  <div className="eds-chip-row">
-                    {(
-                      [
-                        [4, '4/7 Beginner'],
-                        [5, '5/7 Standard'],
-                        [6, '6/7 Expert'],
-                        [7, '7/7 Legend'],
-                      ] as const
-                    ).map(([d, lbl]) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`eds-btn eds-btn-sm ${coopDiff === d ? 'is-on' : ''}`}
-                        onClick={() => setCoopDiff(d)}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="eds-seats">
-                {activeSeats.map((row, idx) => (
-                  <div
-                    key={idx}
-                    className="eds-seat-row"
-                    style={{ '--fc': FACTION_META[row.faction].color } as React.CSSProperties}
-                  >
-                    <img src={SUB_ART[row.faction]} alt="" className="eds-seat-sub" />
-                    <input
-                      value={row.name}
-                      aria-label={`Player ${idx + 1} name`}
-                      onChange={(e) =>
-                        setSeats((cur) => cur.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
-                      }
-                    />
-                    <select
-                      value={row.faction}
-                      aria-label={`Player ${idx + 1} faction`}
-                      onChange={(e) =>
-                        setSeats((cur) =>
-                          cur.map((x, i) => (i === idx ? { ...x, faction: e.target.value as FactionId } : x))
-                        )
-                      }
-                    >
-                      {FACTIONS.map((f) => (
-                        <option key={f} value={f} disabled={f !== row.faction && taken.has(f)}>
-                          {FACTION_META[f].name}
-                        </option>
-                      ))}
-                    </select>
-                    {gameMode !== 'solo' ? (
-                      <label className="eds-check">
-                        <input
-                          type="checkbox"
-                          checked={row.ai}
-                          onChange={(e) =>
-                            setSeats((cur) => cur.map((x, i) => (i === idx ? { ...x, ai: e.target.checked } : x)))
-                          }
-                        />
-                        AI
-                      </label>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-              <button type="button" className="eds-go" disabled={duplicate} onClick={startLocalGame}>
-                Launch Mission {scenarioById(scenarioId).number}
-              </button>
-              {duplicate ? <p className="eds-err">Each institute must choose a unique faction.</p> : null}
-            </>
-          ) : (
-            <div className="eds-lan-form">
-              <div className="eds-row-group">
-                <span className="eds-kicker">Room Mode</span>
-                <div className="eds-chip-row">
-                  <button
-                    type="button"
-                    className={`eds-btn eds-btn-sm ${gameMode !== 'coop' ? 'is-on' : ''}`}
-                    onClick={() => setGameMode('competitive')}
-                  >
-                    <Trophy size={13} /> Competitive
-                  </button>
-                  <button
-                    type="button"
-                    className={`eds-btn eds-btn-sm ${gameMode === 'coop' ? 'is-on' : ''}`}
-                    onClick={() => setGameMode('coop')}
-                  >
-                    <Shield size={13} /> Cooperative
-                  </button>
-                </div>
-              </div>
-              <label className="eds-field">
-                <span>Your Captain Name</span>
-                <input value={lanName} onChange={(e) => setLanName(e.target.value)} />
-              </label>
-              <label className="eds-field">
-                <span>Room Code (blank to auto-generate)</span>
-                <input
-                  value={lanRoomInput}
-                  onChange={(e) => setLanRoomInput(e.target.value.toUpperCase())}
-                  placeholder="e.g. DS42"
-                />
-              </label>
-              <div className="eds-chip-row">
-                <button type="button" className="eds-go" onClick={() => void handleCreateLan()}>
-                  Create LAN Room
-                </button>
-                <button
-                  type="button"
-                  className="eds-btn"
-                  disabled={!lanRoomInput.trim()}
-                  onClick={() => void handleJoinLan()}
-                >
-                  Join Room
-                </button>
-              </div>
-              {lan.error ? <p className="eds-err">{lan.error}</p> : null}
-            </div>
-          )}
-        </div>
+/** The mission that is chosen, and behind it all ten */
+const Missions: React.FC<{ value: MissionId; onPick: (id: MissionId) => void; onLook: (id: MissionId) => void }> = ({ value, onPick, onLook }) => {
+  const box = useRef<HTMLDetailsElement>(null);
+  const chosen = scenarioById(value);
+  return (
+    <section className="eds-missions tc-theme" data-theme="maritime">
+      <button type="button" className="eds-mission-pic" aria-label={`Look closely: ${chosen.name}`} onClick={() => onLook(value)}><img src={SCENARIO_ART[value]} alt="" /></button>
+      <div>
+        <h2>{chosen.name}</h2>
+        <p>{chosen.subtitle} {rulesText(chosen)}</p>
       </div>
+      <details ref={box}>
+        <summary>Choose another mission <ChevronDown size={18} aria-hidden="true" /></summary>
+        <ul>
+          {SCENARIOS.map((s) => (
+            <li key={s.id}>
+              <button type="button" aria-pressed={s.id === value} onClick={() => { onPick(s.id); if (box.current) box.current.open = false; }}>
+                <b>{s.name}</b><small>{s.subtitle} {rulesText(s)}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+};
 
-      <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
-      <EndeavorHelpCard
-        target={helpTarget}
-        activeScenarioId={scenarioId}
-        onClose={() => setHelpTarget(null)}
-        onSelectTarget={setHelpTarget}
-        onOpenFullSheet={() => {
-          setHelpTarget(null);
-          setZoomSpec(referenceGalleryZoom(scenarioId, 'sharks'));
-        }}
-      />
+interface EndeavorSetupProps {
+  choices: SetupChoices;
+  onChoose: (patch: Partial<SetupChoices>) => void;
+  lan: Lan;
+  /** A match on this device that can go on */
+  unfinished: React.ReactNode;
+  onStart: () => void;
+  onRules: () => void;
+  onMission: (id: MissionId) => void;
+  onBackHome: () => void;
+}
+
+/** The first page: with whom, and which mission. */
+export const EndeavorSetup: React.FC<EndeavorSetupProps> = ({ choices, onChoose, lan, unfinished, onStart, onRules, onMission, onBackHome }) => {
+  const { way, name, people, together, goals, team, mission } = choices;
+  // Whoever has typed a code looks at it. On a phone the top of the page is out of sight then.
+  const [typedCode, setTypedCode] = useState(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { note.current?.scrollIntoView({ block: 'nearest' }); }, [lan.error]);
+  const problem = lan.error && <p ref={note} className="eds-error" role="alert">{lan.error}</p>;
+  const teamPick = (
+    <section className="eds-pick">
+      <h2>Your team</h2>
+      <div role="group" aria-label="Your team">
+        {TEAMS.map(({ id, label }) => <button key={id} type="button" className="is-team" aria-pressed={id === team} aria-label={label} onClick={() => onChoose({ team: id })}><img src={SUB_ART[id]} alt="" /></button>)}
+      </div>
+      <p>{FACTION_META[team].name}. All four play the same.</p>
+    </section>
+  );
+  return (
+    <div className="eds-first" style={{ backgroundImage: `linear-gradient(180deg, rgba(4,20,30,.72), rgba(4,16,24,.94)), url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` }}>
+      <div>
+        <header className="tc-theme" data-theme="maritime">
+          <button type="button" className="eds-btn" onClick={onBackHome}><ArrowLeft size={19} aria-hidden="true" /> All games</button>
+          <GuideButton guide={ENDEAVOR_GUIDE} onRules={onRules} />
+        </header>
+        <div className="eds-hero">
+          <img src={ENDEAVOR_DELUXE_ASSETS.hubCover} alt="" />
+          <div>
+            <h1>Endeavor: Deep Sea</h1>
+            <p>Hire a crew, sail your submarines, and find out what lives down there. 1 to 4 players, about 30 minutes each.</p>
+          </div>
+        </div>
+        {!typedCode && problem}
+        {unfinished}
+        <WaysToPlay
+          gameType="endeavor-deep-sea" theme="maritime" ways={['friends', 'computer', 'device', 'alone']} way={way} onWay={(next) => onChoose({ way: next })}
+          texts={{ alone: 'Reach 4 to 7 goals by yourself' }} name={name} onName={(next) => onChoose({ name: next })} computersInRooms
+          onOpen={() => lan.createLobby(generateShortRoomCode(), name, { mission })} onJoin={(code) => { setTypedCode(true); return lan.joinRoom(code, name); }}
+        >
+          <div className="wp-card">
+            {way === 'computer' && (
+              <>
+                <NameInput label="Your name" value={name} onChange={(next) => { onChoose({ name: next }); savePlayerName(next); }} />
+                <Pick label="How many computer players?" options={upTo(1, 3)} value={choices.opponents} onPick={(opponents) => onChoose({ opponents })} />
+              </>
+            )}
+            {way === 'device' && (
+              <>
+                <Pick label="How many of you?" options={upTo(2, 4)} value={people.length} onPick={(n) => onChoose({ people: Array.from({ length: n }, (_, i) => people[i] ?? '') })} />
+                <div className="eds-names">
+                  {people.map((p, i) => (
+                    <div key={i}><img src={DISC_ART[[team, ...FACTIONS.filter((f) => f !== team)][i]]} alt="" /><NameInput label={nameless(i)} value={p} onChange={(next) => onChoose({ people: people.map((q, j) => (j === i ? next : q)) })} /></div>
+                  ))}
+                </div>
+              </>
+            )}
+            {way !== 'device' && teamPick}
+            {way !== 'alone' && (
+              <Pick
+                label="How do you play?" options={[{ id: 'no', label: 'Against each other' }, { id: 'yes', label: 'Together' }]} value={together ? 'yes' : 'no'} onPick={(id) => onChoose({ together: id === 'yes' })}
+                text={together ? togetherText(way === 'computer') : 'The most points win.'}
+              />
+            )}
+            {(way === 'alone' || together) && (
+              <Pick label="How many of the 7 goals do you need?" options={GOAL_COUNTS.map((g) => ({ id: g.id, label: String(g.id) }))} value={goals} onPick={(n) => onChoose({ goals: n })} text={goalsText(goals)} />
+            )}
+            <button type="button" className="wp-go" onClick={onStart}><Play size={19} aria-hidden="true" /> Start the game</button>
+            <SeedInputRow value={choices.seed} onChange={(seed) => onChoose({ seed })} style={{ marginTop: 0 }} />
+          </div>
+        </WaysToPlay>
+        {typedCode && problem}
+        <Missions value={mission} onPick={(id) => onChoose({ mission: id })} onLook={onMission} />
+      </div>
     </div>
   );
 };

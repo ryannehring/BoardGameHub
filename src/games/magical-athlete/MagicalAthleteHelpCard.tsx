@@ -1,316 +1,187 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Search, Sparkles, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Search, X } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import { getRacerCardUrl, getTwistCardUrl, MA_ASSETS } from './assets';
-import {
-  getRacerDef,
-  getTrackDef,
-  GOLD_TROPHY_VALUES,
-  RACERS,
-  SILVER_TROPHY_VALUES,
-  TRACKS,
-  TWIST_CARDS,
-} from './data';
-import type { ActiveRacer, RacerId, TrackSpace } from './types';
+import { getRacerDef, getTrackDef, GOLD_TROPHY_VALUES, RACERS, SILVER_TROPHY_VALUES, TRACKS, TWIST_CARDS } from './data';
+import { getFinishSpace, getRacerDisplayName, getStartSpace } from './engine';
+import { RacerCard } from './RacerCard';
+import { OwnerTag } from './RacersPanel';
+import { sayTo, statusOf } from './tell';
+import type { ActiveRacer, MagicalAthleteState, RacerId, TrackSpace } from './types';
 
-interface MagicalAthleteHelpCardProps {
-  /** Cards of the tapped racer, its current power first. */
-  inspectedRacerIds?: RacerId[];
-  inspectedSpace?: { space: TrackSpace; racers: ActiveRacer[]; trackId: keyof typeof TRACKS } | null;
-  onClose: () => void;
+/** A window that can be opened over the table. */
+export type OpenWindow =
+  | { kind: 'space'; space: TrackSpace; racers: ActiveRacer[] }
+  | { kind: 'rules' }
+  | { kind: 'log' };
+
+const Window: React.FC<{ title: string; wide?: boolean; onClose: () => void; footer?: React.ReactNode; children: React.ReactNode }> = ({ title, wide, onClose, footer, children }) => (
+  <div className="tc-theme" data-theme="arcade">
+    <TableDialog label={title} onDismiss={onClose} maxWidth={wide ? 1080 : 620} className={`bgh-dialog tc-dialog ma-window${wide ? ' is-wide' : ''}`}>
+      <header>
+        <h2>{title}</h2>
+        <button type="button" className="tc-close" onClick={onClose} aria-label={`Close: ${title}`}><X size={22} /></button>
+      </header>
+      {children}
+      {footer && <footer>{footer}</footer>}
+    </TableDialog>
+  </div>
+);
+
+/** The printed cards of one or more racers, with the text in large letters. */
+export const CardsWindow: React.FC<{ cards: RacerId[]; onClose: () => void; /** Leave it out where the rules are open already. */ onRules?: () => void }> = ({ cards, onClose, onRules }) => (
+  <Window
+    title={getRacerDef(cards[0]).name} onClose={onClose}
+    footer={(
+      <>
+        {onRules && <button type="button" onClick={onRules}>All rules and racers</button>}
+        <button type="button" className="is-go" onClick={onClose}>{onRules ? 'Back to the game' : 'Back'}</button>
+      </>
+    )}
+  >
+    {cards.map((id, i) => {
+      const { name, fullText } = getRacerDef(id);
+      return (
+        <section key={id} className="ma-big-card">
+          <img src={getRacerCardUrl(id)} alt={`The card of ${name}`} draggable={false} />
+          <div>
+            {cards.length > 1 && <h3>{i === 0 ? 'Power it has right now' : `Also its card: ${name}`}</h3>}
+            <p>{fullText}</p>
+          </div>
+        </section>
+      );
+    })}
+  </Window>
+);
+
+function spaceText(s: MagicalAthleteState, { index, kind, arrowDelta = 0, whirlTarget }: TrackSpace): string {
+  if (index === getFinishSpace(s)) return 'The finish. As soon as two racers are home, the race is over.';
+  if (index === getStartSpace(s)) return 'All racers start here.';
+  switch (kind) {
+    case 'star': return 'Whoever stops here gets 1 point.';
+    case 'trip': return 'Whoever stops here trips: on its next turn, that racer only stands up.';
+    case 'arrow': return `Whoever stops here goes ${Math.abs(arrowDelta)} ${Math.abs(arrowDelta) === 1 ? 'space' : 'spaces'} ${arrowDelta > 0 ? 'ahead' : 'back'} at once.`;
+    case 'whirl': return `Whoever stops here rides the tube to space ${whirlTarget}.`;
+    case 'corner1': return 'The first corner. Nepo Baby starts here.';
+    case 'corner2': return 'The second corner. It matters for Blimp and Gloth: their cards say how.';
+    default: return 'Nothing special happens here.';
+  }
 }
 
-export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
-  inspectedRacerIds = [],
-  inspectedSpace,
-  onClose,
-}) => {
-  const [tab, setTab] = useState<'rules' | 'racers' | 'tracks'>(
-    inspectedRacerIds.length > 0 ? 'racers' : inspectedSpace ? 'tracks' : 'rules'
-  );
-  const [search, setSearch] = useState('');
-  const [edFilter, setEdFilter] = useState<'all' | 'original' | 'second_wind'>('all');
-
-  const inspectedDefs = inspectedRacerIds.map(getRacerDef);
-
-  const filteredRacers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return RACERS.filter((r) => {
-      if (edFilter !== 'all' && r.edition !== edFilter) return false;
-      if (!q) return true;
-      return `${r.name} ${r.powerName} ${r.fullText}`.toLowerCase().includes(q);
-    });
-  }, [search, edFilter]);
-
+export const SpaceWindow: React.FC<{ state: MagicalAthleteState; space: TrackSpace; racers: ActiveRacer[]; meId: string | null; onClose: () => void }> = ({ state, space, racers, meId, onClose }) => {
+  const finish = space.index === getFinishSpace(state);
   return (
-    <div className="ma-modal-backdrop" onClick={onClose}>
-      <div
-        className="ma-modal-card ma-help-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Magical Athlete Rules & 72-Racer Almanac"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ma-modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <BookOpen size={18} color="#fde047" />
-            <h2 style={{ margin: 0, fontSize: 18 }}>Magical Athlete Guide</h2>
-          </div>
-          <button
-            type="button"
-            className="ma-btn is-sm"
-            aria-label="Close rules guide"
-            onClick={onClose}
-          >
-            <X size={15} /> Close
-          </button>
-        </div>
-
-        {/* Focused Racer Inspector Banner with Official Full Card Scan */}
-        {inspectedDefs.map((inspectedDef) => (
-          <div
-            key={inspectedDef.id}
-            className="ma-inspector-banner"
-            style={{
-              borderColor: inspectedDef.primaryColor,
-              background: 'rgba(15, 23, 42, 0.9)',
-            }}
-          >
-            <img
-              src={getRacerCardUrl(inspectedDef.id)}
-              alt={`${inspectedDef.name} card`}
-              style={{
-                width: 112,
-                height: 156,
-                objectFit: 'contain',
-                borderRadius: 8,
-                flexShrink: 0,
-              }}
-              draggable={false}
-            />
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 18, color: '#fef08a' }}>{inspectedDef.name}</strong>
-                <span className={`ma-ed-pill is-${inspectedDef.edition}`}>
-                  {inspectedDef.edition === 'original' ? 'Original Base' : 'Second Wind'}
-                </span>
-                <span className="ma-cat-pill">{inspectedDef.category.replace(/_/g, ' ')}</span>
-              </div>
-              <div style={{ fontSize: 13, color: '#38bdf8', fontWeight: 700, marginTop: 2 }}>
-                {inspectedDef.powerName}
-              </div>
-              <p style={{ margin: '6px 0 0', fontSize: 13.5, color: '#f8fafc', lineHeight: 1.45 }}>
-                {inspectedDef.fullText}
-              </p>
-            </div>
-          </div>
-        ))}
-
-        {/* Focused Space Inspector Banner */}
-        {inspectedSpace && (
-          <div className="ma-inspector-banner" style={{ borderColor: '#fbbf24' }}>
-            <div className="ma-space-badge-big">#{inspectedSpace.space.index}</div>
-            <div style={{ flex: 1 }}>
-              <strong style={{ fontSize: 16, color: '#fde047' }}>
-                {getTrackDef(inspectedSpace.trackId).name} — Space {inspectedSpace.space.index} (
-                {inspectedSpace.space.kind.toUpperCase()})
-              </strong>
-              <div style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 4 }}>
-                {inspectedSpace.space.kind === 'star' && 'Stopping here grants 1 Bronze point chip.'}
-                {inspectedSpace.space.kind === 'trip' && 'Stopping here trips your racer (skip next main move).'}
-                {inspectedSpace.space.kind === 'arrow' &&
-                  `Stopping here immediately pushes you ${inspectedSpace.space.arrowDelta} spaces.`}
-                {inspectedSpace.space.kind === 'whirl' &&
-                  `Whirl tube warps you directly to space ${inspectedSpace.space.whirlTarget} (does NOT trigger passing).`}
-                {inspectedSpace.space.kind === 'corner1' && 'First Corner (space 12 — Nepo Baby starts here!).'}
-                {inspectedSpace.space.kind === 'corner2' &&
-                  'Second Corner (space 15 — Blimp switches from +3 to -1; Gloth scores +3 if not past here).'}
-                {inspectedSpace.space.kind === 'start' && 'Starting gate (becomes Finish under Mirror World Twist!).'}
-                {inspectedSpace.space.kind === 'finish' && '1st/2nd Podium Finish! Race ends the moment 2 racers finish.'}
-                {inspectedSpace.space.kind === 'normal' && 'Standard track space.'}
-              </div>
-              {inspectedSpace.racers.length > 0 && (
-                <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {inspectedSpace.racers.map((r) => (
-                    <span key={r.instanceId} className="ma-cat-pill">
-                      {getRacerDef(r.racerId).name}
-                      {r.tripped ? ' (TRIPPED)' : ''}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+    <Window title={finish ? 'Finish' : space.index === getStartSpace(state) ? 'Start' : `Space ${space.index}`} onClose={onClose} footer={<button type="button" className="is-go" onClick={onClose}>Back to the game</button>}>
+      <div className="ma-text">
+        <p>{spaceText(state, space)}</p>
+        {state.pinataSpaces.includes(space.index) && <p>There is a chip on it: whoever stops here first gets 1 more point.</p>}
+        {state.activeTwists.includes('bonkbug_infestation') && !finish && Math.abs(space.index - getFinishSpace(state)) <= 2 && <p>The Bonkbugs are here: whoever stops here goes 5 spaces back.</p>}
+        {racers.length > 0 && (
+          <ul>
+            {racers.map((r) => <li key={r.instanceId}><strong>{getRacerDisplayName(state, r)}</strong> <OwnerTag state={state} ownerId={r.ownerId} meId={meId} /> {statusOf(state, r)}</li>)}
+          </ul>
         )}
-
-        <div className="ma-help-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'rules'}
-            className={`ma-btn is-sm${tab === 'rules' ? ' is-gold' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            Quick Rules
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'racers'}
-            className={`ma-btn is-sm${tab === 'racers' ? ' is-gold' : ''}`}
-            onClick={() => setTab('racers')}
-          >
-            All 72 Racers
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'tracks'}
-            className={`ma-btn is-sm${tab === 'tracks' ? ' is-gold' : ''}`}
-            onClick={() => setTab('tracks')}
-          >
-            4 Tracks &amp; 13 Twists
-          </button>
-        </div>
-
-        <div className="ma-help-body">
-          {tab === 'rules' && (
-            <div className="ma-rules-grid">
-              <div className="ma-rule-box">
-                <h3>1. Snake Draft</h3>
-                <p>
-                  Draft order is randomized at the start of each match. Players draft <strong>4 racers</strong> across
-                  two snake-draft waves, with Wave 2 starting on the next player clockwise (in <strong>2-player mode</strong>,
-                  Wave 2 reverses order so each player drafts <strong>8 racers</strong> and runs <strong>2 racers per race!</strong>).
-                </p>
-              </div>
-              <div className="ma-rule-box">
-                <h3>2. Escalating 4-Race Podium</h3>
-                <p>
-                  Before each race, everyone <strong>secretly picks 1 racer</strong> from their hand (2 in 2P) and reveals
-                  simultaneously. A race ends <strong>immediately</strong> when 2 racers finish!
-                </p>
-                <div style={{ display: 'flex', gap: 10, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className="ma-inline-chip">
-                    <img src={MA_ASSETS.tokens.gold3} alt="" className="ma-tok-mini" /> Gold: {GOLD_TROPHY_VALUES.join(' / ')} pts
-                  </span>
-                  <span className="ma-inline-chip">
-                    <img src={MA_ASSETS.tokens.silver1} alt="" className="ma-tok-mini" /> Silver: {SILVER_TROPHY_VALUES.join(' / ')} pts
-                  </span>
-                  <span className="ma-inline-chip">
-                    <img src={MA_ASSETS.tokens.bronze1} alt="" className="ma-tok-mini" /> Bronze: 1 pt each
-                  </span>
-                </div>
-              </div>
-              <div className="ma-rule-box">
-                <h3>3. Core Keywords</h3>
-                <ul>
-                  <li><strong>Main Move:</strong> Your standard roll-and-move action each turn.</li>
-                  <li><strong>Passing:</strong> Starting a move behind a racer and ending that move ahead of them (or, moving backwards, starting ahead and ending behind).</li>
-                  <li><strong>Warping:</strong> Instant placement (Whirls, Hypnotist, Tail, Kraken, Soulmate). Not a move, so it never passes anyone, but it <em>does</em> count as stopping on the space.</li>
-                  <li><strong>Tripping:</strong> Skip your next main move to stand back up (except Penguin, who doubles!). Powers used before the main move still work.</li>
-                  <li><strong>Who goes first:</strong> After race 1, the player whose racer was farthest behind (or first eliminated). With 2–3 players, whoever scored least. Ties roll off.</li>
-                  <li><strong>Two racers:</strong> Choose their order when they are revealed, then move both on your turn, one after the other.</li>
-                </ul>
-              </div>
-              <div className="ma-rule-box">
-                <h3>4. Playing Together</h3>
-                <p>
-                  <strong>No TV needed:</strong> choose <strong>Everyone on Their Own Screen</strong> and send the invite
-                  link. Each phone or computer shows the track, your own cards and your dice.
-                </p>
-                <p>
-                  Host the room on an iPad, laptop, or TV in <strong>Shared Board Mode</strong>. Friends scan the QR code or
-                  type the 4-letter Room Code on their phones for secret picks, big dice rolls, and private prompts like <em>Cheatah</em>!
-                </p>
-              </div>
-            </div>
-          )}
-
-          {tab === 'racers' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <div style={{ position: 'relative', flex: '1 1 200px' }}>
-                  <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: '#94a3b8' }} />
-                  <input
-                    type="search"
-                    className="ma-input"
-                    style={{ paddingLeft: 32, width: '100%' }}
-                    placeholder="Search racers or powers…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </div>
-                {(['all', 'original', 'second_wind'] as const).map((ed) => (
-                  <button
-                    key={ed}
-                    type="button"
-                    className={`ma-btn is-sm${edFilter === ed ? ' is-gold' : ''}`}
-                    onClick={() => setEdFilter(ed)}
-                  >
-                    {ed === 'all' ? 'All (72)' : ed === 'original' ? 'Original (36)' : 'Second Wind (36)'}
-                  </button>
-                ))}
-              </div>
-              <div className="ma-almanac-grid">
-                {filteredRacers.map((r) => (
-                  <div key={r.id} className="ma-almanac-card">
-                    <img
-                      src={getRacerCardUrl(r.id)}
-                      alt={`${r.name} — ${r.powerName}: ${r.fullText}`}
-                      loading="lazy"
-                      decoding="async"
-                      style={{ width: '100%', aspectRatio: '5 / 7', objectFit: 'contain', borderRadius: 8, display: 'block' }}
-                      draggable={false}
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {tab === 'tracks' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="ma-rules-grid">
-                {Object.values(TRACKS).map((t) => (
-                  <div key={t.id} className="ma-rule-box" style={{ borderColor: `${t.accentColor}88` }}>
-                    <h3 style={{ color: t.accentColor }}>{t.name}</h3>
-                    <img
-                      src={MA_ASSETS.boards[t.id]}
-                      alt={`${t.name} board`}
-                      loading="lazy"
-                      style={{ width: '100%', height: 'auto', borderRadius: 6, marginBottom: 6 }}
-                      draggable={false}
-                    />
-                    <p style={{ fontSize: 12.5, margin: 0 }}>{t.subtitle}</p>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '4px 0 8px', color: '#fde047' }}>
-                  <Sparkles size={15} /> All 13 Twist Cards (Twisty Twirl gate 13 → 14)
-                </h3>
-                <p style={{ fontSize: 12.5, margin: '0 0 8px' }}>
-                  Every game shuffles this deck again, and the cards from your latest games stay out of the first draws.
-                </p>
-                <div className="ma-almanac-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-                  {TWIST_CARDS.map((tw) => (
-                    <div key={tw.id} className="ma-almanac-card">
-                      <img
-                        src={getTwistCardUrl(tw.id)}
-                        alt={`${tw.name}: ${tw.fullText}`}
-                        loading="lazy"
-                        decoding="async"
-                        style={{ width: '100%', aspectRatio: '560 / 308', objectFit: 'contain', borderRadius: 8, display: 'block' }}
-                        draggable={false}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
       </div>
-    </div>
+    </Window>
+  );
+};
+
+/** What has happened, newest first. */
+export const LogWindow: React.FC<{ state: MagicalAthleteState; meId: string | null; onClose: () => void }> = ({ state, meId, onClose }) => (
+  <Window title="What happened so far" onClose={onClose}>
+    <ol className="tc-news">
+      {[...state.log].reverse().map((entry, i, all) => (
+        <li key={entry.id}>
+          {all[i - 1]?.race !== entry.race && <h3>Race {entry.race}</h3>}
+          {sayTo(state, entry, meId)}
+        </li>
+      ))}
+    </ol>
+  </Window>
+);
+
+const PAGES = [['rules', 'Rules'], ['racers', 'All racers'], ['tracks', 'Tracks'], ['twists', 'Twist cards']] as const;
+
+const RULES: readonly { title: string; lines: React.ReactNode[] }[] = [
+  {
+    title: 'Your team',
+    lines: [
+      'Draft order is shuffled at the start of each game. Everybody chooses four racers, one at a time, in two rounds. Whoever chose last goes first when the order turns around, and round 2 starts with the next player clockwise.',
+      'With two players, round 2 reverses order so you choose eight each, and both of you run two racers in every race.',
+    ],
+  },
+  {
+    title: 'Four races',
+    lines: [
+      'Before each race, everybody chooses one racer in secret. Then all are shown together. Each racer runs only once.',
+      'A race is over as soon as two racers are home.',
+      <>The 1st gets {GOLD_TROPHY_VALUES.join(', ')} points in the four races, the 2nd gets {SILVER_TROPHY_VALUES.join(', ')}. Every chip is 1 point more.</>,
+      'After four races, the most points win. If two have the same, more gold trophies win, and then the bigger trophy.',
+    ],
+  },
+  {
+    title: 'Your turn',
+    lines: [
+      'Use a power first if your racer has one for that. Then roll the die and walk. This walk is the main move.',
+      'With two racers, you say before the race which one goes first. Both move on your turn, one after the other.',
+    ],
+  },
+  {
+    title: 'Words on the cards',
+    lines: [
+      <><b>Pass:</b> a racer passes another one if it starts a move behind it and ends that move ahead of it. When it walks back, it is the other way around.</>,
+      <><b>Warp:</b> a jump to another space. It passes nobody, but it does stop on the new space.</>,
+      <><b>Trip:</b> the racer lies down. On its next turn it only stands up. Powers for before the roll still work.</>,
+    ],
+  },
+  {
+    title: 'Who goes first?',
+    lines: [
+      'In the first race, whoever chose the first racer. After that, whoever had the racer that was farthest behind, or out first.',
+      'With two or three players, it is whoever got the fewest points in the last race. If that is a tie, the die decides.',
+    ],
+  },
+];
+
+/** Every rule, racer, track and Twist card. */
+export const RulesWindow: React.FC<{ onClose: () => void; onCards: (cards: RacerId[]) => void }> = ({ onClose, onCards }) => {
+  const [page, setPage] = useState<(typeof PAGES)[number][0]>('rules');
+  const [search, setSearch] = useState('');
+  const words = search.trim().toLowerCase();
+  const racers = RACERS.filter((r) => `${r.name} ${r.fullText}`.toLowerCase().includes(words));
+  return (
+    <Window title="Rules and racers" wide onClose={onClose}>
+      <div className="ma-pages" role="tablist" aria-label="Rules and racers">
+        {PAGES.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)}>{label}</button>)}
+      </div>
+      {page === 'rules' && (
+        <div className="ma-rules">
+          {RULES.map(({ title, lines }) => <section key={title}><h3>{title}</h3>{lines.map((line, i) => <p key={i}>{line}</p>)}</section>)}
+        </div>
+      )}
+      {page === 'racers' && (
+        <>
+          <label className="ma-search">
+            <Search size={18} aria-hidden="true" />
+            <input type="search" placeholder="Search for a name or a power" aria-label="Search for a name or a power" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          <ul className="ma-cards ma-almanac">{racers.map((r) => <RacerCard key={r.id} id={r.id} onCards={onCards} />)}</ul>
+          {racers.length === 0 && <p>No racer has that name or power.</p>}
+        </>
+      )}
+      {page === 'tracks' && (
+        <div className="ma-rules">
+          {Object.values(TRACKS).map((t) => <section key={t.id}><h3>{t.name}</h3><img src={MA_ASSETS.boards[t.id]} alt="" loading="lazy" draggable={false} /><p>{t.subtitle}</p></section>)}
+        </div>
+      )}
+      {page === 'twists' && (
+        <>
+          <p className="ma-text">On {getTrackDef('twisty_twirl').name}, the first racer past space 13 turns one over, and it changes the race for everybody. The deck is new in every game, and the cards from your last games come late.</p>
+          <ul className="ma-twists">
+            {TWIST_CARDS.map((tw) => <li key={tw.id}><img src={getTwistCardUrl(tw.id)} alt="" loading="lazy" decoding="async" draggable={false} /><p><strong>{tw.name}</strong> {tw.fullText}</p></li>)}
+          </ul>
+        </>
+      )}
+    </Window>
   );
 };

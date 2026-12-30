@@ -1,6 +1,7 @@
 import { COALITIONS, GIFT_COST, NEIGHBORS, REGION_NAME, SUIT_NAME, isCourt, prizeOf } from './data';
 import { apply, courtLimit, hostageDue, isPrinted, purchaseCost, rulerOf, tribesIn } from './engine';
 import { wakhanStep as legacyWakhanStep } from './legacy/wakhan';
+import { rupees } from './words';
 import { battleTargets, betrayTargets, buildCost, buildLimit, isFavoredCard, taxSources } from './rules';
 import type {
   Action,
@@ -56,8 +57,6 @@ interface MarketPick {
   cost: number;
   rupees: number;
 }
-
-const rs = (n: number) => `${n} ₹`;
 
 function wakhanOf(state: PamirState) {
   return state.players[state.wakhan!.seat]!;
@@ -120,8 +119,8 @@ function planGift(state: PamirState, only?: string): Outcome {
   if (typeof acting === 'string') return acting;
   return {
     action: { type: 'gift', cardId: acting.card.id, space },
-    text: `Gift: buys the ${rs(GIFT_COST[space]!)} gift.`,
-    why: `${using(acting)}. It is the cheapest gift left and counts for all three coalitions.`,
+    text: `Gift: gives one for ${rupees(GIFT_COST[space]!)}.`,
+    why: `${using(acting)}. It is the cheapest gift left, and it counts with all three sides.`,
   };
 }
 
@@ -150,7 +149,7 @@ function planBetray(state: PamirState, only?: string): Outcome {
   const { owner, index, card } = best.spot;
   return {
     action: { type: 'betray', cardId: acting.card.id, owner, index, takePrize: true },
-    text: `Betray: discards ${cardLabel(card)} from ${owner === me ? 'her own court' : `${state.players[owner]!.name}’s court`} and takes the ${coalitionName(prizeOf(card)!)} prize.`,
+    text: `Betray: throws ${cardLabel(card)} out of ${owner === me ? 'her own court' : `${state.players[owner]!.name}’s court`} and takes the ${coalitionName(prizeOf(card)!)} prize.`,
     why: `${using(acting)}. Target: ${best.why}.`,
     target: owner === me ? undefined : owner,
   };
@@ -283,7 +282,7 @@ function planTax(state: PamirState, only?: string): Outcome {
     const n = Math.min(left, open);
     if (n <= 0) continue;
     takes.push({ kind: 'player', seat, n });
-    said.push(`${rs(n)} from ${state.players[seat]!.name}`);
+    said.push(`${rupees(n)} from ${state.players[seat]!.name}`);
     left -= n;
   }
   let market = 0;
@@ -298,7 +297,7 @@ function planTax(state: PamirState, only?: string): Outcome {
       left -= n;
     }
   }
-  if (market) said.push(`${rs(market)} from the leftmost market cards`);
+  if (market) said.push(`${rupees(market)} from the leftmost market cards`);
   if (!takes.length) return 'there are no rupees she can tax';
   return {
     action: { type: 'tax', cardId: acting.card.id, from: { kind: 'split', takes } },
@@ -404,7 +403,7 @@ function buy(pick: MarketPick | undefined, why: string, none: string): Outcome {
   if (!pick) return none;
   return {
     action: { type: 'radicalize', row: pick.row, col: pick.col },
-    text: `Radicalize: buys ${cardLabel(pick.card)} for ${pick.cost === 0 ? 'nothing' : rs(pick.cost)}.`,
+    text: `Buys ${cardLabel(pick.card)} for ${pick.cost === 0 ? 'nothing' : rupees(pick.cost)}.`,
     why,
   };
 }
@@ -414,7 +413,7 @@ function topOfSuit(state: PamirState, suit: Suit): Outcome {
   const rank = Math.max(0, ...cards.map((pick) => (pick.card as CourtCard).rank));
   return buy(
     cheapest(cards.filter((pick) => (pick.card as CourtCard).rank === rank)),
-    `Highest ranked ${suit} card she can buy (rank ${rank}).`,
+    `The ${suit} card with the most stars that she can buy (${rank}).`,
     `no ${suit} card she can buy`
   );
 }
@@ -451,17 +450,17 @@ function planRadicalize(state: PamirState): Outcome {
     if (!dominant) {
       return buy(
         mostIcons(cards, ['spy', 'tribe']),
-        'A Dominance Check is in the market and no coalition is dominant: most spy and tribe icons, then cheapest.',
+        'A Dominance Check is in the market and no side is dominant, so she wants the most spies and tribes, then the cheapest card.',
         'no card she can buy'
       );
     }
     const patriot = cheapest(cards.filter((pick) => isCourt(pick.card) && pick.card.patriot && pick.card.loyalty === dominant));
     if (patriot) {
-      return buy(patriot, `A Dominance Check is in the market: cheapest ${coalitionName(dominant)} patriot.`, '');
+      return buy(patriot, `A Dominance Check is in the market, so she wants the cheapest ${coalitionName(dominant)} patriot.`, '');
     }
     return buy(
       mostIcons(cards, ['army', 'road']),
-      'A Dominance Check is in the market and no matching patriot can be bought: most army and road icons, then cheapest.',
+      'A Dominance Check is in the market and she can buy no matching patriot, so she wants the most armies and roads, then the cheapest card.',
       'no card she can buy'
     );
   }
@@ -512,7 +511,7 @@ function planLine(state: PamirState, line: WakhanLine): Outcome {
         'no intelligence card she can buy'
       );
     case 'most-rupees': {
-      if (me.rupees >= 2) return `she has ${rs(me.rupees)}`;
+      if (me.rupees >= 2) return `she has ${rupees(me.rupees)}`;
       const cards = buyable(state);
       const most = Math.max(...cards.map((pick) => netRupees(state, pick)));
       return buy(
@@ -615,7 +614,7 @@ function describePlay(state: PamirState, action: Extract<Action, { type: 'play' 
     };
     parts.push(tally(action.spies.map(name)));
   }
-  if (count('leverage')) parts.push(`+${rs(count('leverage') * 2)}`);
+  if (count('leverage')) parts.push(`+${rupees(count('leverage') * 2)}`);
   const favor = card.impacts.find((impact) => impact.startsWith('favor'));
   if (favor) parts.push(`${SUIT_NAME[favor === 'favor' ? card.suit : (favor.slice(6) as Suit)]} favored`);
   return {
@@ -647,7 +646,7 @@ function planAmbition(state: PamirState): Plan | null {
       if (!most && !wins) return null;
       return {
         action,
-        text: `Ambition: buys the Dominance Check for ${rs(purchaseCost(state, row, col))}.`,
+        text: `Buys the Dominance Check for ${rupees(purchaseCost(state, row, col))}.`,
         why: wins ? 'It wins her the game.' : `She scores the most points from it (${gain(me.id)}).`,
       };
     }
@@ -665,11 +664,9 @@ function coalitionWord(state: PamirState): string {
   return coalitionName(wakhanOf(state).loyalty);
 }
 
+/** For "How she decides"; the log tells what she does like the move of any other player. */
 function tell(state: PamirState, note: WakhanNote) {
   state.wakhan!.notes.push(note);
-  if (!note.done) return;
-  state.log.unshift(`Wakhan — ${note.text}${note.why ? ` ${note.why}` : ''}`);
-  if (state.log.length > 40) state.log.length = 40;
 }
 
 /**
@@ -704,14 +701,14 @@ export function wakhanStep(state: PamirState): PamirState {
   if (work.pending?.pile === 'hand') {
     const card = wakhanOf(work).hand[0]!;
     const next = apply(work, { type: 'discard', pile: 'hand', index: 0 });
-    tell(next, { at: 'cleanup', done: true, text: `Cleanup: discards ${cardLabel(card)} from her hand.` });
+    tell(next, { at: 'cleanup', done: true, text: `Throws away ${cardLabel(card)} from her hand.` });
     return next;
   }
 
   if (work.pending) {
     const pick = cleanupDiscard(work)!;
     const next = apply(work, { type: 'discard', pile: 'court', index: pick.spot.index });
-    const line = { at: 'cleanup' as const, done: true, text: `Cleanup: discards ${cardLabel(pick.spot.card)}.`, why: `Chosen by: ${pick.why}.` };
+    const line = { at: 'cleanup' as const, done: true, text: `Throws away ${cardLabel(pick.spot.card)}.`, why: `Chosen by: ${pick.why}.` };
     tell(next, line);
     return next;
   }

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { FIGHTER_LIST } from './fighters';
 import {
+  chooseFey,
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
   getAutoFightStatus,
   isFightRoundFinished,
   resolveNextClash,
+  setAutoFight,
   swapStartingOrder,
-  toggleAutoFightReady,
 } from './tagTeamEngine';
+import type { TagTeamState } from './types';
+
+const lastTurn = (s: TagTeamState) => s.roundClashes[s.roundClashes.length - 1];
 
 function makeRng(seed = 7): () => number {
   let s = seed;
@@ -96,7 +100,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     expect(s2.players[0].fighters[0].hp).toBe(18);
     expect(s2.players[0].fighters[0].power).toBe(2); // 1 start + 1 from passing HP 20!
 
-    // 3. Maman Brijit overkill past both KO spaces (0 and -1 -> -2) resurrects to 16 HP +1 Power!
+    // 3. Past both KO spaces (0 and -1) Maman Brijit comes back with 4 health and 1 Power more (Fighters' Guide p.5)
     let s3 = createTagTeamGame(
       {
         players: [
@@ -111,7 +115,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     s3.players[1].fightDeck[0] = { uid: 'b', cardId: 'bodvar_berserk', revealedEver: false }; // 3 dmg: 1 -> 0 -> -1 -> -2!
     s3 = resolveNextClash(s3);
     expect(s3.phase).toBe('fight');
-    expect(s3.players[0].fighters[0].hp).toBe(16);
+    expect(s3.players[0].fighters[0].hp).toBe(4);
     expect(s3.players[0].fighters[0].power).toBe(4); // 2 start + 1 Soul Embrace + 1 Resurrection!
   });
 
@@ -160,7 +164,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
   });
 
   it('matches official Fighter Guide rules: Bodvar Bear HP, Golem Token 1-use shield, Shango exclusive Aflame, Milady Schemes/Poison, Fey Folk sprites, and Wild Bunch Keys', () => {
-    // 1. Bodvar reaching 8 Rage ignores HP damage on transform turn & enters Bear with HP = min(15, Power + 3)
+    // 1. The seventh Rage makes Bodvar the bear: no HP loss in that turn, and HP = min(15, Power + 3)
     let sb = createTagTeamGame(
       {
         players: [
@@ -170,7 +174,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
       },
       makeRng(10)
     );
-    sb.players[0].fighters[0].rage = 7;
+    sb.players[0].fighters[0].rage = 6;
     sb.players[0].fighters[0].hp = 3;
     sb.players[0].fighters[0].power = 4;
     sb.players[1].fighters[0].power = 6; // would normally KO 3-HP Bodvar!
@@ -266,7 +270,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     expect(sw.players[1].fighters[0].hasSheriffToken).toBe(true); // Stays with the Wild Bunch's Opponent
     expect(sw.players[0].fighters[0].hasSheriffToken).toBeFalsy();
 
-    // 6. Fey Folk starts with Sprite #1 (+1 Partner Power at setup); Sprite #3 entering grants Fey Folk +1 Self Power!
+    // 6. Their player says which of the Fey Folk comes first. The Pixie gives Joan 1 Power, the Elf the Fey Folk themselves.
     let sf = createTagTeamGame(
       {
         players: [
@@ -276,8 +280,12 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
       },
       makeRng(15)
     );
-    expect(sf.players[0].fighters[1].power).toBe(2); // Joan 1 + Fey Sprite #1 bonus 1!
-    sf.players[0].fighters[0].feySprites = [0, 4, 5]; // Sprite #2 currently active
+    expect(sf.players[0].fighters[1].power).toBe(1);
+    expect(resolveNextClash(sf)).toBe(sf); // the fight waits for the choice
+    sf = chooseFey(sf, 0, 0);
+    expect(sf.players[0].fighters[1].power).toBe(2);
+    sf.players[0].fighters[0].feySprites = [0, 4, 5];
+    sf.players[0].fighters[0].feyActive = 1;
     sf.players[0].fighters[0].feySpirits = 2;
     sf.players[1].fighters[0].power = 5;
     sf.players[0].fightDeck[0] = { uid: 'f1', cardId: 'fey_legends', revealedEver: false };
@@ -304,9 +312,9 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     st.players[1].fightDeck[0] = { uid: 'b1', cardId: 'bodvar_enrage', revealedEver: false };
     st = resolveNextClash(st);
 
-    expect(st.lastClash?.preHp).toEqual([[15, 14], [11, 17]]);
-    expect(st.lastClash?.prePower).toEqual([[3, 2], [3, 2]]);
-    const kinds1 = st.lastClash?.steps?.map((s) => s.kind) ?? [];
+    expect(lastTurn(st).preHp).toEqual([[15, 14], [11, 17]]);
+    expect(lastTurn(st).prePower).toEqual([[3, 2], [3, 2]]);
+    const kinds1 = lastTurn(st).steps?.map((s) => s.kind) ?? [];
     expect(kinds1[0]).toBe('reveal');
     expect(kinds1).toContain('special'); // Bodvar +1 Rage
     expect(kinds1).toContain('attack'); // Joan hits Bodvar for 3
@@ -316,7 +324,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     st.players[0].fightDeck[1] = { uid: 'j2', cardId: 'joan_holy_shield', revealedEver: false };
     st.players[1].fightDeck[1] = { uid: 'b2', cardId: 'bodvar_berserk', revealedEver: false };
     st = resolveNextClash(st);
-    const kinds2 = st.lastClash?.steps?.map((s) => s.kind) ?? [];
+    const kinds2 = lastTurn(st).steps?.map((s) => s.kind) ?? [];
     expect(kinds2[0]).toBe('reveal');
     expect(kinds2).toContain('block');
     expect(kinds2).toContain('special'); // Divine Voice block success!
@@ -336,7 +344,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     koState.players[0].fightDeck[0] = { uid: 'k1', cardId: 'bodvar_berserk', revealedEver: false };
     koState.players[1].fightDeck[0] = { uid: 'k2', cardId: 'joan_sword_michael', revealedEver: false };
     koState = resolveNextClash(koState);
-    const koSteps = koState.lastClash?.steps ?? [];
+    const koSteps = lastTurn(koState).steps ?? [];
     expect(koSteps[koSteps.length - 1]?.kind).toBe('ko');
   });
 
@@ -370,11 +378,10 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     expect(state.players[1].fighters[0].hp).toBe(golemStartHp);
     expect(state.players[1].fighters[1].hasGolemToken).toBe(false);
     expect(state.players[1].fighters[0].hasGolemToken).toBe(true);
-    expect(state.lastClash?.steps?.some((s) => s.badge === '🛡️ GOLEM SHIELD!')).toBe(true);
+    expect(lastTurn(state).steps?.some((s) => s.badge === 'Golem token')).toBe(true);
   });
 
-  it('requires all non-AI players to opt into Auto-Fight and persists consensus across Build -> Fight', () => {
-    // 1) Solo vs AI: single human opting in immediately activates Auto-Fight and persists across Build!
+  it('lets the cards turn over by themselves only while every person wants it, also after the Build step', () => {
     let solo = createTagTeamGame({
       players: [
         { name: 'Player 1', fighterIds: ['joan', 'ching-shih'], isAi: false },
@@ -382,30 +389,15 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
       ],
       seed: 101,
     });
-    expect(getAutoFightStatus(solo)).toMatchObject({
-      readyCount: 0,
-      requiredCount: 1,
-      agreed: false,
-    });
-    solo = toggleAutoFightReady(solo, 0);
-    expect(getAutoFightStatus(solo)).toMatchObject({
-      readyCount: 1,
-      requiredCount: 1,
-      agreed: true,
-    });
-    // Complete Round 1 fight + Build! -> Round 2 enters 'fight' with Auto-Fight still agreed!
-    while (!isFightRoundFinished(solo) && solo.winnerIndex === null) {
-      solo = resolveNextClash(solo);
-    }
-    solo = enterBuildPhase(solo);
-    expect(solo.phase).toBe('build');
+    expect(getAutoFightStatus(solo).agreed).toBe(false);
+    solo = setAutoFight(solo, [0], true);
     expect(getAutoFightStatus(solo).agreed).toBe(true);
+    while (!isFightRoundFinished(solo) && solo.winnerIndex === null) solo = resolveNextClash(solo);
+    solo = enterBuildPhase(solo);
     solo = commitBuildChoice(solo, 0, solo.players[0].buildOptions[0], 0);
-    expect(solo.phase).toBe('fight');
     expect(solo.round).toBe(2);
     expect(getAutoFightStatus(solo).agreed).toBe(true);
 
-    // 2) Two Human (non-AI) players: BOTH must toggle Auto-Fight ON before agreed === true
     let pvp = createTagTeamGame({
       players: [
         { name: 'Alice', fighterIds: ['joan', 'ching-shih'], isAi: false },
@@ -413,39 +405,11 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
       ],
       seed: 202,
     });
-    expect(getAutoFightStatus(pvp)).toMatchObject({
-      readyCount: 0,
-      requiredCount: 2,
-      agreed: false,
-    });
-    pvp = toggleAutoFightReady(pvp, 0);
-    expect(getAutoFightStatus(pvp)).toMatchObject({
-      readyCount: 1,
-      requiredCount: 2,
-      agreed: false,
-    });
-    pvp = toggleAutoFightReady(pvp, 1);
-    expect(getAutoFightStatus(pvp)).toMatchObject({
-      readyCount: 2,
-      requiredCount: 2,
-      agreed: true,
-    });
-    // Persists through Build! into Round 2 Fight!
-    while (!isFightRoundFinished(pvp) && pvp.winnerIndex === null) {
-      pvp = resolveNextClash(pvp);
-    }
-    pvp = enterBuildPhase(pvp);
-    pvp = commitBuildChoice(pvp, 0, pvp.players[0].buildOptions[0], 0);
-    pvp = commitBuildChoice(pvp, 1, pvp.players[1].buildOptions[0], 0);
-    expect(pvp.phase).toBe('fight');
-    expect(pvp.round).toBe(2);
+    pvp = setAutoFight(pvp, [0], true);
+    expect(getAutoFightStatus(pvp)).toEqual({ ready: [true, false], agreed: false });
+    pvp = setAutoFight(pvp, [1], true);
     expect(getAutoFightStatus(pvp).agreed).toBe(true);
-    // Turning OFF for one human immediately cancels consensus
-    pvp = toggleAutoFightReady(pvp, 1);
-    expect(getAutoFightStatus(pvp)).toMatchObject({
-      readyCount: 1,
-      requiredCount: 2,
-      agreed: false,
-    });
+    pvp = setAutoFight(pvp, [1], false);
+    expect(getAutoFightStatus(pvp)).toEqual({ ready: [false, false], agreed: false });
   });
 });

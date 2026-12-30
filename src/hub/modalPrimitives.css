@@ -83,6 +83,12 @@
   outline-offset: 2px;
 }
 
+/* Cards with a width of their own would stick out on one side. */
+@media (max-width: 720px) {
+  .bgh-dialog-frame { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .bgh-dialog-frame > * { box-sizing: border-box; max-width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bgh-dialog,
   .bgh-dialog::backdrop,

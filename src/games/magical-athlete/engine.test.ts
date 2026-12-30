@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { nextStateRandom } from '../../hub/random';
 import { chooseAiAction } from './ai';
 import {
   getRacerPoolForEdition,
@@ -10,124 +9,22 @@ import {
   TWIST_CARDS,
 } from './data';
 import {
-  hasPower,
-  getRacerCards,
-  getBorrowedPower,
   applyAction,
   createMagicalAthleteGame,
+  getBorrowedPower,
   getEffectivePowers,
   getPlayer,
   getPlayerTotalPoints,
   getRacer,
+  getRacerCards,
   getStandings,
+  hasPower,
   isSittingOutFinale,
   moveRacer,
   warpRacer,
 } from './engine';
+import { makeRacer, makeRacingSandbox, plain, preRoll, racer, rig } from './testRace';
 import type { ActiveRacer, EditionMode, MagicalAthleteState, PendingPrompt, RacerId, TwistId } from './types';
-
-function makeRacer(
-  overrides: Partial<ActiveRacer> & { instanceId: string; racerId: RacerId; ownerId: string }
-): ActiveRacer {
-  return {
-    originalOwnerId: overrides.ownerId,
-    isExtra: false,
-    space: 0,
-    tripped: false,
-    eliminated: false,
-    finishedPlace: null,
-    copiedPowerIds: [],
-    copyCatTargetId: null,
-    mastermindPickId: null,
-    soulmateTargetId: null,
-    isWeremouth: false,
-    krakenUsed: false,
-    fixedDieRoll: null,
-    replacedOwnPower: false,
-    turnStartSpace: 0,
-    ...overrides,
-  };
-}
-
-function makeRacingSandbox(
-  racers: ActiveRacer[],
-  trackId: keyof typeof TRACKS = 'mild_mile',
-  seed = 42
-): MagicalAthleteState {
-  const playerIds = Array.from(new Set(racers.map((r) => r.ownerId)));
-  const s = createMagicalAthleteGame({
-    players: playerIds.map((id, idx) => ({ id, name: `P${idx + 1}`, isAi: false })),
-    edition: 'combined',
-    seed,
-    preserveOrder: true,
-  });
-  s.phase = 'racing';
-  s.trackId = trackId;
-  s.activeRacers = racers;
-  s.turnOrderIds = racers.map((r) => r.instanceId);
-  s.turnCursor = 0;
-  s.raceStartBronze = Object.fromEntries(s.players.map((p) => [p.id, 0]));
-  s.turn = {
-    activeRacerId: racers[0].instanceId,
-    mainMoveRolled: false,
-    mainMoveValue: null,
-    lastDieRoll: null,
-    rawRollDice: [],
-    rerollsUsed: 0,
-    usedDicemongerReroll: false,
-    usedCriticReroll: false,
-    rocketDoubled: false,
-    alchemistUsed: false,
-    geniusPrediction: null,
-    showOffActive: false,
-    showOffRunningTotal: 0,
-    showOffLastRoll: 0,
-    skippedMainMove: false,
-    extraTurnGranted: false,
-    skipperNextInstanceId: null,
-    chainDepth: 0,
-    awaitingRollResolution: false,
-    startOfTurnDone: true,
-    usedCheerleader: false,
-    usedHypnotist: false,
-    usedThirdWheel: false,
-    usedKingtripper: false,
-    usedTail: false,
-    usedDiva: false,
-    usedMastermind: false,
-    usedSwapMeet: false,
-  };
-  return s;
-}
-
-/** The pre-roll prompt with no optional powers, so ROLL_MAIN_MOVE is the only move. */
-function preRoll(actorPlayerId: string, racerInstanceId: string): PendingPrompt {
-  return {
-    kind: 'pre_roll', actorPlayerId, racerInstanceId,
-    canLegs: false, canMole: false, canFlipFlop: false, flipFlopTargets: [],
-    canCheerleader: false, canHypnotist: false, hypnotistTargets: [],
-    canThirdWheel: false, thirdWheelSpaces: [], canGenius: false, geniusPrediction: null,
-    canKingtripper: false, kingtripperTargets: [], canKraken: false, canTail: false,
-    canCheatah: false, canDivaTie: false, divaTargets: [],
-  };
-}
-
-/** A racer with its power blanked, so only the rule under test acts. */
-const plain = (instanceId: string, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
-  makeRacer({ instanceId, racerId: 'gunk', ownerId, space, replacedOwnPower: true, ...extra });
-
-/** Fixes the next dice by searching for a random state that rolls them. */
-const rig = (s: MagicalAthleteState, ...dice: number[]) => {
-  for (let state = 1; ; state += 1) {
-    const holder = { rng: state };
-    if (dice.every((d) => Math.floor(nextStateRandom(holder) * 6) + 1 === d)) {
-      s.rngState = state;
-      return;
-    }
-  }
-};
-const racer = (instanceId: string, racerId: RacerId, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
-  makeRacer({ instanceId, racerId, ownerId, space, turnStartSpace: space, ...extra });
 
 function simulateFullMatch(
   playerCount: number,
@@ -269,123 +166,6 @@ describe('Draft & Secret Selection Rules', () => {
       racerIds: getPlayer(s, 'p_2')!.handRacerIds.slice(0, 2),
     });
     expect(s.activeRacers).toHaveLength(4);
-  });
-
-  it('randomizes draft & seating order by default instead of following join order', () => {
-    const joined = [
-      { id: 'p_1', name: 'Host', isAi: false },
-      { id: 'p_2', name: 'Alice', isAi: false },
-      { id: 'p_3', name: 'Bob', isAi: false },
-      { id: 'p_4', name: 'Bot', isAi: true },
-    ];
-    const firstCounts: Record<string, number> = { p_1: 0, p_2: 0, p_3: 0, p_4: 0 };
-    const seenOrders = new Set<string>();
-    for (let seed = 1; seed <= 1200; seed += 1) {
-      const s = createMagicalAthleteGame({ players: joined, edition: 'combined', seed });
-      const firstId = s.draftOrder[0];
-      firstCounts[firstId] += 1;
-      seenOrders.add(s.players.map((p) => p.id).join(','));
-    }
-    // Every player should draft 1st ~300 times out of 1200 (never locked to whoever joined first).
-    for (const id of ['p_1', 'p_2', 'p_3', 'p_4']) {
-      expect(firstCounts[id], id).toBeGreaterThan(220);
-      expect(firstCounts[id], id).toBeLessThan(380);
-    }
-    // All 4! = 24 permutations should appear across 1200 seeds.
-    expect(seenOrders.size).toBe(24);
-
-    // Same seed reproduces the exact same shuffled draft order deterministically.
-    const a = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
-    const b = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
-    expect(a.draftOrder).toEqual(b.draftOrder);
-    expect(a.players.map((p) => p.id)).toEqual(b.players.map((p) => p.id));
-
-    // Twist deck stays independent of player list / order (twistMemory invariant).
-    const emptyDeck = createMagicalAthleteGame({ players: [], edition: 'combined', seed: 777 }).twistDeck;
-    expect(a.twistDeck).toEqual(emptyDeck);
-  });
-
-  it('respects preserveOrder when an explicit order is chosen', () => {
-    const joined = [
-      { id: 'p_1', name: 'First', isAi: false },
-      { id: 'p_2', name: 'Second', isAi: true },
-      { id: 'p_3', name: 'Third', isAi: true },
-    ];
-    for (let seed = 1; seed <= 20; seed += 1) {
-      const s = createMagicalAthleteGame({
-        players: joined,
-        edition: 'combined',
-        seed,
-        preserveOrder: true,
-      });
-      expect(s.players.map((p) => p.id)).toEqual(['p_1', 'p_2', 'p_3']);
-      expect(s.draftOrder).toEqual(['p_1', 'p_2', 'p_3', 'p_3', 'p_2', 'p_1']);
-    }
-  });
-
-  it('rotates Wave 2 snake draft to start with the next player clockwise (and reverses in 2P)', () => {
-    // 4P: Wave 1 = [a, b, c, d, d, c, b, a]; Wave 2 = [b, c, d, a, a, d, c, b]
-    let s4 = createMagicalAthleteGame({
-      players: [
-        { id: 'p_1', name: 'A', isAi: true },
-        { id: 'p_2', name: 'B', isAi: true },
-        { id: 'p_3', name: 'C', isAi: true },
-        { id: 'p_4', name: 'D', isAi: true },
-      ],
-      edition: 'original',
-      seed: 101,
-    });
-    const [a, b, c, d] = s4.players.map((p) => p.id);
-    expect(s4.draftOrder).toEqual([a, b, c, d, d, c, b, a]);
-    while (s4.phase === 'draft' && s4.draftWave === 1) {
-      s4 = applyAction(s4, chooseAiAction(s4)!);
-    }
-    expect(s4.draftWave).toBe(2);
-    expect(s4.draftOrder).toEqual([b, c, d, a, a, d, c, b]);
-
-    // 2P: Wave 1 = [x, y, y, x, x, y, y, x]; Wave 2 = [y, x, x, y, y, x, x, y]
-    let s2 = createMagicalAthleteGame({
-      players: [
-        { id: 'p_1', name: 'A', isAi: true },
-        { id: 'p_2', name: 'B', isAi: true },
-      ],
-      edition: 'combined',
-      seed: 202,
-    });
-    const [x, y] = s2.players.map((p) => p.id);
-    expect(s2.draftOrder).toEqual([x, y, y, x, x, y, y, x]);
-    while (s2.phase === 'draft' && s2.draftWave === 1) {
-      s2 = applyAction(s2, chooseAiAction(s2)!);
-    }
-    expect(s2.draftWave).toBe(2);
-    expect(s2.draftOrder).toEqual([y, x, x, y, y, x, x, y]);
-  });
-
-  it('starts Race 1 with the randomly drawn Wave 1 first drafter, not always join-order p_1', () => {
-    const joined = [
-      { id: 'p_1', name: 'FirstJoin', isAi: false },
-      { id: 'p_2', name: 'SecondJoin', isAi: false },
-      { id: 'p_3', name: 'ThirdJoin', isAi: false },
-    ];
-    // Find a seed where p_1 did not draw 1st seat
-    let s!: MagicalAthleteState;
-    for (let seed = 1; seed <= 50; seed += 1) {
-      const candidate = createMagicalAthleteGame({ players: joined, edition: 'original', seed });
-      if (candidate.players[0].id !== 'p_1') {
-        s = candidate;
-        break;
-      }
-    }
-    expect(s.players[0].id).not.toBe('p_1');
-    const drawnOrder = s.players.map((p) => p.id);
-    s.phase = 'race_select';
-    s.players[0].handRacerIds = ['gunk'];
-    s.players[1].handRacerIds = ['banana'];
-    s.players[2].handRacerIds = ['coach'];
-    for (const p of s.players) {
-      s = applyAction(s, { type: 'LOCK_RACE_SELECTION', playerId: p.id, racerIds: [p.handRacerIds[0]] });
-    }
-    expect(s.turnOrderIds.map((id) => getRacer(s, id)?.ownerId)).toEqual(drawnOrder);
   });
 });
 
@@ -730,7 +510,7 @@ describe('Twist cards', () => {
 
       const m = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5)], 'mirror_world');
       move(m, 'a', 2);
-      expect(m.lastCutscene?.notes?.[0]).toContain('REVERSED');
+      expect(m.lastCutscene?.notes?.[0]).toContain('the other way');
     });
 
     it('shows no result for a card that only sets a rule for later', () => {
@@ -1140,7 +920,6 @@ describe('Who goes first, and players with two racers', () => {
       players: Array.from({ length: count }, (_, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, isAi: false })),
       edition: 'original',
       seed: 7,
-      preserveOrder: true,
     });
   const lineUp = (s: MagicalAthleteState, picks: RacerId[][]) => {
     s.phase = 'race_select';
@@ -1346,7 +1125,7 @@ describe('Racer powers', () => {
     const guesser = s.promptQueue[0].actorPlayerId;
     s = applyAction(s, { type: 'CHEATAH_GUESS', playerId: guesser, value: 5 });
     expect(at(s, 'ch')).toBe(1);
-    expect(s.log.some((l) => l.text.includes('Salty Dog'))).toBe(false);
+    expect(s.log.some((l) => l.text.includes('goes next'))).toBe(false);
   });
 
   it('Diva must pick a swap when it is tied before she can roll', () => {
@@ -1500,6 +1279,142 @@ describe('Racer powers', () => {
   });
 });
 
+describe('What the pop-ups tell', () => {
+  const kinds = (s: MagicalAthleteState) => (s.recentCutscenes ?? []).map((c) => c.kind);
+
+  it('turns over the secret picks in turn order', () => {
+    let s: MagicalAthleteState = createMagicalAthleteGame({ players: ['p_1', 'p_2', 'p_3'].map((id) => ({ id, name: id, isAi: false })), seed: 3 });
+    const racers: RacerId[] = ['legs', 'coach', 'hare'];
+    s = { ...s, phase: 'race_select', raceNumber: 2, nextStartPlayerId: 'p_2', players: s.players.map((p, i) => ({ ...p, handRacerIds: [racers[i]] })) };
+    s.players.forEach((p, i) => { s = applyAction(s, { type: 'LOCK_RACE_SELECTION', playerId: p.id, racerIds: [racers[i]] }); });
+    expect(s.phase).toBe('racing');
+    expect(kinds(s)).toEqual(['lineup']);
+    expect(s.lastCutscene?.lineup?.map((r) => [r.racerId, r.ownerId])).toEqual([['coach', 'p_2'], ['hare', 'p_3'], ['legs', 'p_1']]);
+  });
+
+  it('keeps where everybody stood before a duel, with the dice of both', () => {
+    let s = makeRacingSandbox([racer('d', 'duelist', 'p_1', 3), plain('b', 'p_2', 5), plain('c', 'p_3', 20)]);
+    moveRacer(s, getRacer(s, 'd')!, 2, { cause: 'power' });
+    rig(s, 2, 6);
+    s = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
+    expect(getRacer(s, 'b')!.space).toBe(7);
+    expect(s.lastCutscene).toMatchObject({ kind: 'duel', dice: [2, 6], playerIds: ['p_1', 'p_2'], before: { racers: { b: { space: 5 }, d: { space: 5 } } } });
+    // Nothing that the pop-up tells is in the log yet.
+    const told = s.log.filter((e) => e.id > s.lastCutscene!.before!.event).map((e) => e.text);
+    expect(told[0]).toMatch(/^DUEL!/);
+  });
+
+  it('leaves a racer on the board until the pop-up says that it is out', () => {
+    const s = makeRacingSandbox([racer('m', 'mouth', 'p_1', 3), plain('b', 'p_2', 5), plain('c', 'p_3', 20)]);
+    moveRacer(s, getRacer(s, 'm')!, 2, { cause: 'main' });
+    expect(getRacer(s, 'b')!.eliminated).toBe(true);
+    expect(s.lastCutscene).toMatchObject({
+      kind: 'elimination', leftRacerId: 'mouth', playerIds: ['p_2'], before: { racers: { b: { space: 5, eliminated: false }, m: { space: 5 } } },
+    });
+  });
+
+  it('says why the race is over when only one racer is left', () => {
+    const s = makeRacingSandbox([racer('m', 'mouth', 'p_1', 3), plain('b', 'p_2', 5)]);
+    moveRacer(s, getRacer(s, 'm')!, 2, { cause: 'main' });
+    expect(s.log.map((e) => e.text)).toContain('Nobody else is left on the track: P1’s M.O.U.T.H. runs home.');
+    expect(kinds(s)).toEqual(['elimination', 'podium']);
+    expect(s.phase).toBe('race_summary');
+  });
+
+  it('does not tell who leads after the last race: the points are counted first', () => {
+    const over = (raceNumber: number) => {
+      const s = makeRacingSandbox([plain('a', 'p_1', 28), plain('b', 'p_2', 29)]);
+      s.raceNumber = raceNumber;
+      moveRacer(s, getRacer(s, 'a')!, 3, { cause: 'main' });
+      moveRacer(s, getRacer(s, 'b')!, 3, { cause: 'main' });
+      return s;
+    };
+    expect(over(1).lastCutscene).toMatchObject({ kind: 'podium', subtitle: 'P1 leads with 3 points.' });
+    expect(over(4)).toMatchObject({ phase: 'game_over', lastCutscene: { kind: 'podium', subtitle: 'That was the last race. Now the points are counted.' } });
+  });
+});
+
+describe('How a roll becomes a walk', () => {
+  const roll = (s: MagicalAthleteState, ...dice: number[]) => {
+    rig(s, ...dice);
+    s.promptQueue = [preRoll('p_1', s.activeRacers[0].instanceId)];
+    return applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+  };
+
+  it('names everything that changed the number', () => {
+    const s = roll(makeRacingSandbox([racer('a', 'blimp', 'p_1', 0), racer('g', 'gunk', 'p_2', 20)]), 5);
+    expect(s.lastWalk).toMatchObject({ instanceId: 'a', dieSeq: s.lastDie!.seq, total: 7, changed: true, text: '5 + 3 (Blimp) − 1 (Gunk) = 7 spaces' });
+    expect(s.log.map((e) => e.text)).toContain('P1’s Blimp: 5 + 3 (Blimp) − 1 (Gunk) = 7 spaces.');
+    expect(getRacer(s, 'a')!.space).toBe(7);
+  });
+
+  it('is as far as the die when nothing changed it', () => {
+    const s = roll(makeRacingSandbox([plain('a', 'p_1', 0), plain('b', 'p_2', 20)]), 1);
+    expect(s.lastWalk).toMatchObject({ total: 1, changed: false, text: '1 space' });
+  });
+
+  it('counts a walk without a roll as the main move: by the Scrying Pool, a Mole that digs 6 is out', () => {
+    const s = makeRacingSandbox([racer('m', 'mole', 'p_1', 3), racer('l', 'legs', 'p_2', 9), plain('c', 'p_3', 15)]);
+    s.activeTwists = ['scrying_pool'];
+    s.promptQueue = [{ ...preRoll('p_1', 'm'), canMole: true } as PendingPrompt];
+    const dug = applyAction(s, { type: 'USE_MOLE', playerId: 'p_1' });
+    expect(getRacer(dug, 'm')).toMatchObject({ eliminated: true, space: 3 });
+    expect(dug.promptQueue[0]).toMatchObject({ kind: 'pre_roll', racerInstanceId: 'l', canLegs: true });
+    // Five are allowed.
+    expect(getRacer(applyAction(dug, { type: 'USE_LEGS', playerId: 'p_2' }), 'l')).toMatchObject({ eliminated: false, space: 14 });
+    // The computer digs everywhere else.
+    expect(chooseAiAction(s)).toEqual({ type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(chooseAiAction({ ...s, activeTwists: [] })).toEqual({ type: 'USE_MOLE', playerId: 'p_1' });
+  });
+
+  it('lets the player of The Hose see the walk first, and then roll for the spray', () => {
+    let s = roll(makeRacingSandbox([racer('a', 'the_hose', 'p_1', 0), plain('b', 'p_2', 6), plain('c', 'p_3', 12)]), 4, 3);
+    expect(getRacer(s, 'a')!.space).toBe(4);
+    expect(s.lastDie?.value).toBe(4);
+    expect(s.promptQueue).toEqual([{ kind: 'hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'a' }]);
+    expect(applyAction(s, { type: 'HOSE_SPRAY', playerId: 'p_2' })).toBe(s);
+    s = applyAction(s, { type: 'HOSE_SPRAY', playerId: 'p_1' });
+    expect(s.lastDie?.value).toBe(3);
+    expect(s.log.map((e) => e.text)).toContain('P1’s Hose sprays 3 spaces ahead: P2’s Gunk trips.');
+    expect(s.log.find((e) => e.you?.p_2)?.you?.p_2).toBe('P1’s Hose sprayed your Gunk: it tripped, so next turn it only stands up.');
+    // The tripped racer has stood up on its turn, and that was all.
+    expect(s.turn?.activeRacerId).toBe('c');
+  });
+});
+
+describe('Somebody goes away, or comes later', () => {
+  const table = () => {
+    const s = makeRacingSandbox([plain('a', 'p_1', 0), plain('b', 'p_2', 3), plain('c', 'p_3', 6)]);
+    s.players[2].isAi = true;
+    s.promptQueue = [preRoll('p_1', 'a')];
+    return s;
+  };
+
+  it('lets the computer play for them until they are back', () => {
+    const away = applyAction(table(), { type: 'STAND_IN', playerId: 'p_1', on: true });
+    expect(getPlayer(away, 'p_1')).toMatchObject({ isAi: true, standIn: true, name: 'P1' });
+    expect(chooseAiAction(away)).toEqual({ type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(applyAction(away, { type: 'STAND_IN', playerId: 'p_1', on: true })).toBe(away);
+    const back = applyAction(away, { type: 'STAND_IN', playerId: 'p_1', on: false });
+    expect(getPlayer(back, 'p_1')!.isAi).toBe(false);
+    expect(getPlayer(back, 'p_1')!.standIn).toBeUndefined();
+    // Nobody stands in for a computer player.
+    expect(applyAction(back, { type: 'STAND_IN', playerId: 'p_3', on: false })).toBe(back);
+  });
+
+  it('gives the seat of a computer player to somebody new, with its racers and points', () => {
+    const s = table();
+    s.players[2].bronzePoints = 2;
+    const after = applyAction(s, { type: 'TAKE_OVER', playerId: 'p_3', name: ' P1 ' });
+    expect(getPlayer(after, 'p_3')).toMatchObject({ isAi: false, name: 'P1 2', bronzePoints: 2 });
+    expect(getRacer(after, 'c')!.ownerId).toBe('p_3');
+    // A person keeps their seat, also while the computer plays for them.
+    expect(applyAction(after, { type: 'TAKE_OVER', playerId: 'p_2', name: 'Zoe' })).toBe(after);
+    const away = applyAction(after, { type: 'STAND_IN', playerId: 'p_2', on: true });
+    expect(applyAction(away, { type: 'TAKE_OVER', playerId: 'p_2', name: 'Zoe' })).toBe(away);
+  });
+});
+
 describe('A racer shows the power it has', () => {
   it('Swap Meet changes the racer itself and keeps its place on the track', () => {
     let s = makeRacingSandbox([
@@ -1545,45 +1460,195 @@ describe('A racer shows the power it has', () => {
   });
 });
 
-describe('The Hose (Power Wash)', () => {
+describe('Draft order randomization and Wave 2 rotation', () => {
+  it('randomizes draft & seating order by default instead of following join order', () => {
+    const joined = [
+      { id: 'p_1', name: 'Host', isAi: false },
+      { id: 'p_2', name: 'Alice', isAi: false },
+      { id: 'p_3', name: 'Bob', isAi: false },
+      { id: 'p_4', name: 'Bot', isAi: true },
+    ];
+    const firstCounts: Record<string, number> = { p_1: 0, p_2: 0, p_3: 0, p_4: 0 };
+    const seenOrders = new Set<string>();
+    for (let seed = 1; seed <= 1200; seed += 1) {
+      const s = createMagicalAthleteGame({ players: joined, edition: 'combined', seed });
+      const firstId = s.draftOrder[0];
+      firstCounts[firstId] += 1;
+      seenOrders.add(s.players.map((p) => p.id).join(','));
+    }
+    // Every player should draft 1st ~300 times out of 1200 (never locked to whoever joined first).
+    for (const id of ['p_1', 'p_2', 'p_3', 'p_4']) {
+      expect(firstCounts[id], id).toBeGreaterThan(220);
+      expect(firstCounts[id], id).toBeLessThan(380);
+    }
+    // All 4! = 24 permutations should appear across 1200 seeds.
+    expect(seenOrders.size).toBe(24);
+
+    // Same seed reproduces the exact same shuffled draft order deterministically.
+    const a = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
+    const b = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
+    expect(a.draftOrder).toEqual(b.draftOrder);
+    expect(a.players.map((p) => p.id)).toEqual(b.players.map((p) => p.id));
+
+    // Twist deck stays independent of player list / order (twistMemory invariant).
+    const emptyDeck = createMagicalAthleteGame({ players: [], edition: 'combined', seed: 777 }).twistDeck;
+    expect(a.twistDeck).toEqual(emptyDeck);
+  });
+
+  it('respects preserveOrder when an explicit order is chosen', () => {
+    const joined = [
+      { id: 'p_1', name: 'First', isAi: false },
+      { id: 'p_2', name: 'Second', isAi: true },
+      { id: 'p_3', name: 'Third', isAi: true },
+    ];
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const s = createMagicalAthleteGame({
+        players: joined,
+        edition: 'combined',
+        seed,
+        preserveOrder: true,
+      });
+      expect(s.players.map((p) => p.id)).toEqual(['p_1', 'p_2', 'p_3']);
+      expect(s.draftOrder).toEqual(['p_1', 'p_2', 'p_3', 'p_3', 'p_2', 'p_1']);
+    }
+  });
+
+  it('rotates Wave 2 snake draft to start with the next player clockwise (and reverses in 2P)', () => {
+    // 4P: Wave 1 = [a, b, c, d, d, c, b, a]; Wave 2 = [b, c, d, a, a, d, c, b]
+    let s4 = createMagicalAthleteGame({
+      players: [
+        { id: 'p_1', name: 'A', isAi: true },
+        { id: 'p_2', name: 'B', isAi: true },
+        { id: 'p_3', name: 'C', isAi: true },
+        { id: 'p_4', name: 'D', isAi: true },
+      ],
+      edition: 'original',
+      seed: 101,
+    });
+    const [a, b, c, d] = s4.players.map((p) => p.id);
+    expect(s4.draftOrder).toEqual([a, b, c, d, d, c, b, a]);
+    while (s4.phase === 'draft' && s4.draftWave === 1) {
+      s4 = applyAction(s4, chooseAiAction(s4)!);
+    }
+    expect(s4.draftWave).toBe(2);
+    expect(s4.draftOrder).toEqual([b, c, d, a, a, d, c, b]);
+
+    // 2P: Wave 1 = [x, y, y, x, x, y, y, x]; Wave 2 = [y, x, x, y, y, x, x, y]
+    let s2 = createMagicalAthleteGame({
+      players: [
+        { id: 'p_1', name: 'A', isAi: true },
+        { id: 'p_2', name: 'B', isAi: true },
+      ],
+      edition: 'combined',
+      seed: 202,
+    });
+    const [x, y] = s2.players.map((p) => p.id);
+    expect(s2.draftOrder).toEqual([x, y, y, x, x, y, y, x]);
+    while (s2.phase === 'draft' && s2.draftWave === 1) {
+      s2 = applyAction(s2, chooseAiAction(s2)!);
+    }
+    expect(s2.draftWave).toBe(2);
+    expect(s2.draftOrder).toEqual([y, x, x, y, y, x, x, y]);
+  });
+
+  it('starts Race 1 with the randomly drawn Wave 1 first drafter, not always join-order p_1', () => {
+    const joined = [
+      { id: 'p_1', name: 'FirstJoin', isAi: false },
+      { id: 'p_2', name: 'SecondJoin', isAi: false },
+      { id: 'p_3', name: 'ThirdJoin', isAi: false },
+    ];
+    // Find a seed where p_1 did not draw 1st seat
+    let s!: MagicalAthleteState;
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const candidate = createMagicalAthleteGame({ players: joined, edition: 'original', seed });
+      if (candidate.players[0].id !== 'p_1') {
+        s = candidate;
+        break;
+      }
+    }
+    expect(s.players[0].id).not.toBe('p_1');
+    const drawnOrder = s.players.map((p) => p.id);
+    s.phase = 'race_select';
+    s.players[0].handRacerIds = ['gunk'];
+    s.players[1].handRacerIds = ['banana'];
+    s.players[2].handRacerIds = ['coach'];
+    for (const p of s.players) {
+      s = applyAction(s, { type: 'LOCK_RACE_SELECTION', playerId: p.id, racerIds: [p.handRacerIds[0]] });
+    }
+    expect(s.turnOrderIds.map((id) => getRacer(s, id)?.ownerId)).toEqual(drawnOrder);
+  });
+});
+
+describe('Scrying Pool with Magical Athlete roll table', () => {
+  const maPool = (roll: number, others: ActiveRacer[] = [], hog = false) => {
+    const s = makeRacingSandbox([
+      makeRacer({ instanceId: 'r_ma', racerId: 'magical_athlete', ownerId: 'p_1', space: 5, turnStartSpace: 5 }),
+      ...others,
+    ], 'twisty_twirl');
+    s.activeTwists = ['scrying_pool'];
+    if (hog) s.hogHolderInstanceId = 'r_ma';
+    s.promptQueue = [preRoll('p_1', 'r_ma')];
+    rig(s, roll);
+    const rolled = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    return rolled.promptQueue[0]?.kind === 'post_roll'
+      ? applyAction(rolled, { type: 'CONFIRM_MAIN_MOVE', playerId: 'p_1' })
+      : rolled;
+  };
+
+  it('eliminates Magical Athlete when roll 1 walks 7 (or 6 with Gunk) instead of moving', () => {
+    const plain7 = maPool(1, [plain('b', 'p_2', 1)]);
+    expect(getRacer(plain7, 'r_ma')).toMatchObject({ space: 5, eliminated: true });
+    expect(plain7.lastWalk?.total).toBe(7);
+
+    const gunk6 = maPool(1, [racer('g', 'gunk', 'p_2', 1)]);
+    expect(getRacer(gunk6, 'r_ma')).toMatchObject({ space: 5, eliminated: true });
+    expect(gunk6.lastWalk?.total).toBe(6);
+  });
+
+  it('eliminates Magical Athlete on roll 6 (and roll 4 + Hog = 6) with no extra turn or passing trips', () => {
+    const r6 = maPool(6, [plain('b', 'p_2', 8), plain('c', 'p_3', 1)]);
+    expect(getRacer(r6, 'r_ma')).toMatchObject({ space: 5, eliminated: true });
+    expect(getRacer(r6, 'b')?.tripped).toBe(false);
+
+    const r4Hog = maPool(4, [plain('b', 'p_2', 1), plain('c', 'p_3', 2)], true);
+    expect(getRacer(r4Hog, 'r_ma')).toMatchObject({ space: 5, eliminated: true });
+    expect(r4Hog.phase).toBe('racing');
+    expect(r4Hog.turn?.activeRacerId).toBe('b');
+  });
+});
+
+describe('The Hose (Power Wash) & end-of-turn ordering (ce5525a)', () => {
   const at = (s: MagicalAthleteState, id: string) => getRacer(s, id)!.space;
 
-  it('keeps the main-move die roll in lastDie and pauses for Power Wash before spraying', () => {
+  it('keeps the main-move die roll in lastDie and pauses for spray before tripping', () => {
     const base = makeRacingSandbox([
       racer('hose', 'the_hose', 'p_1', 2),
       plain('ahead_near', 'p_2', 7),
       plain('ahead_far', 'p_3', 15),
     ]);
     base.promptQueue = [preRoll('p_1', 'hose')];
-
-    // Step 1: Roll main move — lastDie MUST show the main-move roll matching the actual movement!
     const afterMove = applyAction(base, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
     const movedBy = at(afterMove, 'hose') - 2;
     expect(afterMove.lastDie?.value).toBe(movedBy);
-    expect(afterMove.lastDie?.label).toBe(`Rolled ${movedBy}`);
     expect(afterMove.promptQueue[0]).toEqual({
-      kind: 'the_hose_spray',
+      kind: 'hose_spray',
       actorPlayerId: 'p_1',
       racerInstanceId: 'hose',
     });
-    // Nobody tripped yet before Power Wash is rolled!
     expect(getRacer(afterMove, 'ahead_near')!.tripped).toBe(false);
 
-    // Step 2: AI or human triggers ROLL_THE_HOSE — records spray die separately & trips racers in range
-    expect(chooseAiAction(afterMove, 'p_1')).toEqual({ type: 'ROLL_THE_HOSE', playerId: 'p_1' });
-    const afterSpray = applyAction(afterMove, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    expect(chooseAiAction(afterMove, 'p_1')).toEqual({ type: 'HOSE_SPRAY', playerId: 'p_1' });
+    const afterSpray = applyAction(afterMove, { type: 'HOSE_SPRAY', playerId: 'p_1' });
     const spray = afterSpray.lastDie!.value;
-    expect(afterSpray.lastDie?.label).toBe(`Power Wash spray: ${spray}`);
     expect(afterSpray.lastDie?.seq).toBe((afterMove.lastDie?.seq ?? 0) + 1);
     const hosePos = at(afterSpray, 'hose');
     const distNear = at(afterSpray, 'ahead_near') - hosePos;
     expect(getRacer(afterSpray, 'ahead_near')!.tripped).toBe(distNear > 0 && distNear <= spray);
     expect(getRacer(afterSpray, 'ahead_far')!.tripped).toBe(false);
-    // Turn advanced to next player
     expect(afterSpray.promptQueue[0]).toMatchObject({ kind: 'pre_roll', actorPlayerId: 'p_2' });
   });
 
-  it('does not prompt Power Wash if The Hose finishes the race on its main move', () => {
+  it('does not prompt spray if The Hose finishes the race on its main move', () => {
     const s = makeRacingSandbox([
       racer('hose', 'the_hose', 'p_1', 29),
       plain('b', 'p_2', 10),
@@ -1591,10 +1656,10 @@ describe('The Hose (Power Wash)', () => {
     s.promptQueue = [preRoll('p_1', 'hose')];
     const after = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
     expect(getRacer(after, 'hose')!.finishedPlace).toBe(1);
-    expect(after.promptQueue.some((p) => p.kind === 'the_hose_spray')).toBe(false);
+    expect(after.promptQueue.some((p) => p.kind === 'hose_spray')).toBe(false);
   });
 
-  it('triggers Scoocher only when Power Wash is rolled, and never overwrites a Nemesis roll', () => {
+  it('triggers Scoocher only when sprayed, and never overwrites a Nemesis roll', () => {
     const s = makeRacingSandbox([
       racer('hose', 'the_hose', 'p_1', 2),
       racer('nem', 'nemesis', 'p_2', 5),
@@ -1602,15 +1667,12 @@ describe('The Hose (Power Wash)', () => {
     ]);
     s.promptQueue = [preRoll('p_1', 'hose')];
     const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
-    // Nemesis reaction comes first
     expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'reaction_choice', reactionKind: 'nemesis' });
     const afterNem = applyAction(afterMove, { type: 'REACTION_DECIDE', playerId: 'p_2', accept: true });
-    // Nemesis roll is preserved in lastDie, and now The Hose gets its Power Wash prompt
     expect(afterNem.lastDie?.rollerName).toBe('Nemesis');
-    expect(afterNem.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1' });
+    expect(afterNem.promptQueue[0]).toMatchObject({ kind: 'hose_spray', actorPlayerId: 'p_1' });
     const scBefore = at(afterNem, 'sc');
-    const afterSpray = applyAction(afterNem, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
-    expect(afterSpray.lastDie?.label).toMatch(/^Power Wash spray:/);
+    const afterSpray = applyAction(afterNem, { type: 'HOSE_SPRAY', playerId: 'p_1' });
     expect(at(afterSpray, 'sc')).toBeGreaterThan(scBefore);
   });
 
@@ -1621,13 +1683,11 @@ describe('The Hose (Power Wash)', () => {
     ]);
     s.promptQueue = [preRoll('p_1', 'hose')];
     const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
-    // Hose moved 5 -> 6 (within 1 of start), Heckler is still behind at 5 waiting its turn in clockwise order
     expect(at(afterMove, 'hose')).toBe(6);
     expect(at(afterMove, 'hk')).toBe(5);
-    expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1' });
+    expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'hose_spray', actorPlayerId: 'p_1' });
 
-    const afterSpray = applyAction(afterMove, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
-    // Power Wash fired while Heckler was still behind (untripped), THEN Heckler laughed and moved 5 -> 7!
+    const afterSpray = applyAction(afterMove, { type: 'HOSE_SPRAY', playerId: 'p_1' });
     expect(getRacer(afterSpray, 'hk')!.tripped).toBe(false);
     expect(at(afterSpray, 'hk')).toBe(7);
   });
@@ -1640,25 +1700,23 @@ describe('The Hose (Power Wash)', () => {
     s.weremouthSpace = 2;
     s.promptQueue = [preRoll('p_1', 'sw')];
     const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
-    // Switcharoo moved 3 -> 4 (within 1 of b at 5), and prompts BEFORE the monster prowls!
     expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'reaction_choice', reactionKind: 'switcharoo' });
     expect(afterMove.weremouthSpace).toBe(2);
 
     const afterSwap = applyAction(afterMove, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
-    expect(afterSwap.weremouthSpace).toBe(3); // Monster prowled 2 -> 3 after Switcharoo resolved
+    expect(afterSwap.weremouthSpace).toBe(3);
     expect(getRacer(afterSwap, 'b')!.ownerId).toBe('p_1');
   });
 
-  it('stops spraying if Copy Cat loses The Hose mid-Power-Wash roll (e.g. Party Pooper moves into solo lead on a 6)', () => {
+  it('stops spraying if Copy Cat loses The Hose mid-roll (e.g. Party Pooper moves into solo lead on a 6)', () => {
     const s = makeRacingSandbox([
       racer('cc', 'copy_cat', 'p_1', 2, { copyCatTargetId: 'hose', fixedDieRoll: 6 }),
       racer('hose', 'the_hose', 'p_2', 10),
       racer('pp', 'party_pooper', 'p_3', 10),
       plain('ahead', 'p_4', 5),
     ]);
-    s.promptQueue = [{ kind: 'the_hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' }];
-    const after = applyAction(s, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
-    // Locked 6 triggered Party Pooper once (10 -> 11), taking solo lead so Copy Cat lost The Hose!
+    s.promptQueue = [{ kind: 'hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' }];
+    const after = applyAction(s, { type: 'HOSE_SPRAY', playerId: 'p_1' });
     expect(at(after, 'pp')).toBe(11);
     expect(getRacer(after, 'ahead')!.tripped).toBe(false);
   });
@@ -1670,7 +1728,6 @@ describe('The Hose (Power Wash)', () => {
       racer('lk', 'lackey', 'p_3', 13),
     ]);
     s.promptQueue = [preRoll('p_1', 'cc')];
-    // Copy Cat rolls 6 -> Lackey cheers +2 (13 -> 15), creating a new tie with The Hose!
     const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
     expect(afterMove.promptQueue[0]).toMatchObject({
       kind: 'copy_cat_pick',
@@ -1678,6 +1735,6 @@ describe('The Hose (Power Wash)', () => {
       tiedLeaderIds: expect.arrayContaining(['hose', 'lk']),
     });
     const pickedHose = applyAction(afterMove, { type: 'COPY_CAT_PICK', playerId: 'p_1', targetInstanceId: 'hose' });
-    expect(pickedHose.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' });
+    expect(pickedHose.promptQueue[0]).toMatchObject({ kind: 'hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' });
   });
 });

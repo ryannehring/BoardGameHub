@@ -4,9 +4,11 @@ import { getPlayerElements, meetsElementThreshold } from '../engine/coreOps';
 import { ALL_POWERS, BLIGHT_CARDS, FEAR_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import type { ElementType, GameState } from '../engine/types';
-import { handCardCommand, powerRangeLabel, powerTargetLabel, type CardZone, type HandCardAction } from '../powerPresentation';
+import { handCardCommand, powerRangeLabel, powerTargetLabel, rangeOrigin, type CardZone, type HandCardAction } from '../powerPresentation';
 import { cardAtTable } from '../tableRules';
+import { blightText, fearText } from '../tableTalk';
 import { workshopCardArt } from '../workshopArt';
+import { CardWords } from './CardWords';
 import { ElementIcon } from './ElementIcon';
 import { SpiritCardArt } from './SpiritCardArt';
 import { TableDialog } from './TableDialog';
@@ -26,7 +28,7 @@ interface CardReaderProps {
   onCardAction: (playerId: string, id: string, action: HandCardAction) => void;
 }
 
-const pileLabel: Record<CardZone, string> = { hand: 'Hand', played: 'In play', discard: 'Discard' };
+const pileLabel: Record<CardZone, string> = { hand: 'Hand', played: 'Played', discard: 'Used' };
 
 export function CardReader({ item, state, canControl, onChange, onClose, onCardAction }: CardReaderProps) {
   const titleId = useId();
@@ -44,7 +46,7 @@ export function CardReader({ item, state, canControl, onChange, onClose, onCardA
   };
   const title = power?.name ?? fear?.name ?? blight?.name ?? 'Card';
   const art = workshopCardArt(title) ?? power?.imageUrl ?? fear?.imageUrl ?? blight?.imageUrl;
-  const deck = item.kind === 'fear' ? 'Fear card' : item.kind === 'blight' ? 'Blighted Island' : power ? power.deck + ' power' : 'Power card';
+  const deck = item.kind === 'fear' ? 'Fear card' : item.kind === 'blight' ? 'Blight card' : power ? power.deck + ' power' : 'Power card';
   const fullFace = Boolean(enlarged && art && art !== failedArt);
   const command = power && player ? handCardCommand(state, player, power, !canControl(player.id)) : null;
   const thresholdMet = power?.threshold && player && meetsElementThreshold(getPlayerElements(player), power.threshold.elements);
@@ -81,13 +83,14 @@ export function CardReader({ item, state, canControl, onChange, onClose, onCardA
                 <div><dt>Target</dt><dd>{powerTargetLabel(power.target)}</dd></div>
               </dl>
               {state.scenario === 'blitz' && <p className="si-reader-origin">Blitz: every Power is Fast. {power.speed === 'fast' ? `This one costs 1 less Energy${power.cost ? '' : ', so it gives 1'}.` : 'Printed as Slow.'}</p>}
-              {power.target.fromSacredSite || power.target.fromTerrain ? <p className="si-reader-origin">{power.target.targetDescription}</p> : null}
-              <div className="si-reader-elements" aria-label="Elements">
+              {rangeOrigin(power.target, player?.spiritId) && <p className="si-reader-origin">{rangeOrigin(power.target, player?.spiritId)}</p>}
+              <div className="si-reader-elements">
+                {power.elements.length > 0 && <span>When played, it gives</span>}
                 {power.elements.map((el, i) => <ElementIcon key={el + i} element={el} size={21} showLabel />)}
               </div>
               <p className="si-reader-effect">{power.description}</p>
               {power.threshold && <section className="si-reader-rule">
-                <h3>Elemental threshold {thresholdMet && <span><Check size={14} /> Active</span>}</h3>
+                <h3>Also, with these elements {thresholdMet && <span><Check size={14} /> You have them</span>}</h3>
                 <div className="si-reader-elements">{(Object.entries(power.threshold.elements) as [ElementType, number][]).map(([el, n]) =>
                   <ElementIcon key={el} element={el} size={20} count={n} showLabel />)}</div>
                 <p>{power.threshold.description}</p>
@@ -95,23 +98,22 @@ export function CardReader({ item, state, canControl, onChange, onClose, onCardA
             </>}
             {fear && [fear.terror1, fear.terror2, fear.terror3].map((rule, i) =>
               <section key={i} className={'si-reader-rule' + (i + 1 === state.terrorLevel ? ' is-active' : '')}>
-                <h3>Terror {['I', 'II', 'III'][i]} {i + 1 === state.terrorLevel && <span><Check size={14} /> Active</span>}</h3>
+                <h3>Terror Level {['I', 'II', 'III'][i]} {i + 1 === state.terrorLevel && <span><Check size={14} /> Now</span>}</h3>
                 <p>{rule}</p>
               </section>)}
             {blight && <>
               <p className="si-reader-effect">{blight.immediateText}</p>
-              <section className="si-reader-rule"><h3>Ongoing effect</h3><p>{blight.ongoingText}</p></section>
+              <section className="si-reader-rule"><h3>From now on</h3><p>{blight.ongoingText.startsWith('No ') ? 'Nothing more.' : blightText(blight.id)}</p></section>
             </>}
-            {command && <div className="si-reader-command">
-              {command.kind && player
-                ? <button type="button" onClick={() => { if (command.kind) onCardAction(player.id, item.id, command.kind); }}>{command.label}<ChevronRight size={17} /></button>
-                : <p>{command.label}</p>}
-            </div>}
+            <CardWords text={power ? `${power.description} ${power.threshold?.description ?? ''}` : fear ? fearText(fear.id, state.terrorLevel) : blight?.ongoingText ?? ''} />
           </div>
         </div>
-        {(canBrowse || 'choices' in item) && <footer className="si-reader-pages">
+        {(canBrowse || command || 'choices' in item) && <footer className="si-reader-pages">
+          {command?.kind && player
+            ? <button type="button" className="si-reader-do" onClick={() => { if (command.kind) onCardAction(player.id, item.id, command.kind); }}>{command.label}<ChevronRight size={17} /></button>
+            : command && <p className="si-reader-do">{command.label}</p>}
           {canBrowse && <button type="button" aria-label="Previous card" title="Previous card (←)" onClick={() => move(-1)}><ArrowLeft size={18} /></button>}
-          <span aria-live="polite">{'zone' in item ? pileLabel[item.zone] : 'Card choices'} · {position + 1} of {cards.length}</span>
+          {canBrowse && <span aria-live="polite">{'zone' in item ? `${pileLabel[item.zone]}: card` : 'Card'} {position + 1} of {cards.length}</span>}
           {canBrowse && <button type="button" aria-label="Next card" title="Next card (→)" onClick={() => move(1)}><ArrowRight size={18} /></button>}
           {'choices' in item && <button type="button" className="si-reader-back" onClick={onClose}>Back to choices</button>}
         </footer>}

@@ -28,14 +28,14 @@ const PRINTED_CHANGES: Record<string, (base: ZoneDef) => Partial<ZoneDef>> = {
   }),
   'sunken-ruins': () => ({
     travelWhenDiveEmpty: true,
-    specialRule: 'When the last Dive token is taken, each player with a Vessel here may Travel from here.',
+    specialRule: 'When the last Dive token is gone, everybody with a submarine here may sail on from here.',
   }),
   'resupply-modules': () => ({ discoveryBonus: [a('coordination'), a('ingenuity')] }),
   shipwreck: () => ({
     discoveryBonus: [a('inspiration'), a('ingenuity')],
     diveCount: 8,
     diveKeepOneOfTwo: true,
-    specialRule: 'A Dive here reveals two Dive tokens. Keep one and discard the other.',
+    specialRule: 'A dive here brings up two Dive tokens. You keep one of them.',
   }),
   'whale-calving': () => ({
     links: [
@@ -44,29 +44,29 @@ const PRINTED_CHANGES: Record<string, (base: ZoneDef) => Partial<ZoneDef>> = {
       { a: 'c5', b: 'c6', rewards: [a('inspiration')] },
     ],
     conserveAgainWithDiscIn: 'j1',
-    specialRule: 'With your disc in the Journal site, each time you Conserve here you may Conserve here once more.',
+    specialRule: 'With your disc on the journal space here, you may conserve here twice each time.',
   }),
   'ledge-elevator': () => ({ links: [{ a: 's2', b: 's3', rewards: [a('ingenuity')] }] }),
   'sea-turtle-migration': () => ({
     travelAfterConserve: true,
-    specialRule: 'After you Conserve here, you may Travel from this zone.',
+    specialRule: 'After a Conserve here you may sail on from here.',
   }),
   'jellyfish-bloom': () => ({
     discoveryBonus: [a('coordination', 2)],
     leaveBonus: { discIn: ['c1', 'c2', 'j1'], rewards: [imp()] },
-    specialRule: 'With your disc in any site here, you gain 1 Impact each time you Travel from here.',
+    specialRule: 'With your disc on any space here, you get 1 Impact marker each time you sail away from here.',
   }),
   vortex: (base) => ({
     sonarTracks: base.sonarTracks.map((t) =>
       t.id === 'st1' ? { ...t, spaces: [{ id: 's1', discover: [3, 3], ignoreAbove: true }] } : t
     ),
     specialRule:
-      'The depth-3 Sonar may place a zone without a depth-2 zone above it. Travel from here counts your Tech level as 1 higher.',
+      'Sonar for depth 3 may place a zone with nothing above it. From here you can sail 1 place farther and deeper.',
   }),
   'thermal-vents': () => ({
     diveBonus: [],
     diveResearchPerDiscIn: ['j1', 'j2'],
-    specialRule: 'A Dive here gives 1 Research for each of your discs in the two Journal sites.',
+    specialRule: 'A dive here also brings 1 research for each of your discs on the two journal spaces.',
   }),
   'rift-valley': () => ({
     discoveryBonus: [a('coordination'), a('ingenuity')],
@@ -81,11 +81,11 @@ const PRINTED_CHANGES: Record<string, (base: ZoneDef) => Partial<ZoneDef>> = {
       { id: 'd1', count: 3, bonus: [res(1)] },
       { id: 'd2', count: 3, bonus: [disc()] },
     ],
-    specialRule: 'Two dive sites with 3 tokens each. One also gives 1 Research, the other 1 Staging disc.',
+    specialRule: 'Two places to dive, with 3 tokens each. One also brings 1 research, the other 1 disc.',
   }),
   seamount: () => ({
     diveBonusNeedsDiscIn: ['c1', 'c2', 'c3'],
-    specialRule: 'With your disc in any Conservation site here, a Dive also advances your lowest attribute by 1.',
+    specialRule: 'With your disc on a conserve space here, a dive also brings 1 step on your lowest track.',
   }),
   'abyssal-plain': () => ({
     sonarTracks: [
@@ -97,25 +97,25 @@ const PRINTED_CHANGES: Record<string, (base: ZoneDef) => Partial<ZoneDef>> = {
         ],
       },
     ],
-    specialRule: 'Sonar here may place a depth-5 zone without a depth-4 zone above it.',
+    specialRule: 'Sonar here may place a zone at depth 5 with nothing above it.',
   }),
   'scaly-foot-snails': () => ({
     diveBonus: [{ kind: 'freeAction', action: 'journal', here: true }],
-    specialRule: 'A Dive here also gives a free Journal action in this zone.',
+    specialRule: 'A dive here also brings a free Journal in this zone.',
   }),
   'abyssal-trench': () => ({
     arrivalBonus: [{ kind: 'freeAction', action: 'sonar', here: true }],
     oneVesselPerPlayer: true,
-    specialRule: 'Arriving gives a free Sonar action in this zone. Each player may have only one Vessel here.',
+    specialRule: 'Whoever arrives gets a free Sonar here. Each player may have only one submarine here.',
   }),
   'black-smoker': () => ({
     discoveryBonus: [a('reputation'), a('ingenuity', 2)],
     diveBonus: [{ kind: 'freeAction', action: 'travel', here: true, notToDepth: 5 }],
-    specialRule: 'A Dive here also lets you Travel from here, but not to a depth-5 zone.',
+    specialRule: 'After a dive here you may sail on from here, but not to depth 5.',
   }),
   'seafloor-restoration': () => ({
     arrivalBonus: [{ kind: 'freeAction', action: 'conserve', here: true }],
-    specialRule: 'Arriving gives a free Conserve action in this zone.',
+    specialRule: 'Whoever arrives gets a free Conserve here.',
   }),
 };
 
@@ -146,7 +146,7 @@ const NEW_ZONES: ZoneDef[] = [
       { a: 'c1', b: 'j2', rewards: [a('inspiration')] },
     ],
     specialRule:
-      'Vessels cannot enter or cross the caves. Use the upper cave with a Vessel in the zone above, the left cave from the zone to the left and the right cave from the zone to the right.',
+      'Submarines cannot enter the caves. You use the upper cave from the zone above, the left cave from the left and the right cave from the right.',
   },
   {
     id: 'carbonate-spires',
@@ -210,7 +210,7 @@ const NEW_ZONES: ZoneDef[] = [
       { a: 'c2', b: 'j1', rewards: [a('coordination')] },
       { a: 's2', b: 'j2', rewards: [disc()] },
     ],
-    specialRule: 'Each Dive here also gives 1 Impact. Each Journal published here also gives 1 Impact.',
+    specialRule: 'Each dive and each journal here also brings 1 Impact marker.',
   },
 ];
 

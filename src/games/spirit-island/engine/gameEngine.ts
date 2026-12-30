@@ -758,10 +758,10 @@ export function getPowerAvailability(
   powerId: string
 ): PowerAvailability {
   if (state.phase !== 'fast_powers' && state.phase !== 'slow_powers') {
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Not in a Powers Phase' };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Not now' };
   }
   if (state.pending) {
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Finish current action first' };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Finish the open choice first' };
   }
 
   const scourIsFast = state.phase === 'fast_powers' && mayBeFast(player, sourceKind, powerId);
@@ -781,7 +781,7 @@ export function getPowerAvailability(
       meetsElementThreshold(els, t.elements)
     );
     if (!anyTier) {
-      return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Element threshold not met' };
+      return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Needs more elements' };
     }
   } else {
     if (!player.played.includes(powerId)) {
@@ -796,10 +796,10 @@ export function getPowerAvailability(
       : undefined;
 
   if (alreadyResolved && !repeatEntry) {
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Already resolved' };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Used' };
   }
   if (alreadyResolved && repeatEntry?.pay && player.energy < cardCost(state, powerId)) {
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: `Repeat costs ${cardCost(state, powerId)} Energy` };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: `Again costs ${cardCost(state, powerId)} Energy` };
   }
 
   // Sky Stretches to Shore works in either direction.
@@ -812,7 +812,7 @@ export function getPowerAvailability(
     }
     return flexible
       ? { canUse: true, isRepeat, usesSlowAsFast: true }
-      : { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Blitz: every Power is Fast (already passed)' };
+      : { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Too late this turn' };
   }
   if (state.phase === 'fast_powers') {
     if (speed === 'fast') {
@@ -826,14 +826,14 @@ export function getPowerAvailability(
         usesSlowAsFast: true,
       };
     }
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Slow Power' };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'After the Invaders' };
   } else {
     // Slow powers phase
     if (speed === 'slow') {
       return { canUse: true, isRepeat: Boolean(alreadyResolved && repeatEntry), usesSlowAsFast: false };
     }
     if (flexible) return { canUse: true, isRepeat: Boolean(alreadyResolved && repeatEntry), usesSlowAsFast: true };
-    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Fast Power (already passed)' };
+    return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Too late this turn' };
   }
 }
 
@@ -1609,19 +1609,18 @@ export function stepInvaderPhase(state: GameState): GameState {
               queuePending(next, {
                 type: 'choose_option',
                 playerId: p.id,
-                title: `Memory Fades to Dust (${p.name})`,
-                description:
-                  'At the start of each Invader Phase, each Spirit must Forget 1 Power Card or destroy 1 Presence.',
+                title: 'Memory Fades to Dust',
+                description: 'The island is blighted. At the start of each Invader Phase you lose one of these.',
                 options: [
                   {
                     id: 'forget_card',
                     label: 'Forget 1 Power Card',
-                    detail: 'Permanently discard 1 Power Card from hand, discard, or play',
+                    detail: 'You pick the card. It is gone for good.',
                   },
                   {
                     id: 'destroy_presence',
                     label: 'Destroy 1 Presence',
-                    detail: 'Remove 1 of your Presence from the island',
+                    detail: 'You pick the land it leaves.',
                   },
                 ],
                 callbackTag: 'memory_fades_choice',

@@ -1,18 +1,21 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Bird, Check, Layers, Maximize, Smartphone, Turtle, WifiOff, X } from 'lucide-react';
 import { JackboxJoinCard } from '../../../hub/JackboxJoinCard';
-import { cardAtTable, tableBadges, terrorGoal } from '../tableRules';
+import { useGlide } from '../../../hub/useGlide';
+import { cardAtTable, ROMAN, tableBadges, terrorGoal } from '../tableRules';
 import { getMaxCardPlays, getPlayerElements } from '../engine/coreOps';
-import { ALL_POWERS } from '../engine/powers';
+import { ALL_POWERS, FEAR_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import type { ElementType, GameState, InvaderCard, PlayerState } from '../engine/types';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
+import { logWords } from '../logWords';
+import { fearText, openFearCard, openPowerCard, stepNow } from '../tableTalk';
 import { seatStatus, tvPrompt } from '../tvStatus';
-import { workshopMediaUrl } from '../workshopArt';
+import { invaderCardThumb, workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
 import { PowerCardView } from './PowerCardView';
 import { SpiritPortrait } from './SpiritPortrait';
-import { invaderCardArt, invaderStepOf, phaseDisplayName, ROMAN } from './SteamFlowBar';
+import { invaderStepOf, phaseDisplayName } from './SteamFlowBar';
 import { TableDialog } from './TableDialog';
 import './spiritTv.css';
 
@@ -27,6 +30,8 @@ interface SpiritTvTableProps {
   state: GameState;
   roomId: string;
   connected: boolean;
+  /** Everybody waits for this player, whose phone is gone. */
+  heldBy: PlayerState | null;
   menu: React.ReactNode;
   toast: React.ReactNode;
   board: React.ReactNode;
@@ -37,12 +42,15 @@ interface SpiritTvTableProps {
 }
 
 /** The shared screen: island, Invaders and every Spirit. Nothing here changes the game; the phones do. */
-export function SpiritTvTable({ state, roomId, connected, menu, toast, board, drawer, showJoin, onShowJoin }: SpiritTvTableProps) {
-  const prompt = tvPrompt(state);
-  const p = state.pending;
-  const power = p?.type === 'target_power' && p.sourceKind === 'card' ? ALL_POWERS[p.powerId] : undefined;
-  const step = state.phase === 'invader_phase' && state.invaderSubPhase ? invaderStepOf(state, state.invaderSubPhase) : null;
+export function SpiritTvTable({ state, roomId, connected, heldBy, menu, toast, board, drawer, showJoin, onShowJoin }: SpiritTvTableProps) {
+  const prompt = heldBy
+    ? { player: heldBy, title: `Waiting for ${heldBy.name}`, text: `${heldBy.name}’s phone is asleep or offline. Somebody else can tap “Choose for ${heldBy.name}” on their own phone.` }
+    : tvPrompt(state);
+  const now = stepNow(state);
+  const step = now && invaderStepOf(state, now);
   const events = state.log.filter(entry => !/^(---|===)/.test(entry.message)).slice(0, 4);
+  const track = useRef<HTMLDivElement>(null);
+  useGlide(track, `${state.seed}`);
   const [canFill] = useState(() => typeof document !== 'undefined' && Boolean(document.fullscreenEnabled));
 
   return <div className="si-tv">
@@ -61,11 +69,11 @@ export function SpiritTvTable({ state, roomId, connected, menu, toast, board, dr
     </header>
 
     <aside className="si-tv-side" aria-label="Invaders, Fear and Blight">
-      <div className="si-tv-invaders">
-        {state.immigrationSlot && <TvInvader label="Extra Build" card={state.immigrationCard ?? null} now={state.invaderSubPhase === 'immigration'} />}
-        <TvInvader label="Ravage" card={state.ravageCard} now={state.invaderSubPhase === 'ravage'} />
-        <TvInvader label="Build" card={state.buildCard} now={state.invaderSubPhase === 'build'} />
-        <TvInvader label="Explore" card={state.exploreCard} stage={state.invaderDeck[0]?.stage} now={state.invaderSubPhase === 'explore'} />
+      <div className="si-tv-invaders" ref={track}>
+        {state.immigrationSlot && <TvInvader label="Extra Build" card={state.immigrationCard ?? null} now={now === 'immigration'} />}
+        <TvInvader label="Ravage" card={state.ravageCard} now={now === 'ravage'} />
+        <TvInvader label="Build" card={state.buildCard} now={now === 'build'} />
+        <TvInvader label="Explore" card={state.exploreCard} stage={state.invaderDeck[0]?.stage} now={now === 'explore'} />
       </div>
       <dl className="si-tv-stats">
         <div data-bad={state.isBlightedIsland || state.blightPool <= 2}><dt><img src={TOK.blight} alt="" />Blight left</dt><dd>{state.blightPool}</dd></div>
@@ -75,13 +83,13 @@ export function SpiritTvTable({ state, roomId, connected, menu, toast, board, dr
         {tableBadges(state).map(badge => <div key={badge.name} title={badge.title}><dt>{badge.name}</dt><dd>{badge.value}</dd></div>)}
       </dl>
       <p className="si-tv-goal">{terrorGoal(state)}</p>
-      <ol className="si-tv-log" aria-label="Latest events">{events.map(entry => <li key={entry.id}>{entry.message}</li>)}</ol>
+      <ol className="si-tv-log" aria-label="Latest events">{events.map((entry, i) => <li key={`${entry.id}_${i}`}>{logWords(entry.message)}</li>)}</ol>
     </aside>
 
     <main id="si-table-island" className="si-tv-map" aria-label="Spirit Island tabletop">
       {board}
       {toast}
-      {power && <div className="si-tv-card"><PowerCardView card={cardAtTable(state, power)} /></div>}
+      <TvCard state={state} />
       {drawer}
     </main>
 
@@ -94,18 +102,30 @@ export function SpiritTvTable({ state, roomId, connected, menu, toast, board, dr
         <h2 className="modal-title">Join from a phone</h2>
         <button type="button" className="btn btn-ghost" aria-label="Close join code" onClick={() => onShowJoin(false)}><X size={17} /></button>
       </div>
-      <JackboxJoinCard gameType="spirit-island" roomId={roomId} title="Pick up your Spirit"
-        subtitle="Scan to return to your seat from any phone." />
+      <JackboxJoinCard gameType="spirit-island" roomId={roomId} title="Your phone, your spirit"
+        subtitle="Scan to take your seat again, or to follow the game on your phone." />
     </TableDialog>}
   </div>;
 }
 
+/** The card that everybody talks about right now, for as long as its choices are open. */
+function TvCard({ state }: { state: GameState }) {
+  const power = openPowerCard(state);
+  if (power) return <div className="si-tv-card" key={power}><PowerCardView card={cardAtTable(state, ALL_POWERS[power])} /></div>;
+  const fear = openFearCard(state);
+  const card = fear && FEAR_CARDS[fear];
+  return card ? <div className="si-tv-card is-fear" key={fear}>
+    <img src={workshopCardArt(card.name) ?? card.imageUrl} alt={`Fear card: ${card.name}`} />
+    <p><b>Terror Level {ROMAN[state.terrorLevel]}</b> {fearText(card.id, state.terrorLevel)}</p>
+  </div> : null;
+}
+
 function TvInvader({ label, card, stage, now }: { label: string; card: InvaderCard | null; stage?: InvaderCard['stage']; now: boolean }) {
-  const art = invaderCardArt(card, stage);
+  const art = invaderCardThumb(card, stage);
   return <div className="si-tv-inv" data-now={now}>
-    {art ? <img src={workshopMediaUrl('thumbs/' + art)} alt="" /> : <i />}
+    {art ? <img src={art} alt="" data-glide={card?.id} /> : <i />}
     <small>{label}</small>
-    <b>{card ? card.label : stage ? `Stage ${ROMAN[stage]}` : 'None'}</b>
+    <b>{card ? card.label : stage ? 'Hidden' : 'None'}</b>
   </div>;
 }
 

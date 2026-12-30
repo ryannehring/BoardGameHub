@@ -1,4 +1,5 @@
 import { createSeededRng } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import {
   ABILITY_META,
   ACTION_TRACK_VALUES,
@@ -10,6 +11,7 @@ import {
   CLAVIS_TRACK_VALUES,
   COELLEN_SPACES,
   EAST_WEST_BONUSES,
+  FINISHED_SKILL_VP,
   GOLD_STARTING_MARKERS,
   LIBER_TRACK_VALUES,
   PLAYER_COLORS,
@@ -21,29 +23,32 @@ import {
   ROUTES,
   TARGET_COMPLETED_CITIES,
   TARGET_VP_END,
+  cityName,
   getCityOfficeDefs,
+  pieceWord,
+  roadName,
   scoreBonusMarkersCount,
+  skillValue,
+  skillWords,
 } from './data';
 import type {
   AbilityTrack,
   BonusMarker,
+  ClaimReward,
+  EndKind,
   FinalScoreBreakdown,
   HansaAction,
   HansaCutsceneEvent,
-  HansaLogEntry,
   HansaPlayer,
   HansaSeatConfig,
   HansaState,
   MapVariant,
+  MovePieceStep,
   OfficeSlotDef,
   PieceType,
+  PlacedPiece,
   PrivilegeColor,
 } from './types';
-
-function nextRng(state: HansaState): { val: number; nextRngState: number } {
-  const s = (Math.imul(state.rngState, 1664525) + 1013904223) >>> 0;
-  return { val: s / 0x100000000, nextRngState: s };
-}
 
 function shuffleWithSeed<T>(items: T[], seed: number): { shuffled: T[]; nextRngState: number } {
   const rng = createSeededRng(seed);
@@ -126,46 +131,26 @@ export function isCityCompleted(state: HansaState, cityId: string): boolean {
 }
 
 /**
- * Official Hansa Teutonica City Control:
- * Player with the MOST total offices (printed + annexes) controls the city.
- * Tiebreaker: player occupying the RIGHTMOST printed office space (or latest annex if tied with annexes).
+ * Whoever has the most offices in a city rules it, extra offices included. If two have the same number, the
+ * office furthest to the right decides. Extra offices are left of the printed ones, each new one further left.
  */
 export function getCityController(state: HansaState, cityId: string): string | null {
-  const printed = state.cityOffices[cityId] ?? [];
-  const annexes = state.cityAnnexes[cityId] ?? [];
   const counts: Record<string, number> = {};
-  const rightmostRank: Record<string, number> = {};
-
-  printed.forEach((occ, idx) => {
-    if (!occ) return;
-    counts[occ.ownerId] = (counts[occ.ownerId] ?? 0) + 1;
-    // Printed slots have positive indices 0..3; higher index = further right
-    rightmostRank[occ.ownerId] = idx + 1;
+  const rightmost: Record<string, number> = {};
+  (state.cityOffices[cityId] ?? []).forEach((office, idx) => {
+    if (!office) return;
+    counts[office.ownerId] = (counts[office.ownerId] ?? 0) + 1;
+    rightmost[office.ownerId] = idx;
   });
-
-  annexes.forEach((anx, idx) => {
-    counts[anx.ownerId] = (counts[anx.ownerId] ?? 0) + 1;
-    // Annexes sit outside the city to the right of printed offices (or tiebreak below printed if needed,
-    // official rule: annex is placed outside the city; printed rightmost wins over annex, or rightmost among annexes)
-    if (rightmostRank[anx.ownerId] === undefined) {
-      rightmostRank[anx.ownerId] = -100 + idx;
-    }
+  (state.cityAnnexes[cityId] ?? []).forEach((extra, idx) => {
+    counts[extra.ownerId] = (counts[extra.ownerId] ?? 0) + 1;
+    rightmost[extra.ownerId] ??= -1 - idx;
   });
-
-  let bestPlayer: string | null = null;
-  let bestCount = 0;
-  let bestRank = -9999;
-
-  for (const pid of Object.keys(counts)) {
-    const c = counts[pid];
-    const r = rightmostRank[pid] ?? -9999;
-    if (c > bestCount || (c === bestCount && r > bestRank)) {
-      bestCount = c;
-      bestRank = r;
-      bestPlayer = pid;
-    }
+  let ruler: string | null = null;
+  for (const id of Object.keys(counts)) {
+    if (ruler === null || counts[id] > counts[ruler] || (counts[id] === counts[ruler] && rightmost[id] > rightmost[ruler])) ruler = id;
   }
-  return bestPlayer;
+  return ruler;
 }
 
 export function playerHasOfficeInCity(
@@ -198,47 +183,29 @@ export function getPlayerTotalOffices(state: HansaState, playerId: string): numb
 }
 
 /**
- * Largest connected component of cities in which playerId has >= 1 office.
- * Connection is along map routes (routes do NOT need pieces on them).
+ * The cities with an office of this player that hang together by roads, whether anybody has pieces on those or
+ * not. The biggest network is the one with the most offices: two in the same city count twice.
  */
-export function getLargestConnectedNetwork(
-  state: HansaState,
-  playerId: string
-): { size: number; cityIds: string[] } {
-  const ownedCities = new Set<string>();
-  for (const c of CITIES) {
-    if (playerHasOfficeInCity(state, playerId, c.id)) {
-      ownedCities.add(c.id);
-    }
-  }
-  if (ownedCities.size === 0) return { size: 0, cityIds: [] };
-
-  const visited = new Set<string>();
-  let best: string[] = [];
-
-  for (const startId of ownedCities) {
-    if (visited.has(startId)) continue;
-    const comp: string[] = [];
-    const q: string[] = [startId];
-    visited.add(startId);
-    while (q.length > 0) {
-      const cur = q.shift()!;
-      comp.push(cur);
-      for (const r of ROUTES) {
-        let nb: string | null = null;
-        if (r.from === cur) nb = r.to;
-        else if (r.to === cur) nb = r.from;
-        if (nb && ownedCities.has(nb) && !visited.has(nb)) {
-          visited.add(nb);
-          q.push(nb);
-        }
+export function getLargestConnectedNetwork(state: HansaState, playerId: string): { size: number; offices: number; cityIds: string[] } {
+  const own = new Set(CITIES.filter((c) => playerHasOfficeInCity(state, playerId, c.id)).map((c) => c.id));
+  const seen = new Set<string>();
+  let best = { size: 0, offices: 0, cityIds: [] as string[] };
+  for (const start of own) {
+    if (seen.has(start)) continue;
+    seen.add(start);
+    const cityIds = [start];
+    for (const at of cityIds) {
+      for (const road of ROUTES) {
+        const next = road.from === at ? road.to : road.to === at ? road.from : null;
+        if (!next || !own.has(next) || seen.has(next)) continue;
+        seen.add(next);
+        cityIds.push(next);
       }
     }
-    if (comp.length > best.length) {
-      best = comp;
-    }
+    const offices = cityIds.reduce((n, id) => n + getPlayerOfficeCountInCity(state, playerId, id), 0);
+    if (offices > best.offices) best = { size: cityIds.length, offices, cityIds };
   }
-  return { size: best.length, cityIds: best };
+  return best;
 }
 
 export function isEastWestConnected(state: HansaState, playerId: string): boolean {
@@ -309,137 +276,81 @@ export function getClosestRelocationRoutes(state: HansaState, originRouteId: str
   return [];
 }
 
+/** A new marker goes on a road without a marker and without pieces, with a free office at one of its ends. */
 export function getEligibleBonusPlacementRoutes(state: HansaState): string[] {
-  const preferred = ROUTES.filter((r) => {
-    if (state.routeBonusMarkers[r.id]) return false;
-    const bothComplete = isCityCompleted(state, r.from) && isCityCompleted(state, r.to);
-    return !bothComplete;
-  }).map((r) => r.id);
-
-  if (preferred.length > 0) return preferred;
-  return ROUTES.filter((r) => !state.routeBonusMarkers[r.id]).map((r) => r.id);
+  const unmarked = ROUTES.filter((r) => !state.routeBonusMarkers[r.id]);
+  const useful = unmarked.filter((r) => !isCityCompleted(state, r.from) || !isCityCompleted(state, r.to));
+  const empty = useful.filter((r) => state.routeSpaces[r.id].every((piece) => !piece));
+  // The rules do not say what happens when no road is like that. Somewhere it must go, or the turn never ends.
+  return (empty.length ? empty : useful.length ? useful : unmarked).map((r) => r.id);
 }
 
-export interface ClaimRouteOption {
-  kind: 'office' | 'upgrade' | 'coellen';
+/** Markers that can still be drawn. For every one that was taken in this turn, one is spoken for. */
+export const markersLeft = (state: HansaState): number => Math.max(0, state.bonusStack.length - state.pendingBonusReplacements);
+
+/** One thing that a claimed road can bring. */
+export interface ClaimChoice {
+  kind: 'office' | 'extra-office' | 'upgrade' | 'coellen';
   cityId: string;
-  label: string;
-  subtitle: string;
   ok: boolean;
+  /** Why it is not possible. */
   reason?: string;
+  /** What it needs: the color and the shape of the office. */
+  privilege?: PrivilegeColor;
+  /** The piece of this road that is used up. */
+  pieceType?: PieceType;
+  slotIndex?: number;
   track?: AbilityTrack;
   coellenIndex?: number;
-  privilege?: PrivilegeColor;
-  pieceType?: PieceType;
   vp?: number;
 }
 
-export function getClaimRouteOptions(
-  state: HansaState,
-  playerId: string,
-  routeId: string,
-  routePieces: PieceType[]
-): ClaimRouteOption[] {
+/** An unused marker "Extra office". One that was taken with the road that is being claimed cannot be used for it. */
+export function extraOfficeMarker(state: HansaState, player: HansaPlayer): BonusMarker | undefined {
+  const { pendingPrompt } = state;
+  const justTaken = pendingPrompt?.kind === 'claim-route-reward' ? pendingPrompt.claimedBonusMarker?.id : undefined;
+  return player.bonusMarkers.find((m) => m.kind === 'extra-post' && !m.used && m.id !== justTaken);
+}
+
+/** Everything that this road offers, also what is not possible now, with the reason. */
+export function getClaimRouteOptions(state: HansaState, playerId: string, routeId: string, routePieces: PieceType[]): ClaimChoice[] {
   const route = ROUTE_BY_ID[routeId];
-  const player = getPlayerById(state, playerId);
   if (!route) return [];
+  const player = getPlayerById(state, playerId);
+  const needs = (privilege: PrivilegeColor, pieceType: PieceType): string | undefined => (
+    !playerMeetsPrivilege(player, privilege) ? `You need the color ${PRIVILEGE_META[privilege].label}. Improve “${ABILITY_META.privilegium.name}” in ${ABILITY_META.privilegium.cityName}.`
+    : !routePieces.includes(pieceType) ? `You need a ${pieceWord(pieceType)} on this road.`
+    : undefined
+  );
+  const choices: ClaimChoice[] = [];
 
-  const hasTrader = routePieces.includes('trader');
-  const hasMerchant = routePieces.includes('merchant');
-  const options: ClaimRouteOption[] = [];
+  for (const cityId of [route.from, route.to]) {
+    const { upgradeTrack } = CITY_BY_ID[cityId];
+    const open = getNextOpenOffice(state, cityId);
+    const reason = open ? needs(open.def.privilege, open.def.pieceType) : `${cityName(cityId)} is full.`;
+    choices.push({ kind: 'office', cityId, ok: !reason, reason, slotIndex: open?.slotIndex, privilege: open?.def.privilege, pieceType: open?.def.pieceType, vp: open?.def.firstOfficeVp });
 
-  for (const cid of [route.from, route.to]) {
-    const city = CITY_BY_ID[cid];
-    if (!city) continue;
-    const open = getNextOpenOffice(state, cid);
-    if (open) {
-      const privOk = playerMeetsPrivilege(player, open.def.privilege);
-      const pieceOk = open.def.pieceType === 'trader' ? hasTrader : hasMerchant;
-      const ok = privOk && pieceOk;
-      let reason: string | undefined;
-      if (!privOk) {
-        reason = `Requires ${PRIVILEGE_META[open.def.privilege].label} Privilege (you have ${PRIVILEGE_META[getPlayerPrivilege(player)].label})`;
-      } else if (!pieceOk) {
-        reason =
-          open.def.pieceType === 'merchant'
-            ? 'Requires a Merchant (disc) on this route'
-            : 'Requires a Trader (cube) on this route';
-      }
-      options.push({
-        kind: 'office',
-        cityId: cid,
-        label: `Establish Office in ${city.name}`,
-        subtitle: `Slot ${open.slotIndex + 1} · ${PRIVILEGE_META[open.def.privilege].label} ${
-          open.def.pieceType === 'merchant' ? 'Merchant (Disc)' : 'Trader (Cube)'
-        }${open.def.firstOfficeVp ? ` · +${open.def.firstOfficeVp} PP` : ''}`,
-        ok,
-        reason,
-        privilege: open.def.privilege,
-        pieceType: open.def.pieceType,
-      });
-    } else {
-      options.push({
-        kind: 'office',
-        cityId: cid,
-        label: `Establish Office in ${city.name}`,
-        subtitle: 'All printed offices are filled',
-        ok: false,
-        reason: `${city.name} is already completed`,
+    if (extraOfficeMarker(state, player)) {
+      const free = !state.cityOffices[cityId][0];
+      choices.push({
+        kind: 'extra-office', cityId, ok: !free, reason: free ? `Somebody needs an office in ${cityName(cityId)} first.` : undefined,
+        pieceType: routePieces.includes('trader') ? 'trader' : 'merchant',
       });
     }
 
-    if (city.upgradeTrack) {
-      const track = city.upgradeTrack;
-      const meta = ABILITY_META[track];
-      const curLevel = player.desk[track];
-      const maxed = curLevel >= meta.maxSteps;
-      options.push({
-        kind: 'upgrade',
-        cityId: cid,
-        track,
-        label: `Develop ${meta.name} (${city.name})`,
-        subtitle: maxed
-          ? 'Track already fully developed'
-          : `Step ${curLevel + 1}/${meta.maxSteps} · Releases 1 ${
-              meta.pieceTypeOnDesk === 'merchant' ? 'Merchant disc' : 'Trader cube'
-            } to Stock`,
-        ok: !maxed,
-        reason: maxed ? `${meta.name} is already maxed` : undefined,
-      });
+    if (upgradeTrack) {
+      const finished = player.desk[upgradeTrack] >= ABILITY_META[upgradeTrack].maxSteps;
+      choices.push({ kind: 'upgrade', cityId, track: upgradeTrack, ok: !finished, reason: finished ? 'This skill is finished.' : undefined });
     }
   }
 
-  // Coellen Special Merchant Table (only when claiming Coellen - Warburg!)
   if (routeId === 'coellen-warburg') {
-    for (const cs of state.coellenSlots) {
-      const privOk = playerMeetsPrivilege(player, cs.privilege);
-      const vacant = cs.occupantPlayerId === null;
-      const ok = vacant && hasMerchant && privOk;
-      let reason: string | undefined;
-      if (!vacant) {
-        const occ = getPlayerById(state, cs.occupantPlayerId!);
-        reason = `Occupied by ${occ.name}`;
-      } else if (!hasMerchant) {
-        reason = 'Requires a Merchant (disc) on Coellen–Warburg';
-      } else if (!privOk) {
-        reason = `Requires ${PRIVILEGE_META[cs.privilege].label} Privilege`;
-      }
-      options.push({
-        kind: 'coellen',
-        cityId: 'coellen',
-        coellenIndex: cs.index,
-        privilege: cs.privilege,
-        pieceType: 'merchant',
-        vp: cs.vp,
-        label: `Coellen Special Niche (${cs.vp} PP)`,
-        subtitle: `${PRIVILEGE_META[cs.privilege].label} Privilege · Places 1 Merchant disc permanently for ${cs.vp} PP at game end`,
-        ok,
-        reason,
-      });
+    for (const place of state.coellenSlots) {
+      const reason = place.occupantPlayerId ? `${getPlayerById(state, place.occupantPlayerId).name} has a disc here.` : needs(place.privilege, 'merchant');
+      choices.push({ kind: 'coellen', cityId: 'coellen', coellenIndex: place.index, privilege: place.privilege, pieceType: 'merchant', vp: place.vp, ok: !reason, reason });
     }
   }
-
-  return options;
+  return choices;
 }
 
 export function createInitialState(opts: {
@@ -457,7 +368,7 @@ export function createInitialState(opts: {
     const stockTraders = 11 - supplyTraders; // 1st=6, 2nd=5, 3rd=4, 4th=3, 5th=2
     return {
       id: `p${idx + 1}`,
-      name: seat.name.trim() || col.defaultName,
+      name: seat.name.trim() || `Player ${idx + 1}`,
       colorId: seat.colorId,
       colorHex: col.hex,
       ai: seat.ai,
@@ -553,10 +464,7 @@ export function createInitialState(opts: {
       {
         id: 1,
         turn: 1,
-        text: `Hansa Teutonica: Big Box begins (${opts.playerCount} players · ${
-          mapVariant === 'tight-3' ? '3-Player Map' : '4–5 Player Map'
-        }). 3 Gold Bonus Markers placed on the Taverns; ${rShuf.shuffled.length} markers in the stack.`,
-        tone: 'system',
+        text: `The game begins: 3 golden markers are on the map, ${rShuf.shuffled.length} more in the pile.`,
       },
     ],
     finalScores: null,
@@ -588,94 +496,59 @@ function cloneState(state: HansaState): HansaState {
     coellenSlots: state.coellenSlots.map((c) => ({ ...c })),
     eastWestWinners: [...state.eastWestWinners],
     completedCityIds: [...state.completedCityIds],
-    pendingPrompt: state.pendingPrompt
-      ? state.pendingPrompt.kind === 'displace-relocate'
-        ? {
-            ...state.pendingPrompt,
-            remainingPieces: [...state.pendingPrompt.remainingPieces],
-            allowedRouteIds: [...state.pendingPrompt.allowedRouteIds],
-          }
-        : state.pendingPrompt.kind === 'claim-route-reward'
-        ? {
-            ...state.pendingPrompt,
-            routePieces: [...state.pendingPrompt.routePieces],
-            claimedBonusMarker: state.pendingPrompt.claimedBonusMarker
-              ? { ...state.pendingPrompt.claimedBonusMarker }
-              : null,
-          }
-        : {
-            ...state.pendingPrompt,
-            markersToPlace: state.pendingPrompt.markersToPlace.map((m) => ({ ...m })),
-          }
-      : null,
+    pendingPrompt: JSON.parse(JSON.stringify(state.pendingPrompt)),
     log: [...state.log],
     winnerIds: [...state.winnerIds],
   };
 }
 
-function pushLog(
-  st: HansaState,
-  text: string,
-  playerId?: string,
-  tone: HansaLogEntry['tone'] = 'info'
-): void {
+/** `text` goes on after the name of the player: "put a cube on Stade–Hamburg." {them} and {their} stand for `target`. */
+/** `player` did this. Things that only happened to them are `passive`: the computer that plays for them has not done those. */
+function pushLog(st: HansaState, player: HansaPlayer | null, text: string, { target, passive }: { target?: HansaPlayer; passive?: boolean } = {}): void {
+  const active = getActivePlayer(st);
   st.logCounter += 1;
-  st.log.push({ id: st.logCounter, turn: st.turnNumber, playerId, text, tone });
-  if (st.log.length > 180) {
-    st.log.splice(0, st.log.length - 180);
-  }
+  st.log.push({
+    id: st.logCounter, turn: st.turnNumber, turnOf: active.standIn ? undefined : active.id, playerId: player?.id, who: player?.name,
+    by: player?.standIn && !passive ? 'computer' : undefined, targetId: target?.id, text,
+  });
+  if (st.log.length > 180) st.log.splice(0, st.log.length - 180);
 }
 
-function emitCutscene(st: HansaState, event: Omit<HansaCutsceneEvent, 'id'>): void {
+function emitCutscene(st: HansaState, event: Omit<HansaCutsceneEvent, 'id' | 'logId'>): void {
   st.cutsceneCounter += 1;
-  st.lastCutscene = { ...event, id: st.cutsceneCounter };
+  st.lastCutscene = { ...event, id: st.cutsceneCounter, logId: st.logCounter };
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function newPieceId(st: HansaState): string {
+  st.pieceCounter = (st.pieceCounter ?? 0) + 1;
+  return `piece-${st.pieceCounter}`;
+}
+
+function toSupply(player: HansaPlayer, piece: PieceType): void {
+  if (piece === 'merchant') player.supplyMerchants += 1;
+  else player.supplyTraders += 1;
+}
+
+function toStock(player: HansaPlayer, piece: PieceType): void {
+  if (piece === 'merchant') player.stockMerchants += 1;
+  else player.stockTraders += 1;
 }
 
 export function computeFinalScores(state: HansaState): FinalScoreBreakdown[] {
-  const results: FinalScoreBreakdown[] = state.players.map((p) => {
-    // 1. In-game VP
+  const results = state.players.map((p): FinalScoreBreakdown => {
     const inGameVp = p.vp;
-
-    // 2. +4 PP for each maxed ability EXCEPT Clavis Urbis
-    let maxedTracksVp = 0;
-    const fourPtTracks: AbilityTrack[] = ['actions', 'privilegium', 'liber', 'bursa'];
-    for (const tr of fourPtTracks) {
-      if (p.desk[tr] >= ABILITY_META[tr].maxSteps) {
-        maxedTracksVp += 4;
-      }
-    }
-
-    // 3. Bonus markers triangular scale
+    const maxedTracksVp = (['actions', 'privilegium', 'liber', 'bursa'] as const)
+      .filter((track) => p.desk[track] >= ABILITY_META[track].maxSteps).length * FINISHED_SKILL_VP;
     const bonusMarkerCount = p.bonusMarkers.length;
     const bonusMarkersVp = scoreBonusMarkersCount(bonusMarkerCount);
-
-    // 4. Coellen special niches
-    const coellenVp = state.coellenSlots
-      .filter((cs) => cs.occupantPlayerId === p.id)
-      .reduce((acc, cs) => acc + cs.vp, 0);
-
-    // 5. Controlled cities (+2 PP each)
-    let controlledCitiesCount = 0;
-    for (const c of CITIES) {
-      if (getCityController(state, c.id) === p.id) {
-        controlledCitiesCount += 1;
-      }
-    }
+    const coellenVp = state.coellenSlots.filter((cs) => cs.occupantPlayerId === p.id).reduce((n, cs) => n + cs.vp, 0);
+    const controlledCitiesCount = CITIES.filter((c) => getCityController(state, c.id) === p.id).length;
     const controlledCitiesVp = controlledCitiesCount * 2;
-
-    // 6. Largest connected network * Clavis Urbis multiplier
-    const largestNet = getLargestConnectedNetwork(state, p.id);
+    const network = getLargestConnectedNetwork(state, p.id);
     const clavisMultiplier = getPlayerClavisMultiplier(p);
-    const largestNetworkVp = largestNet.size * clavisMultiplier;
-
-    const totalVp =
-      inGameVp +
-      maxedTracksVp +
-      bonusMarkersVp +
-      coellenVp +
-      controlledCitiesVp +
-      largestNetworkVp;
-
+    const largestNetworkVp = network.offices * clavisMultiplier;
     return {
       playerId: p.id,
       inGameVp,
@@ -684,882 +557,449 @@ export function computeFinalScores(state: HansaState): FinalScoreBreakdown[] {
       coellenVp,
       controlledCitiesCount,
       controlledCitiesVp,
-      largestNetworkCities: largestNet.size,
+      largestNetworkCities: network.size,
+      largestNetworkOffices: network.offices,
       clavisMultiplier,
       largestNetworkVp,
-      totalVp,
+      totalVp: inGameVp + maxedTracksVp + bonusMarkersVp + coellenVp + controlledCitiesVp + largestNetworkVp,
       totalOffices: getPlayerTotalOffices(state, p.id),
       bonusMarkerCount,
     };
   });
-
-  return results.sort((a, b) => {
-    if (b.totalVp !== a.totalVp) return b.totalVp - a.totalVp;
-    if (b.controlledCitiesCount !== a.controlledCitiesCount) {
-      return b.controlledCitiesCount - a.controlledCitiesCount;
-    }
-    if (b.totalOffices !== a.totalOffices) return b.totalOffices - a.totalOffices;
-    return b.bonusMarkerCount - a.bonusMarkerCount;
-  });
+  // After a tie, whoever has improved Actions less is ahead, and then whoever has more points from connected offices.
+  const actionSteps = (s: FinalScoreBreakdown) => getPlayerById(state, s.playerId).desk.actions;
+  return results.sort((a, b) => b.totalVp - a.totalVp || actionSteps(a) - actionSteps(b) || b.largestNetworkVp - a.largestNetworkVp);
 }
 
-function finalizeGame(st: HansaState, reason: string): void {
+function finalizeGame(st: HansaState, kind: EndKind): void {
   st.phase = 'game-over';
-  st.endReason = reason;
+  st.endKind = kind;
+  st.endAfterClaim = undefined;
+  st.endReason = kind === 'points' ? `${listNames(st.players.filter((p) => p.vp >= TARGET_VP_END).map((p) => p.name))} reached ${TARGET_VP_END} points.`
+    : kind === 'cities' ? `${TARGET_COMPLETED_CITIES} cities are full.`
+    : 'No marker is left in the pile.';
   st.pendingPrompt = null;
   st.actionsRemaining = 0;
   const scores = computeFinalScores(st);
+  const [top] = scores;
+  const actionSteps = (id: string) => getPlayerById(st, id).desk.actions;
   st.finalScores = scores;
-  const top = scores[0];
   st.winnerIds = scores
-    .filter(
-      (s) =>
-        s.totalVp === top.totalVp &&
-        s.controlledCitiesCount === top.controlledCitiesCount &&
-        s.totalOffices === top.totalOffices &&
-        s.bonusMarkerCount === top.bonusMarkerCount
-    )
+    .filter((s) => s.totalVp === top.totalVp && actionSteps(s.playerId) === actionSteps(top.playerId) && s.largestNetworkVp === top.largestNetworkVp)
     .map((s) => s.playerId);
-
-  const winnerNames = st.winnerIds.map((id) => getPlayerById(st, id).name).join(' & ');
-  pushLog(
-    st,
-    `Game Over (${reason})! ${winnerNames} win${st.winnerIds.length === 1 ? 's' : ''} with ${top.totalVp} PP!`,
-    st.winnerIds[0],
-    'score'
-  );
-  emitCutscene(st, {
-    kind: 'game-over',
-    actorPlayerId: st.winnerIds[0],
-    title: `${winnerNames} Triumph${st.winnerIds.length === 1 ? 's' : ''}!`,
-    subtitle: `End trigger: ${reason} · Final score: ${top.totalVp} PP`,
-    vpDelta: top.totalVp,
-    details: scores.map(
-      (sc, idx) =>
-        `#${idx + 1} ${getPlayerById(st, sc.playerId).name}: ${sc.totalVp} PP (${sc.inGameVp} board + ${sc.largestNetworkVp} net + ${sc.controlledCitiesVp} cities + ${sc.maxedTracksVp} desk + ${sc.bonusMarkersVp} bonus + ${sc.coellenVp} Coellen)`
-    ),
-  });
+  pushLog(st, null, `The game is over. ${st.endReason}`);
 }
 
-function awardVp(st: HansaState, playerId: string, amount: number): boolean {
-  if (amount <= 0) return false;
-  const p = getPlayerById(st, playerId);
-  p.vp += amount;
-  if (p.vp >= TARGET_VP_END && st.phase === 'playing') {
-    finalizeGame(st, `${p.name} reached ${p.vp} Prestige Points`);
-    return true;
-  }
-  return false;
+/** Points come only while a road is claimed. The one that ends the game is finished first. */
+function givePoints(st: HansaState, player: HansaPlayer, points: number, why: string): void {
+  player.vp += points;
+  pushLog(st, player, `got ${plural(points, 'point')} ${why}.`, { passive: true });
+  if (player.vp >= TARGET_VP_END) st.endAfterClaim ??= 'points';
 }
 
-function checkEastWestConnection(st: HansaState, playerId: string): boolean {
-  if (st.eastWestWinners.length >= EAST_WEST_BONUSES.length) return false;
-  if (st.eastWestWinners.includes(playerId)) return false;
-  if (!isEastWestConnected(st, playerId)) return false;
-
-  const bonus = EAST_WEST_BONUSES[st.eastWestWinners.length];
-  st.eastWestWinners.push(playerId);
-  const p = getPlayerById(st, playerId);
-  pushLog(
-    st,
-    `${p.name} completed the East–West Trade Route (Arnheim ↔ Stendal) for +${bonus} PP!`,
-    playerId,
-    'score'
-  );
-  emitCutscene(st, {
-    kind: 'east-west',
-    actorPlayerId: playerId,
-    title: 'East–West Trade Route Connected!',
-    subtitle: `${p.name} linked Arnheim to Stendal (+${bonus} PP)`,
-    vpDelta: bonus,
-    details: [
-      `Award #${st.eastWestWinners.length} of 3 (${EAST_WEST_BONUSES.join(' / ')} PP)`,
-      `Continuous chain of offices spanning the entire Hanseatic League.`,
-    ],
-  });
-  return awardVp(st, playerId, bonus);
+/** The first three who link Arnheim and Stendal with their offices get a reward. */
+function linkEastWest(st: HansaState, player: HansaPlayer): number {
+  const reward = EAST_WEST_BONUSES[st.eastWestWinners.length];
+  if (!reward || st.eastWestWinners.includes(player.id) || !isEastWestConnected(st, player.id)) return 0;
+  st.eastWestWinners.push(player.id);
+  givePoints(st, player, reward, 'for linking Arnheim and Stendal');
+  return reward;
 }
 
-function upgradePlayerTrack(st: HansaState, player: HansaPlayer, track: AbilityTrack): string {
-  const meta = ABILITY_META[track];
-  if (player.desk[track] >= meta.maxSteps) {
-    throw new Error(`${meta.name} is already fully developed.`);
-  }
+/** The freed piece goes to the player's own supply. What is better now counts at once, also a new action. */
+function improveSkill(st: HansaState, player: HansaPlayer, track: AbilityTrack): void {
+  const { name, maxSteps, pieceTypeOnDesk } = ABILITY_META[track];
+  if (player.desk[track] >= maxSteps) throw new Error(`“${name}” is finished.`);
+  const actions = getPlayerActionsMax(player);
   player.desk[track] += 1;
-  // Official rule: removing a piece from the Writing Desk places it into your General Stock!
-  if (meta.pieceTypeOnDesk === 'merchant') {
-    player.stockMerchants += 1;
-  } else {
-    player.stockTraders += 1;
-  }
-  const newLabel =
-    track === 'actions'
-      ? `${getPlayerActionsMax(player)} Actions`
-      : track === 'privilegium'
-      ? `${PRIVILEGE_META[getPlayerPrivilege(player)].label} Privilege`
-      : track === 'liber'
-      ? `Move ${getPlayerLiberMax(player)}`
-      : track === 'bursa'
-      ? getPlayerBursaMax(player) >= 99
-        ? 'Income ALL'
-        : `Income ${getPlayerBursaMax(player)}`
-      : `${getPlayerClavisMultiplier(player)}× Network Keys`;
-
-  return `${meta.name} → ${newLabel} (+1 ${
-    meta.pieceTypeOnDesk === 'merchant' ? 'Merchant disc' : 'Trader cube'
-  } to Stock)`;
+  toSupply(player, pieceTypeOnDesk);
+  const more = getPlayerActionsMax(player) - actions;
+  st.actionsRemaining += more;
+  st.actionsMaxThisTurn += more;
+  const level = player.desk[track];
+  const same = skillValue(track, level) === skillValue(track, level - 1);
+  pushLog(st, player, `improved “${name}”: ${same ? `still ${skillValue(track, level)}, but the next step brings more` : `now ${skillWords(track, level)}`}.`);
 }
 
 function advanceTurn(st: HansaState): void {
-  if (st.phase === 'game-over') return;
   const active = getActivePlayer(st);
-
-  // Check if any bonus markers claimed this turn must be replaced from the face-down stack
   if (st.pendingBonusReplacements > 0) {
     const needed = st.pendingBonusReplacements;
     st.pendingBonusReplacements = 0;
-    if (st.bonusStack.length < needed) {
-      // Official rule: if the bonus marker stack runs out when replenishing, the game ends immediately!
-      finalizeGame(st, 'Bonus Marker stack exhausted');
-      return;
+    // Only in matches from before the claim itself ended the game.
+    if (st.bonusStack.length < needed) return finalizeGame(st, 'markers');
+    st.pendingPrompt = { kind: 'place-replacement-bonus', playerId: active.id, markersToPlace: st.bonusStack.splice(0, needed) };
+    return;
+  }
+  st.activePlayerIndex = (st.activePlayerIndex + 1) % st.players.length;
+  if (st.activePlayerIndex === 0) st.turnNumber += 1;
+  st.actionsRemaining = getPlayerActionsMax(getActivePlayer(st));
+  st.actionsMaxThisTurn = st.actionsRemaining;
+}
+
+/** Lifts all the pieces first, so that they can also change places with each other. */
+function movePieces(st: HansaState, moves: readonly MovePieceStep[], mayMove: (piece: PlacedPiece) => boolean, refusal: string): PlacedPiece[] {
+  const lifted = moves.map(({ fromRouteId, fromSlotIndex }) => {
+    const piece = st.routeSpaces[fromRouteId]?.[fromSlotIndex];
+    if (!piece || !mayMove(piece)) throw new Error(refusal);
+    st.routeSpaces[fromRouteId][fromSlotIndex] = null;
+    return piece;
+  });
+  moves.forEach(({ toRouteId, toSlotIndex }, i) => {
+    freeHouse(st, toRouteId, toSlotIndex)[toSlotIndex] = lifted[i];
+  });
+  return lifted;
+}
+
+/** The houses of a road, if this one is free. */
+function freeHouse(st: HansaState, routeId: string, slotIndex: number): (PlacedPiece | null)[] {
+  const houses = st.routeSpaces[routeId];
+  if (!houses || !(slotIndex in houses)) throw new Error('There is no such house.');
+  if (houses[slotIndex]) throw new Error('That house is taken.');
+  return houses;
+}
+
+const roadsOf = (moves: readonly MovePieceStep[]): string => listNames([...new Set(moves.map((m) => roadName(m.toRouteId)))]);
+
+/** What came from the stock goes back there, and what came from the supply into the supply. */
+function returnFreePieces(st: HansaState): void {
+  const prompt = st.pendingPrompt;
+  if (prompt?.kind !== 'displace-relocate') return;
+  const player = getPlayerById(st, prompt.displacedPlayerId);
+  const own = prompt.remainingPieces.length - (prompt.fromSupply ?? 0);
+  prompt.remainingPieces.forEach((piece, i) => (i < own ? toStock : toSupply)(player, piece));
+  st.pendingPrompt = null;
+}
+
+/** Free pieces for somebody who is pushed out: from the stock, or from the own supply when the stock is empty. */
+function takeFreePieces(player: HansaPlayer, most: number): { pieces: PieceType[]; fromSupply: number } {
+  const pieces: PieceType[] = [];
+  let fromSupply = 0;
+  while (pieces.length < most) {
+    if (player.stockTraders > 0) { player.stockTraders -= 1; pieces.push('trader'); }
+    else if (player.stockMerchants > 0) { player.stockMerchants -= 1; pieces.push('merchant'); }
+    else if (player.supplyTraders > 0) { player.supplyTraders -= 1; pieces.push('trader'); fromSupply += 1; }
+    else if (player.supplyMerchants > 0) { player.supplyMerchants -= 1; pieces.push('merchant'); fromSupply += 1; }
+    else break;
+  }
+  return { pieces, fromSupply };
+}
+
+function resolvePrompt(st: HansaState, action: HansaAction): HansaState {
+  const prompt = st.pendingPrompt!;
+
+  if (prompt.kind === 'displace-relocate') {
+    const player = getPlayerById(st, prompt.displacedPlayerId);
+    if ((action.type !== 'resolve-displace-relocate' && action.type !== 'decline-free-pieces') || action.playerId !== player.id) {
+      throw new Error(`First ${player.name} puts the pushed piece on another road.`);
     }
-    const drawn = st.bonusStack.splice(0, needed);
-    const eligible = getEligibleBonusPlacementRoutes(st);
-    if (eligible.length > 0) {
-      st.pendingPrompt = {
-        kind: 'place-replacement-bonus',
-        playerId: active.id,
-        markersToPlace: drawn,
-      };
-      return;
+    if (action.type === 'decline-free-pieces') {
+      if (prompt.pushedWaits !== false) throw new Error('The pushed piece needs a new place.');
+      returnFreePieces(st);
+      return st;
     }
+    if (!prompt.allowedRouteIds.includes(action.routeId)) throw new Error('It must go to one of the closest roads with a free house.');
+    const houses = freeHouse(st, action.routeId, action.slotIndex);
+    const pieceType = prompt.remainingPieces.shift()!;
+    houses[action.slotIndex] = { ownerId: player.id, pieceType, id: prompt.remainingIds?.shift() ?? newPieceId(st) };
+    pushLog(st, player, `put ${prompt.pushedWaits === false ? 'a free' : 'the pushed'} ${pieceWord(pieceType)} on ${roadName(action.routeId)}.`);
+    prompt.pushedWaits = false;
+    prompt.fromSupply = Math.min(prompt.fromSupply ?? 0, prompt.remainingPieces.length);
+    prompt.allowedRouteIds = getClosestRelocationRoutes(st, prompt.originRouteId);
+    if (prompt.remainingPieces.length === 0) st.pendingPrompt = null;
+    else if (prompt.allowedRouteIds.length === 0) returnFreePieces(st);
+    return st;
   }
 
-  st.activePlayerIndex = (st.activePlayerIndex + 1) % st.players.length;
-  if (st.activePlayerIndex === 0) {
-    st.turnNumber += 1;
+  const player = getPlayerById(st, prompt.playerId);
+  if (prompt.kind === 'place-replacement-bonus') {
+    if (action.type !== 'resolve-place-bonus' || action.playerId !== player.id) throw new Error(`First ${player.name} puts a new marker on the map.`);
+    if (!getEligibleBonusPlacementRoutes(st).includes(action.routeId)) {
+      throw new Error('A new marker goes on an empty road without a marker, next to a city with a free office.');
+    }
+    const marker = prompt.markersToPlace.shift()!;
+    st.routeBonusMarkers[action.routeId] = marker;
+    pushLog(st, player, `put a new marker, “${BONUS_MARKER_META[marker.kind].title}”, on ${roadName(action.routeId)}.`);
+    if (prompt.markersToPlace.length === 0) {
+      st.pendingPrompt = null;
+      advanceTurn(st);
+    }
+    return st;
   }
-  const nextP = getActivePlayer(st);
-  const maxAct = getPlayerActionsMax(nextP);
-  st.actionsRemaining = maxAct;
-  st.actionsMaxThisTurn = maxAct;
+
+  if (action.type !== 'resolve-claim-route' || action.playerId !== player.id) throw new Error(`First ${player.name} chooses what the claimed road brings.`);
+  return finishClaim(st, player, action.choice);
+}
+
+function finishClaim(st: HansaState, player: HansaPlayer, choice: Extract<HansaAction, { type: 'resolve-claim-route' }>['choice']): HansaState {
+  const prompt = st.pendingPrompt;
+  if (prompt?.kind !== 'claim-route-reward') return st;
+  const { routeId, routePieces, routePieceIds = [] } = prompt;
+  const picked = choice.kind === 'none' ? null : getClaimRouteOptions(st, player.id, routeId, routePieces).find((o) => (
+    o.kind === choice.kind && (choice.kind === 'coellen' ? o.coellenIndex === choice.coellenIndex : o.cityId === choice.cityId && (choice.kind !== 'upgrade' || o.track === choice.track))
+  ));
+  if (picked === undefined) throw new Error('This road does not offer that.');
+  if (picked && !picked.ok) throw new Error(picked.reason);
+
+  const pieces = routePieces.map((pieceType, i): PlacedPiece => ({ ownerId: player.id, pieceType, id: routePieceIds[i] ?? newPieceId(st) }));
+  // The houses are in order, from the first city of the road to the second one: the closest piece moves in.
+  if (picked?.cityId === ROUTE_BY_ID[routeId].to) pieces.reverse();
+  const take = (pieceType: PieceType): PlacedPiece => pieces.splice(pieces.findIndex((p) => p.pieceType === pieceType), 1)[0];
+  let reward: ClaimReward = { kind: 'none' };
+  let link = 0;
+
+  if (picked?.kind === 'office' || picked?.kind === 'extra-office') {
+    const { kind, cityId } = picked;
+    const pieceType = picked.pieceType!;
+    const before = getCityController(st, cityId);
+    if (kind === 'office') st.cityOffices[cityId][picked.slotIndex!] = take(pieceType);
+    else {
+      const marker = extraOfficeMarker(st, player)!;
+      marker.used = true;
+      st.cityAnnexes[cityId].push({ ...take(pieceType), markerId: marker.id });
+    }
+    pushLog(st, player, `opened an ${kind === 'office' ? '' : 'extra '}office in ${cityName(cityId)}.`);
+    const coin = kind === 'office' ? picked.vp : undefined;
+    if (coin) givePoints(st, player, coin, `for the gold coin in ${cityName(cityId)}`);
+    const full = isCityCompleted(st, cityId) && !st.completedCityIds.includes(cityId);
+    if (full) {
+      st.completedCityIds.push(cityId);
+      st.completedCitiesCount = st.completedCityIds.length;
+      pushLog(st, null, `${cityName(cityId)} is full: ${st.completedCitiesCount} of ${TARGET_COMPLETED_CITIES} full cities.`);
+      if (st.completedCitiesCount >= TARGET_COMPLETED_CITIES) st.endAfterClaim ??= 'cities';
+    }
+    reward = { kind, cityId, pieceType, coin, full, rulesNow: before !== player.id && getCityController(st, cityId) === player.id };
+    link = linkEastWest(st, player);
+  } else if (picked?.kind === 'upgrade') {
+    improveSkill(st, player, picked.track!);
+    reward = { kind: 'upgrade', cityId: picked.cityId, track: picked.track!, level: player.desk[picked.track!] };
+  } else if (picked?.kind === 'coellen') {
+    const place = st.coellenSlots[picked.coellenIndex!];
+    place.occupantPlayerId = player.id;
+    place.pieceId = take('merchant').id;
+    pushLog(st, player, `put a disc in Coellen: ${place.vp} points at the end.`);
+    reward = { kind: 'coellen', vp: place.vp, pieceType: 'merchant' };
+  } else {
+    pushLog(st, player, 'took no office and no skill.');
+  }
+
+  for (const { pieceType } of pieces) toStock(player, pieceType);
+  st.pendingPrompt = null;
+  if (st.endAfterClaim) finalizeGame(st, st.endAfterClaim);
+  else {
+    emitCutscene(st, {
+      kind: link ? 'east-west' : reward.kind === 'coellen' ? 'coellen' : 'route-claimed',
+      actorPlayerId: player.id,
+      routeId,
+      cityId: picked?.cityId,
+      vpDelta: link || (reward.kind === 'coellen' ? reward.vp : undefined),
+      reward,
+      marker: prompt.claimedBonusMarker?.kind,
+      rulers: prompt.rulers,
+    });
+  }
+  return st;
+}
+
+function playMarker(st: HansaState, active: HansaPlayer, action: Extract<HansaAction, { type: 'use-bonus-marker' }>): HansaState {
+  const marker = active.bonusMarkers.find((m) => m.id === action.markerId && !m.used);
+  if (!marker) throw new Error('You do not have this marker, or it is used.');
+  marker.used = true;
+  const { title } = BONUS_MARKER_META[marker.kind];
+  switch (marker.kind) {
+    case 'actions-3':
+    case 'actions-4': {
+      const more = marker.kind === 'actions-3' ? 3 : 4;
+      st.actionsRemaining += more;
+      st.actionsMaxThisTurn += more;
+      pushLog(st, active, `used the marker “${title}”.`);
+      return st;
+    }
+    case 'develop':
+      if (!action.upgradeTrack) throw new Error('Choose a skill.');
+      pushLog(st, active, `used the marker “${title}”.`);
+      improveSkill(st, active, action.upgradeTrack);
+      return st;
+    case 'extra-post':
+      throw new Error(BONUS_MARKER_META['extra-post'].text);
+    case 'exchange-offices': {
+      const { cityId = '', swapLeftIndex: left = -1 } = action;
+      const offices = st.cityOffices[cityId] ?? [];
+      const [a, b] = [offices[left], offices[left + 1]];
+      if (!a || !b) throw new Error('Choose two offices next to each other.');
+      if (a.ownerId !== active.id && b.ownerId !== active.id) throw new Error('One of the two offices must be yours.');
+      const before = getCityController(st, cityId);
+      offices[left] = b;
+      offices[left + 1] = a;
+      const other = getPlayerById(st, a.ownerId === active.id ? b.ownerId : a.ownerId);
+      const rules = before !== active.id && getCityController(st, cityId) === active.id;
+      pushLog(st, active, `${other === active ? 'swapped two offices' : 'swapped offices with {them}'} in ${cityName(cityId)}${rules ? ', to rule the city' : ''}.`, { target: other });
+      return st;
+    }
+    case 'move-3': {
+      const moves = action.opponentMoves ?? [];
+      if (moves.length === 0 || moves.length > 3) throw new Error('Choose 1 to 3 pieces of the others.');
+      const moved = movePieces(st, moves, (piece) => piece.ownerId !== active.id, 'This marker moves the pieces of the others.');
+      const owners = [...new Set(moved.map((piece) => piece.ownerId))];
+      const what = owners.length > 1 ? `${moved.length} pieces of the others` : moved.length > 1 ? `${moved.length} of {their} pieces` : `{their} ${pieceWord(moved[0].pieceType)}`;
+      pushLog(st, active, `moved ${what} to ${roadsOf(moves)}.`, { target: owners.length > 1 ? undefined : getPlayerById(st, owners[0]) });
+      return st;
+    }
+  }
+}
+
+/** Somebody goes and the computer plays for them, or somebody plays instead of the computer. */
+function changeSeat(prev: HansaState, action: Extract<HansaAction, { type: 'stand-in' | 'take-over' }>): HansaState {
+  const st = cloneState(prev);
+  const seat = st.players.find((p) => p.id === action.playerId);
+  if (action.type === 'take-over') {
+    if (!seat?.ai) return prev;
+    const before = seat.name;
+    const others = st.players.filter((p) => p !== seat).map((p) => p.name);
+    seat.name = distinctNames([...others, action.name.trim() || before]).pop()!;
+    seat.ai = false;
+    seat.standIn = undefined;
+    pushLog(st, seat, `took over from ${before}.`, { passive: true });
+    return st;
+  }
+  if (!seat || (action.on ? seat.ai : !seat.standIn)) return prev;
+  seat.ai = action.on;
+  seat.standIn = action.on || undefined;
+  pushLog(st, seat, action.on ? 'went away. The computer took over.' : 'came back to the table.', { passive: true });
+  return st;
 }
 
 export function applyAction(state: HansaState, action: HansaAction): HansaState {
-  if (state.phase === 'game-over') {
-    throw new Error('The game has already ended.');
-  }
-
+  if (state.phase === 'game-over') throw new Error('The game is over.');
+  if (action.type === 'stand-in' || action.type === 'take-over') return changeSeat(state, action);
   const st = cloneState(state);
+  if (st.pendingPrompt) return resolvePrompt(st, action);
 
-  // Keep rngState deterministic even if unused in a step
-  if (st.rngState === 0) {
-    st.rngState = nextRng(st).nextRngState;
-  }
-
-  // 1. Pending prompt handlers (must be resolved before normal actions)
-  if (st.pendingPrompt) {
-    if (st.pendingPrompt.kind === 'displace-relocate') {
-      if (action.type !== 'resolve-displace-relocate') {
-        throw new Error('Displaced player must place their relocated tradesmen first.');
-      }
-      if (action.playerId !== st.pendingPrompt.displacedPlayerId) {
-        throw new Error('Only the displaced player can place these relocated tradesmen.');
-      }
-      if (!st.pendingPrompt.allowedRouteIds.includes(action.routeId)) {
-        throw new Error('You must place displaced pieces on the closest available adjacent route.');
-      }
-      const rSlots = st.routeSpaces[action.routeId];
-      if (!rSlots || action.slotIndex < 0 || action.slotIndex >= rSlots.length) {
-        throw new Error('Invalid route space.');
-      }
-      if (rSlots[action.slotIndex] !== null) {
-        throw new Error('That route space is already occupied.');
-      }
-
-      const pieceType = st.pendingPrompt.remainingPieces.shift()!;
-      rSlots[action.slotIndex] = { ownerId: action.playerId, pieceType };
-      const dp = getPlayerById(st, action.playerId);
-      const rDef = ROUTE_BY_ID[action.routeId];
-      pushLog(
-        st,
-        `${dp.name} relocated a ${pieceType === 'merchant' ? 'Merchant disc' : 'Trader cube'} onto ${
-          CITY_BY_ID[rDef.from].name
-        }–${CITY_BY_ID[rDef.to].name}.`,
-        dp.id,
-        'displace'
-      );
-
-      if (st.pendingPrompt.remainingPieces.length === 0) {
-        st.pendingPrompt = null;
-        if (st.actionsRemaining <= 0) {
-          // Do not auto-end turn if active player has unused bonus markers? Actually allow explicit End Turn
-          // so players can still play Bonus Markers even at 0 actions!
-        }
-      } else {
-        const nextAllowed = getClosestRelocationRoutes(st, st.pendingPrompt.originRouteId);
-        if (nextAllowed.length === 0) {
-          // Map completely saturated: return remaining to personal supply
-          for (const rem of st.pendingPrompt.remainingPieces) {
-            if (rem === 'merchant') dp.supplyMerchants += 1;
-            else dp.supplyTraders += 1;
-          }
-          st.pendingPrompt = null;
-        } else {
-          st.pendingPrompt.allowedRouteIds = nextAllowed;
-        }
-      }
-      return st;
-    }
-
-    if (st.pendingPrompt.kind === 'claim-route-reward') {
-      if (action.type !== 'resolve-claim-route') {
-        throw new Error('Choose a reward for the claimed trade route first.');
-      }
-      if (action.playerId !== st.pendingPrompt.playerId) {
-        throw new Error('Only the active player can resolve the claimed route.');
-      }
-
-      const prompt = st.pendingPrompt;
-      const player = getPlayerById(st, prompt.playerId);
-      const route = ROUTE_BY_ID[prompt.routeId];
-      const piecesRemaining = [...prompt.routePieces];
-      let usedPiece: PieceType | null = null;
-      let cutsceneTitle = `Route Claimed: ${CITY_BY_ID[route.from].name}–${CITY_BY_ID[route.to].name}`;
-      let cutsceneSub = '';
-      const cutsceneDetails: string[] = [];
-      let cutsceneKind: HansaCutsceneEvent['kind'] = 'route-claimed';
-      let vpDelta = 0;
-
-      if (action.choice.kind === 'office') {
-        const cid = action.choice.cityId;
-        if (cid !== route.from && cid !== route.to) {
-          throw new Error('Selected city is not an endpoint of this route.');
-        }
-        const open = getNextOpenOffice(st, cid);
-        if (!open) throw new Error(`${CITY_BY_ID[cid].name} has no open offices.`);
-        if (!playerMeetsPrivilege(player, open.def.privilege)) {
-          throw new Error(
-            `Requires ${PRIVILEGE_META[open.def.privilege].label} Privilege.`
-          );
-        }
-        const pIdx = piecesRemaining.indexOf(open.def.pieceType);
-        if (pIdx === -1) {
-          throw new Error(
-            `No ${open.def.pieceType === 'merchant' ? 'Merchant disc' : 'Trader cube'} on this route.`
-          );
-        }
-        piecesRemaining.splice(pIdx, 1);
-        usedPiece = open.def.pieceType;
-
-        st.cityOffices[cid][open.slotIndex] = {
-          ownerId: player.id,
-          pieceType: usedPiece,
-        };
-
-        const cityName = CITY_BY_ID[cid].name;
-        cutsceneSub = `${player.name} established a ${
-          usedPiece === 'merchant' ? 'Merchant' : 'Trader'
-        } office in ${cityName}`;
-        cutsceneDetails.push(
-          `Office #${open.slotIndex + 1} (${PRIVILEGE_META[open.def.privilege].label})`
-        );
-
-        pushLog(
-          st,
-          `${player.name} established a ${
-            usedPiece === 'merchant' ? 'Merchant' : 'Trader'
-          } office in ${cityName} (${PRIVILEGE_META[open.def.privilege].label}).`,
-          player.id,
-          'info'
-        );
-
-        // Return leftover route pieces to General Stock BEFORE endgame checks
-        for (const rem of piecesRemaining) {
-          if (rem === 'merchant') player.stockMerchants += 1;
-          else player.stockTraders += 1;
-        }
-        st.pendingPrompt = null;
-
-        // Corner city +1 PP immediate bonus
-        if (open.def.firstOfficeVp) {
-          vpDelta += open.def.firstOfficeVp;
-          cutsceneDetails.push(`First-office corner city bonus: +${open.def.firstOfficeVp} PP`);
-          pushLog(
-            st,
-            `${player.name} earned +${open.def.firstOfficeVp} PP for the first office in ${cityName}!`,
-            player.id,
-            'score'
-          );
-          if (awardVp(st, player.id, open.def.firstOfficeVp)) return st;
-        }
-
-        // Check City Completion
-        if (isCityCompleted(st, cid) && !st.completedCityIds.includes(cid)) {
-          st.completedCityIds.push(cid);
-          st.completedCitiesCount = st.completedCityIds.length;
-          cutsceneDetails.push(
-            `${cityName} completed! (${st.completedCitiesCount}/${TARGET_COMPLETED_CITIES} cities)`
-          );
-          pushLog(
-            st,
-            `${cityName} is now completed (${st.completedCitiesCount}/${TARGET_COMPLETED_CITIES})!`,
-            player.id,
-            'score'
-          );
-          if (st.completedCitiesCount >= TARGET_COMPLETED_CITIES) {
-            finalizeGame(st, `${TARGET_COMPLETED_CITIES} cities completed`);
-            return st;
-          }
-        }
-
-        // Check East-West Connection (Arnheim <-> Stendal)
-        if (checkEastWestConnection(st, player.id)) return st;
-      } else if (action.choice.kind === 'upgrade') {
-        const cid = action.choice.cityId;
-        if (cid !== route.from && cid !== route.to) {
-          throw new Error('Upgrade city must be an endpoint of the claimed route.');
-        }
-        const city = CITY_BY_ID[cid];
-        if (!city || city.upgradeTrack !== action.choice.track) {
-          throw new Error(`${city?.name ?? cid} does not offer that upgrade.`);
-        }
-        const summary = upgradePlayerTrack(st, player, action.choice.track);
-        cutsceneSub = `${player.name} developed ${summary}`;
-        cutsceneDetails.push(`Upgraded at ${city.name}`);
-        pushLog(st, `${player.name} upgraded ${summary} at ${city.name}.`, player.id, 'info');
-
-        for (const rem of piecesRemaining) {
-          if (rem === 'merchant') player.stockMerchants += 1;
-          else player.stockTraders += 1;
-        }
-        st.pendingPrompt = null;
-      } else if (action.choice.kind === 'coellen') {
-        if (prompt.routeId !== 'coellen-warburg') {
-          throw new Error('Coellen Special Table can only be claimed via Coellen–Warburg.');
-        }
-        const slotObj = st.coellenSlots[action.choice.coellenIndex];
-        if (!slotObj) throw new Error('Invalid Coellen niche.');
-        if (slotObj.occupantPlayerId !== null) {
-          throw new Error('That Coellen niche is already occupied.');
-        }
-        if (!playerMeetsPrivilege(player, slotObj.privilege)) {
-          throw new Error(
-            `Requires ${PRIVILEGE_META[slotObj.privilege].label} Privilege.`
-          );
-        }
-        const mIdx = piecesRemaining.indexOf('merchant');
-        if (mIdx === -1) {
-          throw new Error('Requires a Merchant (disc) on Coellen–Warburg.');
-        }
-        piecesRemaining.splice(mIdx, 1);
-        slotObj.occupantPlayerId = player.id;
-
-        cutsceneKind = 'coellen';
-        cutsceneTitle = `Coellen Special Niche Claimed!`;
-        cutsceneSub = `${player.name} placed a Merchant disc on the ${slotObj.vp} PP (${PRIVILEGE_META[slotObj.privilege].label}) space`;
-        cutsceneDetails.push(`Locked in +${slotObj.vp} Prestige Points for end-game scoring!`);
-        pushLog(
-          st,
-          `${player.name} placed a Merchant disc in Coellen's ${slotObj.vp} PP (${PRIVILEGE_META[slotObj.privilege].label}) special niche!`,
-          player.id,
-          'score'
-        );
-
-        for (const rem of piecesRemaining) {
-          if (rem === 'merchant') player.stockMerchants += 1;
-          else player.stockTraders += 1;
-        }
-        st.pendingPrompt = null;
-      } else {
-        // 'none' — player chose to clear the route without building/upgrading (e.g. only to grab Bonus Marker or score Control)
-        cutsceneSub = `${player.name} cleared ${CITY_BY_ID[route.from].name}–${CITY_BY_ID[route.to].name}`;
-        for (const rem of piecesRemaining) {
-          if (rem === 'merchant') player.stockMerchants += 1;
-          else player.stockTraders += 1;
-        }
-        st.pendingPrompt = null;
-      }
-
-      if (prompt.claimedBonusMarker) {
-        cutsceneDetails.push(
-          `Bonus Marker claimed: ${BONUS_MARKER_META[prompt.claimedBonusMarker.kind].title}`
-        );
-      }
-      // Only emit route-claimed cutscene if east-west didn't already emit a bigger cutscene on this action
-      if (!st.lastCutscene || st.lastCutscene.kind !== 'east-west' || st.lastCutscene.id !== st.cutsceneCounter) {
-        emitCutscene(st, {
-          kind: cutsceneKind,
-          actorPlayerId: player.id,
-          title: cutsceneTitle,
-          subtitle: cutsceneSub,
-          vpDelta: vpDelta > 0 ? vpDelta : undefined,
-          details: cutsceneDetails,
-          routeId: prompt.routeId,
-          cityId:
-            action.choice.kind === 'coellen'
-              ? 'coellen'
-              : action.choice.kind !== 'none'
-              ? action.choice.cityId
-              : undefined,
-        });
-      }
-      return st;
-    }
-
-    if (st.pendingPrompt.kind === 'place-replacement-bonus') {
-      if (action.type !== 'resolve-place-bonus') {
-        throw new Error('Place the replacement Bonus Marker onto an eligible route first.');
-      }
-      if (action.playerId !== st.pendingPrompt.playerId) {
-        throw new Error('Only the active player places the replacement Bonus Marker.');
-      }
-      const eligible = getEligibleBonusPlacementRoutes(st);
-      if (!eligible.includes(action.routeId)) {
-        throw new Error('Select a route with no Bonus Marker and at least one uncompleted city.');
-      }
-      const marker = st.pendingPrompt.markersToPlace.shift()!;
-      st.routeBonusMarkers[action.routeId] = marker;
-      const rDef = ROUTE_BY_ID[action.routeId];
-      const p = getPlayerById(st, action.playerId);
-      pushLog(
-        st,
-        `${p.name} placed a new Bonus Marker (${BONUS_MARKER_META[marker.kind].shortTitle}) on ${
-          CITY_BY_ID[rDef.from].name
-        }–${CITY_BY_ID[rDef.to].name}.`,
-        p.id,
-        'bonus'
-      );
-
-      if (st.pendingPrompt.markersToPlace.length === 0) {
-        st.pendingPrompt = null;
-        advanceTurn(st);
-      }
-      return st;
-    }
-  }
-
-  // 2. Standard turn actions (only active player may act)
   const active = getActivePlayer(st);
-  if (action.playerId !== active.id) {
-    throw new Error(`It is currently ${active.name}'s turn.`);
+  if (action.playerId !== active.id) throw new Error(`It is ${active.name}’s turn.`);
+  if (action.type === 'end-turn') {
+    advanceTurn(st);
+    return st;
   }
+  if (action.type === 'use-bonus-marker') return playMarker(st, active, action);
+  if (st.actionsRemaining < 1) throw new Error('You have no actions left in this turn.');
 
   switch (action.type) {
     case 'place-tradesman': {
-      if (st.actionsRemaining < 1) throw new Error('No actions remaining this turn.');
-      const rSlots = st.routeSpaces[action.routeId];
-      if (!rSlots || action.slotIndex < 0 || action.slotIndex >= rSlots.length) {
-        throw new Error('Invalid route space.');
-      }
-      if (rSlots[action.slotIndex] !== null) {
-        throw new Error('That space is already occupied — use Displace instead.');
-      }
-      if (action.pieceType === 'trader') {
-        if (active.supplyTraders < 1) throw new Error('No Traders (cubes) in your Personal Supply.');
-        active.supplyTraders -= 1;
-      } else {
-        if (active.supplyMerchants < 1) {
-          throw new Error('No Merchants (discs) in your Personal Supply.');
-        }
-        active.supplyMerchants -= 1;
-      }
-      rSlots[action.slotIndex] = { ownerId: active.id, pieceType: action.pieceType };
-      st.actionsRemaining -= 1;
-      const rDef = ROUTE_BY_ID[action.routeId];
-      pushLog(
-        st,
-        `${active.name} placed a ${
-          action.pieceType === 'merchant' ? 'Merchant disc' : 'Trader cube'
-        } on ${CITY_BY_ID[rDef.from].name}–${CITY_BY_ID[rDef.to].name}.`,
-        active.id,
-        'info'
-      );
-      return st;
+      const { routeId, slotIndex, pieceType } = action;
+      const houses = freeHouse(st, routeId, slotIndex);
+      if ((pieceType === 'merchant' ? active.supplyMerchants : active.supplyTraders) < 1) throw new Error(`You have no ${pieceWord(pieceType)} to place.`);
+      if (pieceType === 'merchant') active.supplyMerchants -= 1;
+      else active.supplyTraders -= 1;
+      houses[slotIndex] = { ownerId: active.id, pieceType, id: newPieceId(st) };
+      pushLog(st, active, `put a ${pieceWord(pieceType)} on ${roadName(routeId)}.`);
+      break;
     }
 
     case 'displace-tradesman': {
-      if (st.actionsRemaining < 1) throw new Error('No actions remaining this turn.');
-      const rSlots = st.routeSpaces[action.routeId];
-      if (!rSlots || action.slotIndex < 0 || action.slotIndex >= rSlots.length) {
-        throw new Error('Invalid route space.');
+      const { routeId, slotIndex, myPieceType, paymentTraders, paymentMerchants } = action;
+      const houses = st.routeSpaces[routeId];
+      const victim = houses?.[slotIndex];
+      if (!victim) throw new Error('Nobody is there.');
+      if (victim.ownerId === active.id) throw new Error('This piece is yours.');
+      const price = victim.pieceType === 'merchant' ? 2 : 1;
+      if (paymentTraders < 0 || paymentMerchants < 0 || paymentTraders + paymentMerchants !== price) {
+        throw new Error(`Pushing out a ${pieceWord(victim.pieceType)} costs ${plural(price, 'more piece')}.`);
       }
-      const victim = rSlots[action.slotIndex];
-      if (!victim) throw new Error('Space is empty — use Place Tradesman instead.');
-      if (victim.ownerId === active.id) {
-        throw new Error('You cannot displace your own tradesman.');
-      }
+      const cubes = paymentTraders + (myPieceType === 'trader' ? 1 : 0);
+      const discs = paymentMerchants + (myPieceType === 'merchant' ? 1 : 0);
+      if (active.supplyTraders < cubes || active.supplyMerchants < discs) throw new Error('You do not have enough pieces for that.');
+      active.supplyTraders -= cubes;
+      active.supplyMerchants -= discs;
+      active.stockTraders += paymentTraders;
+      active.stockMerchants += paymentMerchants;
+      houses[slotIndex] = { ownerId: active.id, pieceType: myPieceType, id: newPieceId(st) };
 
-      const requiredExtra = victim.pieceType === 'merchant' ? 2 : 1;
-      if (action.paymentTraders + action.paymentMerchants !== requiredExtra) {
-        throw new Error(
-          `Displacing a ${victim.pieceType === 'merchant' ? 'Merchant' : 'Trader'} costs ${requiredExtra} extra piece${
-            requiredExtra === 1 ? '' : 's'
-          } returned to Stock.`
-        );
-      }
-
-      const totalTradersNeeded =
-        (action.myPieceType === 'trader' ? 1 : 0) + action.paymentTraders;
-      const totalMerchantsNeeded =
-        (action.myPieceType === 'merchant' ? 1 : 0) + action.paymentMerchants;
-
-      if (active.supplyTraders < totalTradersNeeded) {
-        throw new Error('Not enough Traders in Personal Supply for displacement.');
-      }
-      if (active.supplyMerchants < totalMerchantsNeeded) {
-        throw new Error('Not enough Merchants in Personal Supply for displacement.');
-      }
-
-      // Deduct active player's placed piece + return payment to General Stock
-      active.supplyTraders -= totalTradersNeeded;
-      active.supplyMerchants -= totalMerchantsNeeded;
-      active.stockTraders += action.paymentTraders;
-      active.stockMerchants += action.paymentMerchants;
-
-      // Replace piece on route
-      rSlots[action.slotIndex] = { ownerId: active.id, pieceType: action.myPieceType };
-      st.actionsRemaining -= 1;
-
-      // Displaced opponent receives their removed piece + bonus pieces from their General Stock!
-      const opp = getPlayerById(st, victim.ownerId);
-      const relocatedPieces: PieceType[] = [victim.pieceType];
-      let bonusToPull = requiredExtra;
-      while (bonusToPull > 0 && (opp.stockTraders > 0 || opp.stockMerchants > 0)) {
-        if (opp.stockTraders > 0) {
-          opp.stockTraders -= 1;
-          relocatedPieces.push('trader');
-        } else if (opp.stockMerchants > 0) {
-          opp.stockMerchants -= 1;
-          relocatedPieces.push('merchant');
-        }
-        bonusToPull -= 1;
-      }
-
-      const rDef = ROUTE_BY_ID[action.routeId];
-      const routeName = `${CITY_BY_ID[rDef.from].name}–${CITY_BY_ID[rDef.to].name}`;
-      pushLog(
-        st,
-        `${active.name} displaced ${opp.name}'s ${
-          victim.pieceType === 'merchant' ? 'Merchant disc' : 'Trader cube'
-        } on ${routeName} (paid ${requiredExtra} to Stock; ${opp.name} relocates ${
-          relocatedPieces.length
-        } piece${relocatedPieces.length === 1 ? '' : 's'})!`,
-        active.id,
-        'displace'
-      );
-
+      const pushed = getPlayerById(st, victim.ownerId);
+      const { pieces, fromSupply } = takeFreePieces(pushed, price);
+      pushLog(st, active, `pushed {their} ${pieceWord(victim.pieceType)} off ${roadName(routeId)}.`, { target: pushed });
       emitCutscene(st, {
-        kind: 'displaced',
-        actorPlayerId: active.id,
-        targetPlayerId: opp.id,
-        title: 'Route Space Displaced!',
-        subtitle: `${active.name} bumped ${opp.name} off ${routeName}`,
-        details: [
-          `${active.name} paid ${requiredExtra} piece${requiredExtra === 1 ? '' : 's'} to Stock.`,
-          `${opp.name} immediately places ${relocatedPieces.length} piece${
-            relocatedPieces.length === 1 ? '' : 's'
-          } (including ${relocatedPieces.length - 1} free from Stock) on adjacent routes!`,
-        ],
-        routeId: action.routeId,
+        kind: 'displaced', actorPlayerId: active.id, targetPlayerId: pushed.id, routeId, pushed: victim.pieceType, free: pieces.length,
       });
-
-      const allowedRoutes = getClosestRelocationRoutes(st, action.routeId);
-      if (allowedRoutes.length === 0) {
-        for (const pt of relocatedPieces) {
-          if (pt === 'merchant') opp.supplyMerchants += 1;
-          else opp.supplyTraders += 1;
-        }
-      } else {
-        st.pendingPrompt = {
-          kind: 'displace-relocate',
-          displacedPlayerId: opp.id,
-          displacerPlayerId: active.id,
-          originRouteId: action.routeId,
-          remainingPieces: relocatedPieces,
-          allowedRouteIds: allowedRoutes,
-        };
-      }
-      return st;
+      const allowedRouteIds = getClosestRelocationRoutes(st, routeId);
+      st.pendingPrompt = {
+        kind: 'displace-relocate',
+        displacedPlayerId: pushed.id,
+        displacerPlayerId: active.id,
+        originRouteId: routeId,
+        originSlotIndex: slotIndex,
+        remainingPieces: [victim.pieceType, ...pieces],
+        remainingIds: [victim.id ?? newPieceId(st), ...pieces.map(() => newPieceId(st))],
+        fromSupply,
+        pushedWaits: true,
+        allowedRouteIds,
+      };
+      if (allowedRouteIds.length === 0) returnFreePieces(st);
+      break;
     }
 
     case 'move-tradesmen': {
-      if (st.actionsRemaining < 1) throw new Error('No actions remaining this turn.');
-      const maxMoves = getPlayerLiberMax(active);
-      if (action.moves.length === 0 || action.moves.length > maxMoves) {
-        throw new Error(`You may move between 1 and ${maxMoves} tradesmen.`);
-      }
-      const pickedKeys = new Set<string>();
-      const movedPieces: PieceType[] = [];
-
-      // Validate & lift all source pieces first so swaps/chains work cleanly
-      for (const mv of action.moves) {
-        const key = `${mv.fromRouteId}:${mv.fromSlotIndex}`;
-        if (pickedKeys.has(key)) throw new Error('Cannot move the same piece twice.');
-        pickedKeys.add(key);
-        const src = st.routeSpaces[mv.fromRouteId]?.[mv.fromSlotIndex];
-        if (!src || src.ownerId !== active.id) {
-          throw new Error('You may only move your own tradesmen.');
-        }
-        movedPieces.push(src.pieceType);
-        st.routeSpaces[mv.fromRouteId][mv.fromSlotIndex] = null;
-      }
-
-      // Drop pieces into destination empty spaces
-      for (let i = 0; i < action.moves.length; i++) {
-        const mv = action.moves[i];
-        const dstArr = st.routeSpaces[mv.toRouteId];
-        if (!dstArr || mv.toSlotIndex < 0 || mv.toSlotIndex >= dstArr.length) {
-          throw new Error('Invalid destination route space.');
-        }
-        if (dstArr[mv.toSlotIndex] !== null) {
-          throw new Error('Destination space must be empty.');
-        }
-        dstArr[mv.toSlotIndex] = { ownerId: active.id, pieceType: movedPieces[i] };
-      }
-
-      st.actionsRemaining -= 1;
-      pushLog(
-        st,
-        `${active.name} moved ${action.moves.length} tradesman${
-          action.moves.length === 1 ? '' : 's'
-        } across trade routes (Liber Sophiae).`,
-        active.id,
-        'info'
-      );
-      return st;
+      const most = getPlayerLiberMax(active);
+      if (action.moves.length === 0 || action.moves.length > most) throw new Error(`You may move 1 to ${most} pieces.`);
+      const moved = movePieces(st, action.moves, (piece) => piece.ownerId === active.id, 'You can only move your own pieces.');
+      pushLog(st, active, `moved ${moved.length === 1 ? `a ${pieceWord(moved[0].pieceType)}` : `${moved.length} pieces`} to ${roadsOf(action.moves)}.`);
+      break;
     }
 
     case 'income': {
-      if (st.actionsRemaining < 1) throw new Error('No actions remaining this turn.');
-      const totalRequested = action.traders + action.merchants;
-      if (totalRequested <= 0) throw new Error('Choose at least 1 piece to hire from Stock.');
-      const maxHire = getPlayerBursaMax(active);
-      if (totalRequested > maxHire) {
-        throw new Error(`Your Bursa allows hiring at most ${maxHire} pieces per action.`);
-      }
-      if (action.traders > active.stockTraders || action.merchants > active.stockMerchants) {
-        throw new Error('Not enough pieces in General Stock.');
-      }
-
-      active.stockTraders -= action.traders;
-      active.stockMerchants -= action.merchants;
-      active.supplyTraders += action.traders;
-      active.supplyMerchants += action.merchants;
-      st.actionsRemaining -= 1;
-
-      const parts: string[] = [];
-      if (action.traders > 0) parts.push(`${action.traders} Trader${action.traders === 1 ? '' : 's'}`);
-      if (action.merchants > 0) {
-        parts.push(`${action.merchants} Merchant${action.merchants === 1 ? '' : 's'}`);
-      }
-      pushLog(
-        st,
-        `${active.name} took Income (Bursa): hired ${parts.join(' & ')} from Stock into Supply.`,
-        active.id,
-        'info'
-      );
-      return st;
+      const { traders, merchants } = action;
+      const most = getPlayerBursaMax(active);
+      if (traders < 0 || merchants < 0 || traders + merchants < 1) throw new Error('Take at least one piece.');
+      if (traders + merchants > most) throw new Error(`You may take ${most} pieces with one Income.`);
+      if (traders > active.stockTraders || merchants > active.stockMerchants) throw new Error('There are not so many in your stock.');
+      active.stockTraders -= traders;
+      active.stockMerchants -= merchants;
+      active.supplyTraders += traders;
+      active.supplyMerchants += merchants;
+      pushLog(st, active, `took ${listNames([traders && plural(traders, 'cube'), merchants && plural(merchants, 'disc')].filter((x) => typeof x === 'string'))} with Income.`);
+      break;
     }
 
     case 'claim-route': {
-      if (st.actionsRemaining < 1) throw new Error('No actions remaining this turn.');
-      if (!isRouteCompleteForPlayer(st, action.routeId, active.id)) {
-        throw new Error('Every space on this route must be occupied by your tradesmen.');
+      const { routeId } = action;
+      if (!isRouteCompleteForPlayer(st, routeId, active.id)) throw new Error('A road is yours when your pieces are in all of its houses.');
+      const pieces = st.routeSpaces[routeId].map((piece) => piece!);
+      st.routeSpaces[routeId] = pieces.map(() => null);
+      pushLog(st, active, `claimed ${roadName(routeId)}.`);
+
+      const rulers: { playerId: string; cityId: string }[] = [];
+      for (const cityId of [ROUTE_BY_ID[routeId].from, ROUTE_BY_ID[routeId].to]) {
+        const ruler = getCityController(st, cityId);
+        if (!ruler) continue;
+        rulers.push({ playerId: ruler, cityId });
+        givePoints(st, getPlayerById(st, ruler), 1, `for ruling ${cityName(cityId)}`);
       }
 
-      const route = ROUTE_BY_ID[action.routeId];
-      const rSlots = st.routeSpaces[action.routeId];
-      const routePieces: PieceType[] = rSlots.map((s) => s!.pieceType);
-
-      // Clear route immediately
-      st.routeSpaces[action.routeId] = rSlots.map(() => null);
-      st.actionsRemaining -= 1;
-
-      // Step A: Adjacent City Control Bonus (+1 PP per endpoint to whoever currently controls it!)
-      for (const cid of [route.from, route.to]) {
-        const controllerId = getCityController(st, cid);
-        if (controllerId) {
-          const ctrlPlayer = getPlayerById(st, controllerId);
-          pushLog(
-            st,
-            `${ctrlPlayer.name} scored +1 PP for controlling ${CITY_BY_ID[cid].name} (adjacent to claimed route)!`,
-            ctrlPlayer.id,
-            'score'
-          );
-          if (awardVp(st, controllerId, 1)) {
-            // Return route pieces to stock on immediate game-over
-            for (const pt of routePieces) {
-              if (pt === 'merchant') active.stockMerchants += 1;
-              else active.stockTraders += 1;
-            }
-            return st;
-          }
-        }
-      }
-
-      // Step B: Claim Bonus Marker on this route if present
-      const marker = st.routeBonusMarkers[action.routeId];
+      const marker = st.routeBonusMarkers[routeId];
       if (marker) {
-        st.routeBonusMarkers[action.routeId] = null;
+        // A new one has to be drawn for it. If there is none, the game ends with this claim.
+        if (markersLeft(st) === 0) st.endAfterClaim ??= 'markers';
+        st.routeBonusMarkers[routeId] = null;
         active.bonusMarkers.push({ ...marker, used: false });
         st.pendingBonusReplacements += 1;
-        pushLog(
-          st,
-          `${active.name} claimed Bonus Marker: ${BONUS_MARKER_META[marker.kind].title}!`,
-          active.id,
-          'bonus'
-        );
+        pushLog(st, active, `took the marker “${BONUS_MARKER_META[marker.kind].title}”.`);
       }
 
-      // Step C: Explicit reward prompt (Office, Upgrade, Coellen, or None)
       st.pendingPrompt = {
         kind: 'claim-route-reward',
         playerId: active.id,
-        routeId: action.routeId,
-        routePieces,
+        routeId,
+        routePieces: pieces.map((piece) => piece.pieceType),
+        routePieceIds: pieces.map((piece) => piece.id ?? newPieceId(st)),
         claimedBonusMarker: marker ? { ...marker } : null,
+        rulers,
       };
-      return st;
-    }
-
-    case 'use-bonus-marker': {
-      const mIdx = active.bonusMarkers.findIndex((m) => m.id === action.markerId && !m.used);
-      if (mIdx === -1) throw new Error('Bonus Marker not found or already used.');
-      const marker = active.bonusMarkers[mIdx];
-
-      switch (marker.kind) {
-        case 'actions-3': {
-          marker.used = true;
-          st.actionsRemaining += 3;
-          st.actionsMaxThisTurn += 3;
-          pushLog(st, `${active.name} spent +3 Actions Bonus Marker!`, active.id, 'bonus');
-          return st;
-        }
-        case 'actions-4': {
-          marker.used = true;
-          st.actionsRemaining += 4;
-          st.actionsMaxThisTurn += 4;
-          pushLog(st, `${active.name} spent +4 Actions Bonus Marker!`, active.id, 'bonus');
-          return st;
-        }
-        case 'develop': {
-          if (!action.upgradeTrack) throw new Error('Choose an ability track to develop.');
-          const summary = upgradePlayerTrack(st, active, action.upgradeTrack);
-          marker.used = true;
-          pushLog(
-            st,
-            `${active.name} spent Develop Ability Bonus Marker: ${summary}!`,
-            active.id,
-            'bonus'
-          );
-          return st;
-        }
-        case 'extra-post': {
-          if (!action.cityId || !CITY_BY_ID[action.cityId]) {
-            throw new Error('Choose a city for your Additional Trading Post.');
-          }
-          const pt: PieceType = action.pieceType ?? (active.supplyTraders > 0 ? 'trader' : 'merchant');
-          if (pt === 'trader') {
-            if (active.supplyTraders < 1) throw new Error('Need 1 Trader in Supply.');
-            active.supplyTraders -= 1;
-          } else {
-            if (active.supplyMerchants < 1) throw new Error('Need 1 Merchant in Supply.');
-            active.supplyMerchants -= 1;
-          }
-          st.cityAnnexes[action.cityId].push({
-            ownerId: active.id,
-            pieceType: pt,
-            markerId: marker.id,
-          });
-          marker.used = true;
-          pushLog(
-            st,
-            `${active.name} spent Additional Trading Post Bonus Marker to annex ${
-              CITY_BY_ID[action.cityId].name
-            }!`,
-            active.id,
-            'bonus'
-          );
-          checkEastWestConnection(st, active.id);
-          return st;
-        }
-        case 'exchange-offices': {
-          if (!action.cityId || action.swapLeftIndex === undefined) {
-            throw new Error('Choose a city and two adjacent occupied offices to swap.');
-          }
-          const offices = st.cityOffices[action.cityId];
-          if (!offices) throw new Error('Unknown city.');
-          const i = action.swapLeftIndex;
-          if (i < 0 || i + 1 >= offices.length || !offices[i] || !offices[i + 1]) {
-            throw new Error('Both adjacent offices must be occupied to exchange.');
-          }
-          const leftOcc = offices[i]!;
-          const rightOcc = offices[i + 1]!;
-          if (leftOcc.ownerId !== active.id && rightOcc.ownerId !== active.id) {
-            throw new Error('One of the swapped offices should belong to you.');
-          }
-          offices[i] = rightOcc;
-          offices[i + 1] = leftOcc;
-          marker.used = true;
-          pushLog(
-            st,
-            `${active.name} spent Exchange Offices Bonus Marker in ${
-              CITY_BY_ID[action.cityId].name
-            } (swapped slots ${i + 1} & ${i + 2})!`,
-            active.id,
-            'bonus'
-          );
-          return st;
-        }
-        case 'move-3': {
-          const moves = action.opponentMoves ?? [];
-          if (moves.length === 0 || moves.length > 3) {
-            throw new Error("Select 1 to 3 opponents' tradesmen on routes to move.");
-          }
-          const picked = new Set<string>();
-          const lifted: Array<{ ownerId: string; pieceType: PieceType }> = [];
-          for (const mv of moves) {
-            const key = `${mv.fromRouteId}:${mv.fromSlotIndex}`;
-            if (picked.has(key)) throw new Error('Cannot move the same piece twice.');
-            picked.add(key);
-            const src = st.routeSpaces[mv.fromRouteId]?.[mv.fromSlotIndex];
-            if (!src || src.ownerId === active.id) {
-              throw new Error("You can only move opponents' tradesmen with this Bonus Marker.");
-            }
-            lifted.push({ ...src });
-            st.routeSpaces[mv.fromRouteId][mv.fromSlotIndex] = null;
-          }
-          for (let i = 0; i < moves.length; i++) {
-            const mv = moves[i];
-            const dst = st.routeSpaces[mv.toRouteId];
-            if (!dst || mv.toSlotIndex < 0 || mv.toSlotIndex >= dst.length) {
-              throw new Error('Invalid destination space.');
-            }
-            if (dst[mv.toSlotIndex] !== null) {
-              throw new Error('Destination space must be empty.');
-            }
-            dst[mv.toSlotIndex] = lifted[i];
-          }
-          marker.used = true;
-          pushLog(
-            st,
-            `${active.name} spent Move 3 Opponents' Tradesmen Bonus Marker (${moves.length} relocated)!`,
-            active.id,
-            'bonus'
-          );
-          return st;
-        }
-      }
-      return st;
-    }
-
-    case 'end-turn': {
-      advanceTurn(st);
-      return st;
+      break;
     }
 
     default:
-      throw new Error(`Unhandled action: ${(action as HansaAction).type}`);
+      throw new Error('That is not possible now.');
   }
+  st.actionsRemaining -= 1;
+  return st;
 }

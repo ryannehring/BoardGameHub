@@ -268,7 +268,7 @@ describe('Pax Pamir table', () => {
     const beforeLen = state.log.length;
     state = apply(state, { type: 'purchase', row: 0, col: 0 });
     const added = state.log.slice(0, state.log.length - beforeLen);
-    const suitLines = added.filter((line) => /favored/i.test(line));
+    const suitLines = added.filter((line) => /favored/i.test(String(line)));
     expect(suitLines).toHaveLength(1);
     expect(suitLines[0]).toContain('Military');
   });

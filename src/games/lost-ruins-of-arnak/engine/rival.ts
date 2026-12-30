@@ -1,9 +1,8 @@
 import { cardDef } from '../data/cards';
-import { RIVAL_TILES, SITE_SLOTS, SITE_TILES, boardSide, researchSpace, rivalTile } from '../data/board';
+import { RIVAL_TILES, SITE_SLOTS, boardSide, researchSpace, rivalTile } from '../data/board';
 import type { ArnakState, Effect, Res } from '../types';
-import { addLog, artifactSlots, emitCutscene, freeSpaces, isDiscovered, itemSlots, shuffle, siteEffect, siteName } from './core';
-
-const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+import { addLog, artifactSlots, emitCutscene, freeSpaces, guardianDef, isDiscovered, itemSlots, newArchaeologist, researchPoints, shuffle, siteEffect } from './core';
+import { theCard, theSite } from './words';
 
 /** Build (first round) or reshuffle the rival's action stack. */
 export function rivalSetupRound(state: ArnakState, first: boolean): void {
@@ -59,9 +58,8 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
       const s = stacks.length === 2 ? (dir === 'left' ? 1 : 2) : stacks[0];
       state.board.templeStacks[s] -= 1;
       r.templeTiles.push(6);
-      const summary = 'The rival takes a 6-point temple tile.';
-      addLog(state, -1, summary);
-      emitCutscene(state, { kind: 'temple', player: -1, templePoints: 6, summary });
+      addLog(state, -1, 'The rival took a temple tile worth 6 points.');
+      emitCutscene(state, { kind: 'temple', player: -1, templePoints: 6 });
     }
   } else {
     const side = boardSide(state);
@@ -71,12 +69,13 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
     if (dest === 'temple') {
       r.templeOrder = state.board.templeArrivals++;
       state.board.lostTempleBonus.shift();
-      addLog(state, -1, 'The rival reaches the Lost Temple!');
+      addLog(state, -1, 'The rival reached the Lost Temple.');
+      emitCutscene(state, { kind: 'lost_temple', player: -1, place: r.templeOrder, templePoints: researchPoints(dest, 'glass', r.templeOrder, side) });
     } else {
-      addLog(state, -1, `The rival advances its magnifying glass to row ${researchSpace(side, dest).row}.`);
+      addLog(state, -1, `The rival moved its magnifying glass up to row ${researchSpace(side, dest).row}.`);
       if (state.board.researchBonus[dest]) {
         delete state.board.researchBonus[dest];
-        addLog(state, -1, 'The rival removes a research bonus tile.');
+        addLog(state, -1, 'The rival took a bonus tile away.');
       }
       // Snake Temple top row: several tiles, so the decision arrow picks the one that goes.
       const rowTiles = state.board.rowBonus ?? [];
@@ -85,13 +84,13 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
         : undefined;
       if (slot !== undefined) {
         rowTiles[slot] = null;
-        addLog(state, -1, 'The rival removes a research bonus tile.');
+        addLog(state, -1, 'The rival took a bonus tile away.');
       }
       // Snake Temple rescue space: the top survivor, on top of any assistant from the supply board.
       if (researchSpace(side, dest).idol && state.board.rescueStack?.length) {
         state.board.rescueStack.shift();
         r.assistantsTaken += 1;
-        addLog(state, -1, 'The rival rescues the top assistant from the research track.');
+        addLog(state, -1, 'The rival took an assistant from the research track.');
       }
     }
   }
@@ -103,7 +102,7 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
       const pick = pickByArrow(candidates, (x) => x.i, dir)!;
       pick.s.shift();
       r.assistantsTaken += 1;
-      addLog(state, -1, 'The rival removes an assistant from the supply board.');
+      addLog(state, -1, 'The rival took an assistant away.');
     }
   }
 }
@@ -125,37 +124,41 @@ export function rivalTakeTurn(state: ArnakState): void {
   switch (tile.action) {
     case 'dig': {
       if (rivalPlaced(state) >= 6) {
-        addLog(state, -1, 'The rival has no archaeologists left.');
+        addLog(state, -1, 'The rival had no archaeologist left to send.');
         return;
       }
       const res = tile.resource!;
       const candidates = state.board.sites.filter((s) => isDiscovered(s) && freeSpaces(s).length > 0 && effectOffers(siteEffect(s), res));
       if (!candidates.length) {
-        addLog(state, -1, `The rival finds no free site offering ${res}s.`);
+        addLog(state, -1, `The rival found no free site with ${res === 'compass' ? 'compasses' : `${res}s`}.`);
         return;
       }
       const topRow = Math.max(...candidates.map((s) => SITE_SLOTS[s.index].row));
       const site = pickByArrow(candidates.filter((s) => SITE_SLOTS[s.index].row === topRow), (s) => SITE_SLOTS[s.index].col, dir)!;
-      site.spaces[freeSpaces(site)[0]] = { player: -1 };
-      addLog(state, -1, `The rival digs at ${siteName(site)} to deny you ${res}s.`);
+      site.spaces[freeSpaces(site)[0]] = newArchaeologist(state, -1);
+      addLog(state, -1, `The rival went to ${theSite(site)} and took a space there.`);
       return;
     }
     case 'discover': {
       const spec = tile.discover![round - 1];
       if (!spec || spec.level === 0) {
-        addLog(state, -1, `The rival does nothing this turn (round ${ROMAN[round - 1]}).`);
+        addLog(state, -1, 'The rival rested.');
         return;
       }
-      if (rivalPlaced(state) >= 6 || !state.board.siteStacks[spec.level].length) return;
+      if (rivalPlaced(state) >= 6) {
+        addLog(state, -1, 'The rival had no archaeologist left to send.');
+        return;
+      }
       const open = state.board.sites.filter((s) => s.level === spec.level && !isDiscovered(s));
-      if (!open.length) {
-        addLog(state, -1, 'The rival finds no undiscovered site.');
+      if (!open.length || !state.board.siteStacks[spec.level].length) {
+        addLog(state, -1, 'The rival found nothing new to discover.');
         return;
       }
       const bottomRow = Math.min(...open.map((s) => SITE_SLOTS[s.index].row));
       const site = pickByArrow(open.filter((s) => SITE_SLOTS[s.index].row === bottomRow), (s) => SITE_SLOTS[s.index].col, dir)!;
-      site.spaces[0] = { player: -1 };
-      const [up, down] = site.idols;
+      site.spaces[0] = newArchaeologist(state, -1);
+      const idols = site.idols;
+      const [up, down] = idols;
       site.idols = [];
       if (up) {
         if (r.idolsUnique.includes(up)) r.idolsDupes += 1;
@@ -164,16 +167,17 @@ export function rivalTakeTurn(state: ArnakState): void {
       if (down) r.idolsDupes += 1;
       site.tile = state.board.siteStacks[spec.level].shift()!;
       if (spec.guardian) site.guardian = state.board.guardianStack.shift() ?? null;
-      const t = SITE_TILES.find((x) => x.id === site.tile);
-      const summary = `The rival discovers a level-${spec.level} site${spec.guardian ? ' and awakens a guardian' : ''}${t ? '' : ''}.`;
-      addLog(state, -1, summary);
+      addLog(state, -1, `The rival discovered a level-${spec.level} site.`);
+      addLog(state, -1, `The rival got ${idols.length === 1 ? '1 idol' : `${idols.length} idols`}.`);
+      if (site.guardian) addLog(state, -1, `The ${guardianDef(site.guardian).name} woke up.`);
       emitCutscene(state, {
         kind: site.guardian ? 'guardian_awaken' : 'discover',
         player: -1,
         siteIdx: site.index,
         level: spec.level,
+        tile: site.tile,
+        idols,
         ...(site.guardian ? { guardianId: site.guardian } : {}),
-        summary,
       });
       return;
     }
@@ -187,12 +191,12 @@ export function rivalTakeTurn(state: ArnakState): void {
       const cid = state.board.cardRow[slot]!;
       state.board.cardRow[slot] = null;
       r.cards.push(cid);
-      addLog(state, -1, `The rival takes the ${cardDef(cid).name}.`);
+      addLog(state, -1, `The rival took ${theCard(cid)}.`);
       return;
     }
     case 'research': {
       if (tile.color === 'green' && roundV) {
-        addLog(state, -1, 'The rival rests (round V).');
+        addLog(state, -1, 'The rival rested.');
         return;
       }
       rivalResearch(state, true);
@@ -200,7 +204,7 @@ export function rivalTakeTurn(state: ArnakState): void {
     }
     case 'guardian': {
       if (tile.color === 'green' && roundV) {
-        addLog(state, -1, 'The rival rests (round V).');
+        addLog(state, -1, 'The rival rested.');
         return;
       }
       const sites = state.board.sites.filter((s) => s.guardian && s.spaces.some((o) => o?.player === -1));
@@ -210,15 +214,8 @@ export function rivalTakeTurn(state: ArnakState): void {
         const guardianId = site.guardian!;
         r.guardians.push(guardianId);
         site.guardian = null;
-        const summary = `The rival overcomes the guardian at ${siteName(site)}.`;
-        addLog(state, -1, summary);
-        emitCutscene(state, {
-          kind: 'guardian_defeat',
-          player: -1,
-          siteIdx: site.index,
-          guardianId,
-          summary,
-        });
+        addLog(state, -1, `The rival overcame the ${guardianDef(guardianId).name}.`);
+        emitCutscene(state, { kind: 'guardian_defeat', player: -1, siteIdx: site.index, guardianId });
         return;
       }
       rivalResearch(state, false);

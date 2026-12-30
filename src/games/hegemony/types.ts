@@ -1,5 +1,8 @@
 export type RoleId = 'working' | 'middle' | 'capitalist' | 'state';
 
+/** The classes with cubes in the voting bag. */
+export type CivicRole = 'working' | 'middle' | 'capitalist';
+
 export type PolicyId =
   | 'fiscal'
   | 'labor'
@@ -113,7 +116,6 @@ export interface HegemonyCard {
   id: string;
   role: RoleId;
   title: string;
-  subtitle: string;
   effectText: string;
   effects: HegemonyCardEffect[];
 }
@@ -138,8 +140,8 @@ export interface StateEventCard {
   actionCostMoney: number;
   actionCostGood?: { good: MarketGoodType; qty: number };
   rewardVp: number;
-  rewardLegitimacy: Partial<Record<'working' | 'middle' | 'capitalist', number>>;
-  penaltyLegitimacy: Partial<Record<'working' | 'middle' | 'capitalist', number>>;
+  rewardLegitimacy: Partial<Record<CivicRole, number>>;
+  penaltyLegitimacy: Partial<Record<CivicRole, number>>;
   penaltyMoney?: number;
 }
 
@@ -174,6 +176,8 @@ export interface HegemonyPlayer {
   id: RoleId;
   name: string;
   isAi: boolean;
+  /** The computer plays for a person whose device is gone. */
+  standIn?: boolean;
   vp: number;
   /** Cash on hand (Working Income / Middle Income / Capitalist Capital / State Treasury) */
   money: number;
@@ -184,7 +188,7 @@ export interface HegemonyPlayer {
   /** Capitalist Wealth Track highest space reached (0..15) */
   wealthTrackPos: number;
   /** State Legitimacy (1..10) for each social class */
-  legitimacy: Record<'working' | 'middle' | 'capitalist', number>;
+  legitimacy: Record<CivicRole, number>;
   /** Working Class Trade Unions formed by industry */
   unions: Industry[];
   /** Number of active 50₻ Loans */
@@ -221,7 +225,7 @@ export interface ElectionState {
   /** Each player's stance on this bill */
   stances: Record<RoleId, 'favor' | 'against'>;
   /** 5 cubes drawn from the voting bag */
-  drawnCubes: ('working' | 'middle' | 'capitalist')[];
+  drawnCubes: CivicRole[];
   /** Additional Influence spent by players during this election */
   influenceBids: Partial<Record<RoleId, number>>;
   /** Players who have confirmed their Influence bid */
@@ -230,17 +234,86 @@ export interface ElectionState {
   immediate: boolean;
 }
 
-export interface RoundSummaryLine {
-  role: RoleId | 'system';
-  text: string;
+/** What a vote came to. */
+export interface VoteResult {
+  policyId: PolicyId;
+  from: PolicySection;
+  to: PolicySection;
+  cubes: CivicRole[];
+  stances: Record<RoleId, 'favor' | 'against'>;
+  influence: Partial<Record<RoleId, number>>;
+  favor: number;
+  against: number;
+  passed: boolean;
+  /** Only after a tie: whether the one who proposed it paid 1 Influence to win it. */
+  tie?: 'won' | 'lost';
+  points: Partial<Record<RoleId, number>>;
 }
 
+/** The end of a round in numbers, for one class. */
+export interface ClassLedger {
+  /** All the money of the class; for the Capitalists income and savings together. */
+  before: number;
+  after: number;
+  wagesIn: number;
+  wagesOut: number;
+  /** Food the class sold to others, and what it paid for its own. */
+  foodSold: number;
+  foodBought: number;
+  /** Taxes the class paid; for the State what came in. */
+  taxes: number;
+  /** New loans of 50 each. */
+  loans: number;
+  /** Influence from trade unions. */
+  unions: number;
+  eaten: number;
+  fromStore: number;
+  goods: Array<{ good: GoodType; made: number; lost: number }>;
+  /** Companies that made nothing. */
+  onStrike: string[];
+  noWorkers: string[];
+}
+
+/** The points of one class at the end of a round, with what they came from. */
+export interface ClassScore {
+  gained: number;
+  total: number;
+  unions?: number;
+  shops?: number;
+  prosperity?: number;
+  prosperityUp?: boolean;
+  saved?: number;
+  step?: number;
+  newSteps?: number;
+  trust?: Record<CivicRole, number>;
+  missedEvents?: string[];
+  agendaPoints?: number;
+}
+
+/**
+ * Something the whole table should see. In `text`, `{working}` stands for whoever leads that class and
+ * `{working's}` for what is theirs, so that every device can say "you" and "your".
+ */
 export interface HegemonyCutsceneEvent {
   seq: number;
-  kind: 'election' | 'strike' | 'demonstration' | 'union';
+  kind: 'election' | 'strike' | 'demonstration' | 'union' | 'crisis' | 'production' | 'scoring';
   role: RoleId;
   round: number;
   summary: string;
+  companies?: Array<{ name: string; image: string }>;
+  industry?: Industry;
+  vote?: VoteResult;
+  ledger?: Partial<Record<RoleId, ClassLedger>>;
+  scores?: Partial<Record<RoleId, ClassScore>>;
+}
+
+/** One line of the story of the match. `text` uses the same `{working}` as a scene does. */
+export interface LogEntry {
+  id: number;
+  round: number;
+  /** Whose move it was; null for what nobody did by choice, such as a loan or the result of a vote. */
+  role: RoleId | null;
+  text: string;
 }
 
 export interface HegemonyState {
@@ -254,6 +327,8 @@ export interface HegemonyState {
   actionTurn: number;
   /** Active role index within `turnOrder` */
   activeRoleIndex: number;
+  /** The main action of this turn is done, and the free action is still open. */
+  mainDone?: boolean;
   turnOrder: RoleId[];
   players: Record<RoleId, HegemonyPlayer>;
   /** Active policies (1..7) */
@@ -301,32 +376,51 @@ export interface HegemonyState {
   proposedBills: ProposedBill[];
   /** Active interactive Election (immediate or Elections Phase) */
   activeElection: ElectionState | null;
-  /** Last Production/Scoring ledger lines for clear tabletop readability */
-  lastPhaseSummary: RoundSummaryLine[];
-  /** Chronicle log */
-  log: string[];
+  /** The story of the match, newest first. Older matches have plain strings. */
+  log: Array<string | LogEntry>;
   cutsceneSeq?: number;
-  lastCutscene?: HegemonyCutsceneEvent | null;
+  /** The latest scenes, oldest first, so that two in a row are both seen. */
+  cutscenes?: HegemonyCutsceneEvent[];
   winnerRole: RoleId | null;
-  finalBreakdown: Record<RoleId, { baseVp: number; policyVp: number; assetVp: number; loanPenalty: number; total: number }> | null;
+  finalBreakdown: Record<RoleId, FinalPoints> | null;
 }
+
+export interface FinalPoints {
+  baseVp: number;
+  policyVp: number;
+  /** Goods and money left over, together and one by one. */
+  assetVp: number;
+  goodsVp?: number;
+  moneyVp?: number;
+  loanPenalty: number;
+  total: number;
+}
+
+export type BuySource = 'capitalist' | 'middle' | 'public' | 'foreign';
 
 export type BasicActionPayload =
   | { kind: 'propose_bill'; policyId: PolicyId; target: PolicySection; immediateVote?: boolean }
   | { kind: 'assign_workers'; assignments: Array<{ workerId: string; companyUid: string; asBonus?: boolean }> }
   | { kind: 'form_union'; industry: Industry }
-  | { kind: 'buy_goods'; good: MarketGoodType; source: 'capitalist' | 'middle' | 'public' | 'foreign'; qty: number }
-  | { kind: 'strike'; companyUid: string }
+  | {
+      kind: 'buy_goods';
+      good: MarketGoodType;
+      source: BuySource;
+      qty: number;
+      /** The same good from another seller. */
+      second?: { source: BuySource; qty: number };
+    }
+  | { kind: 'strike'; companyUid: string; secondUid?: string }
   | { kind: 'demonstration' }
   | { kind: 'political_pressure' }
   | { kind: 'build_company'; defId: string }
   | { kind: 'sell_company'; companyUid: string }
-  | { kind: 'export_goods'; good: MarketGoodType }
+  | { kind: 'export_goods'; good: MarketGoodType; more?: MarketGoodType[] }
   | { kind: 'business_deal'; dealId: string }
   | { kind: 'lobby' }
   | { kind: 'extra_shift'; companyUid: string }
   | { kind: 'state_event'; eventId: string }
-  | { kind: 'meet_mps'; targetRole: 'working' | 'middle' | 'capitalist' }
+  | { kind: 'meet_mps'; targetRole: CivicRole }
   | { kind: 'extra_tax' }
   | { kind: 'campaign' };
 

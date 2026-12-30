@@ -17,18 +17,18 @@ function playAllAi(edition: EditionMode, players: number, seed: number, maxSteps
       s = applyAction(s, { type: 'START_NEXT_RACE' });
       continue;
     }
-    let step: ReturnType<typeof runSingleAiStep>;
+    let next: ReturnType<typeof runSingleAiStep>;
     try {
-      step = runSingleAiStep(s);
+      next = runSingleAiStep(s);
     } catch (e) {
       return { state: s, error: (e as Error).message, stalled: false };
     }
-    if (!step) {
-      // The app's runner would wait forever if an AI seat owes a decision but cannot act.
+    if (!next) {
+      // The app would wait forever if an AI seat owes a decision but cannot act.
       const stalled = getActiveActors(s).some((id) => getPlayer(s, id)?.isAi);
       return { state: s, error: null, stalled };
     }
-    s = step.nextState;
+    s = next;
   }
   return { state: s, error: null, stalled: false };
 }
@@ -49,21 +49,12 @@ describe('Magical Athlete all-AI self-play', () => {
     expect(out.state.phase).toBe('game_over');
   });
 
-  it('plays 90 tournaments across editions and table sizes without throwing or stalling', () => {
-    const problems: string[] = [];
-    for (const edition of ['combined', 'original', 'second_wind'] as EditionMode[]) {
-      for (let players = 2; players <= 6; players += 1) {
-        for (let seed = 1; seed <= 6; seed += 1) {
-          const out = playAllAi(edition, players, seed);
-          const tag = `${edition} ${players}p seed ${seed}`;
-          if (out.error) problems.push(`${tag}: threw ${out.error}`);
-          else if (out.stalled) problems.push(`${tag}: AI stalled`);
-          else if (out.state.phase !== 'game_over') {
-            problems.push(`${tag}: never finished (race ${out.state.raceNumber})`);
-          }
-        }
-      }
+  it.each(
+    (['combined', 'original', 'second_wind'] as EditionMode[]).flatMap((edition) => [2, 3, 4, 5, 6].map((players) => [edition, players] as const))
+  )('%s with %i players: six tournaments finish without an error or a computer player that stands still', (edition, players) => {
+    for (let seed = 1; seed <= 6; seed += 1) {
+      const out = playAllAi(edition, players, seed);
+      expect({ seed, error: out.error, stalled: out.stalled, phase: out.state.phase }).toEqual({ seed, error: null, stalled: false, phase: 'game_over' });
     }
-    expect(problems).toEqual([]);
-  }, 120000);
+  }, 60000);
 });

@@ -50,7 +50,8 @@ export function hopTravelMs(stepMs: number): number {
 /**
  * Sequential queue of beats left to replay: any steps still waiting (`pending`), then each new leg
  * in chronological order with a short `pause` between distinct movements. Anything the legs don't
- * explain is hopped along the track afterwards.
+ * explain for live racers is hopped along the track afterwards.
+ * A racer that is out still walks the legs it took to where it went out (e.g. thrown out at the finish).
  */
 export function planHops(
   drawn: ReadonlyMap<string, number>,
@@ -58,10 +59,9 @@ export function planHops(
   legs: readonly MoveLeg[] = [],
   pending: readonly HopStep[] = []
 ): HopStep[] {
-  const liveIds = new Set(racers.filter((r) => !r.eliminated).map((r) => r.instanceId));
+  const knownIds = new Set(racers.map((r) => r.instanceId));
   const cur = new Map<string, number>();
   for (const r of racers) {
-    if (r.eliminated) continue;
     const at = drawn.get(r.instanceId);
     if (at !== undefined) cur.set(r.instanceId, at);
   }
@@ -73,12 +73,11 @@ export function planHops(
       if (steps.length > 0 && steps[steps.length - 1].kind !== 'pause') steps.push(step);
       continue;
     }
-    if (!liveIds.has(step.instanceId) || !cur.has(step.instanceId)) continue;
+    if (!knownIds.has(step.instanceId) || !cur.has(step.instanceId)) continue;
     steps.push(step);
     cur.set(step.instanceId, step.space);
     lastMoverId = step.instanceId;
   }
-  // Drop a dangling trailing pause if the racer after it was eliminated.
   while (steps.length > 0 && steps[steps.length - 1].kind === 'pause') steps.pop();
 
   const insertPauseIfNeeded = (isTubeFollowup: boolean) => {
@@ -95,7 +94,7 @@ export function planHops(
   };
 
   for (const leg of legs) {
-    if (!liveIds.has(leg.instanceId) || !cur.has(leg.instanceId)) continue;
+    if (!knownIds.has(leg.instanceId) || !cur.has(leg.instanceId)) continue;
     const at = cur.get(leg.instanceId)!;
     if (at === leg.from && leg.from === leg.to) continue;
     const isTubeFollowup = Boolean(leg.tube && lastMoverId === leg.instanceId && at === leg.from);
@@ -171,8 +170,7 @@ function nextMoverId(queue: readonly HopStep[]): string | null {
 
 /**
  * Replays racer moves space by space, in sequence with a short pause between distinct movements.
- * Returns the current frame (null when nothing is moving) and `busy`, which the AI runner waits
- * on so every move is seen before the next one starts.
+ * Returns the current frame (null when nothing is moving), `busy`, and the last drawn space per racer.
  * Disabled (or a new race / a fresh game) → racers are simply drawn where they are.
  *
  * Moves wait until `timing.holdMs` after the latest roll (tumble + pause): die first, then the move.
@@ -182,7 +180,7 @@ export function useRacerHops(
   state: MagicalAthleteState | null,
   enabled: boolean,
   timing: RollTiming
-): { frame: HopFrame | null; busy: boolean } {
+): { frame: HopFrame | null; busy: boolean; /** The space each racer was last drawn on. */ drawn: ReadonlyMap<string, number> } {
   const [frame, setFrame] = useState<HopFrame | null>(null);
   const drawnRef = useRef<Map<string, number>>(new Map());
   const hopCountRef = useRef<Record<string, number>>({});
@@ -219,31 +217,38 @@ export function useRacerHops(
     const lastLeg = trail?.[trail.length - 1]?.id ?? 0;
     const legs = (trail ?? []).filter((leg) => leg.id > seenLegRef.current);
     seenLegRef.current = lastLeg;
-    const live = (racers ?? []).filter((r) => !r.eliminated);
     if (!racers || !raceKey || !enabled || raceKey !== raceKeyRef.current) {
       raceKeyRef.current = raceKey;
       pendingRef.current = [];
       activeIdRef.current = null;
       runRef.current = { id: null, stepMs: timing.hopMs };
       rideRef.current = { tube: {}, until: 0 };
-      drawnRef.current = new Map(live.map((r) => [r.instanceId, r.space]));
+      drawnRef.current = new Map((racers ?? []).filter((r) => !r.eliminated).map((r) => [r.instanceId, r.space]));
       setFrame(null);
       return;
     }
 
-    const queue = planHops(drawnRef.current, live, legs, pendingRef.current);
+    const queue = planHops(drawnRef.current, racers, legs, pendingRef.current);
     pendingRef.current = queue;
-    // Racers that just joined are drawn where they are; eliminated ones drop out.
+    const finishingPrev = running ? activeIdRef.current : null;
+    const underWay = new Set<string>();
+    for (const step of queue) {
+      if (step.kind !== 'pause') underWay.add(step.instanceId);
+    }
+    if (finishingPrev) underWay.add(finishingPrev);
+
+    // Racers that just joined are drawn where they are; eliminated ones drop out after their last steps.
     const next = new Map<string, number>();
     const liveSpace = new Map<string, number>();
-    for (const r of live) {
-      next.set(r.instanceId, drawnRef.current.get(r.instanceId) ?? r.space);
-      liveSpace.set(r.instanceId, r.space);
+    for (const r of racers) {
+      if (!r.eliminated || underWay.has(r.instanceId)) {
+        next.set(r.instanceId, drawnRef.current.get(r.instanceId) ?? r.space);
+        if (!r.eliminated) liveSpace.set(r.instanceId, r.space);
+      }
     }
     drawnRef.current = next;
 
-    // Keep animating if there are steps in the queue OR if the last step is still playing out.
-    const finishingId = running && activeIdRef.current && next.has(activeIdRef.current) ? activeIdRef.current : null;
+    const finishingId = finishingPrev && next.has(finishingPrev) ? finishingPrev : null;
     if (queue.length === 0 && !finishingId) {
       activeIdRef.current = null;
       runRef.current = { id: null, stepMs: timing.hopMs };
@@ -346,5 +351,5 @@ export function useRacerHops(
     []
   );
 
-  return { frame, busy: frame !== null };
+  return { frame, busy: frame !== null, drawn: drawnRef.current };
 }

@@ -1,0 +1,35 @@
+/* A window to look something up: in the middle on a laptop, from below on a phone. */
+.si-game dialog.si-lookup {
+  box-sizing: border-box; width: calc(100% - 24px); max-width: 620px; max-height: 88vh; max-height: 88dvh; margin: auto; padding: 0; overflow: hidden;
+  border: 2px solid #9b8359; border-radius: 14px; background: #1d3430; color: #f4ebd4; font: 500 15px/1.45 var(--si-ui);
+}
+.si-lookup[open] { display: flex; flex-direction: column; }
+.si-lookup::backdrop { background: #061e22b8; }
+.si-lookup > header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 4px 16px; border-bottom: 1px solid #47605a; }
+.si-lookup h2 { margin: 0; font: 700 20px/1.2 var(--si-display); color: #f7dba5; }
+.si-lookup button { color: inherit; font-family: inherit; cursor: pointer; }
+.si-lookup > header button { display: grid; place-items: center; width: 46px; height: 44px; border: 0; background: none; }
+.si-lookup-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 18px; }
+.si-lookup section + section { margin-top: 12px; padding-top: 10px; border-top: 1px solid #47605a; }
+.si-lookup h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font: 700 17px/1.2 var(--si-display); color: #f7dba5; }
+.si-lookup h3 img { width: 20px; height: 20px; object-fit: contain; }
+.si-lookup section p { margin: 4px 0; }
+.si-lookup section ul { margin: 4px 0; padding-left: 18px; }
+.si-lookup section > button, .si-lookup-inv button { min-height: 40px; min-width: 44px; padding: 0 13px; border: 1px solid #9b8359; border-radius: 7px; background: #2b4a41; font-size: inherit; font-weight: 600; }
+.si-lookup-inv { display: grid; grid-template-columns: 128px 1fr; align-items: center; gap: 8px; min-height: 48px; }
+.si-lookup-inv > span:last-child { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* One place of the Invaders' track. */
+.si-inv-slot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 36px; padding: 1px 4px; border-radius: 4px; text-align: left; }
+.si-inv-slot > :is(img, i) { flex: none; width: 24px; height: 33px; border-radius: 2px; object-fit: cover; }
+.si-inv-slot > i { border: 1px dashed #8d744a; }
+.si-inv-slot > span { min-width: 0; }
+.si-inv-slot small { display: block; font-size: 12px; line-height: 1.1; opacity: .85; }
+.si-inv-slot b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.12; }
+.si-inv-slot[data-now='true'] { background: #7a2f1c; color: #fff1dc; box-shadow: inset 0 0 0 1px #f0a070; }
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .si-game dialog.si-lookup { width: 100%; max-width: 560px; margin: auto auto 0; border-bottom: 0; border-radius: 14px 14px 0 0; font-size: 14px; }
+  .si-lookup > header { padding-left: 14px; }
+  .si-lookup-body { padding: 10px 12px max(16px, env(safe-area-inset-bottom)); }
+}

@@ -1,137 +1,56 @@
 import React from 'react';
-import { CombatCutsceneModal } from '../../../hub/CombatCutsceneShell';
-import { COLOR_HEX, COLOR_NAME, ED_ASSETS, ETERNAL_BY_ID, suitColors } from '../data';
-import { cardImage, cardTitle, EVENT_BADGE, EventDetails, eventImage, SPECIAL_TEXT } from '../StagePanels';
-import type { Card, Color, EternalState, Face } from '../types';
-import type { EternalClashEvent } from '../viewHelpers';
+import { ZoomIn } from 'lucide-react';
+import { cardImage, cardName, COLOR_NAME, ED_ASSETS, ETERNAL_BY_ID, suitColors } from '../data';
+import type { Card, Color, Face, PlayerState } from '../types';
 
-export function WoodblockCard({
-  card,
-  face = 'a',
-  wild,
-  compact,
-  short,
-}: {
-  card: Card;
-  face?: Face;
-  wild?: boolean;
-  compact?: boolean;
-  /** Phone lanes: a letter-and-number badge that stays readable on a narrow card. */
-  short?: boolean;
-}) {
-  const isRare = Boolean(wild || card.kind === 'rare');
-  const isDual = card.kind === 'number' && suitColors(card.suit)[0] !== suitColors(card.suit)[1];
-  const imgSrc = cardImage(card);
+/** What the card shows in one glance: with the full color name, and with a letter where the card is narrow. */
+function badge(card: Card, face: Face, wild: boolean): [long: string, short: string] {
+  if (card.kind === 'ability') return [ETERNAL_BY_ID[card.eternal].name, wild ? 'Wild' : 'Power'];
+  if (card.kind === 'rare') return ['Wild Rare', 'Wild'];
+  if (card.kind === 'skull') return [cardName(card), 'Skull'];
+  if (card.kind === 'special') return [cardName(card), cardName(card)];
+  const [a, b] = suitColors(card.suit);
+  const letter = (color: Color) => COLOR_NAME[color][0];
+  if (a === b) return [`${COLOR_NAME[a]} ${card.n}`, `${letter(a)} ${card.n}`];
+  const sides = (face === 'b' ? [b, a] : [a, b]).map(letter).join('|');
+  // A narrow space, so that it fits on the smallest cards.
+  return [`${sides} ${card.n}`, `${sides}\u202f${card.n}`];
+}
 
-  const [cA, cB]: [Color, Color] =
-    card.kind === 'number' ? suitColors(card.suit) : ['yellow', 'yellow'];
-  const leftC: Color = face === 'b' ? cB : cA;
-  const rightC: Color = face === 'b' ? cA : cB;
-
+export function WoodblockCard({ card, face = 'a', wild = false, plain }: { card: Card; face?: Face; wild?: boolean; /** Only the picture. */ plain?: boolean }) {
+  const [long, short] = badge(card, face, wild);
   return (
-    <div
-      className={`ed-card-art${isDual && face === 'b' ? ' is-flipped' : ''}`}
-      title={
-        card.kind === 'ability'
-          ? `${ETERNAL_BY_ID[card.eternal].name} Ability — ${ETERNAL_BY_ID[card.eternal].abilityDesc}`
-          : card.kind === 'special'
-          ? `${SPECIAL_TEXT[card.power].name} — ${SPECIAL_TEXT[card.power].text}`
-          : isRare
-          ? 'Rare Card — Wild color & number!'
-          : cardTitle(card)
-      }
-    >
-      <img
-        src={imgSrc}
-        alt={card.kind === 'number' ? `${card.suit} ${card.n}` : card.kind}
-        draggable={false}
-      />
-      {!compact && short && (
-        <span className="ed-card-badge is-short">
-          {wild || card.kind === 'rare'
-            ? 'Wild'
-            : card.kind !== 'number'
-            ? card.kind === 'ability'
-              ? ETERNAL_BY_ID[card.eternal].name
-              : card.kind === 'skull'
-              ? 'Skull'
-              : 'Key'
-            : isDual
-            ? `${COLOR_NAME[leftC][0]}|${COLOR_NAME[rightC][0]} ${card.n}`
-            : `${COLOR_NAME[leftC][0]} ${card.n}`}
+    <span className="ed-card-art" data-flipped={face === 'b' || undefined}>
+      <img src={cardImage(card)} alt={cardName(card)} draggable={false} />
+      {!plain && (
+        <span className="ed-card-badge" data-long={long.length > 8 || undefined} aria-hidden="true">
+          <b>{long}</b>
+          <b>{short}</b>
         </span>
       )}
-      {!compact && !short && (
-        <span className="ed-card-badge">
-          {card.kind === 'ability'
-            ? wild
-              ? `${ETERNAL_BY_ID[card.eternal].name} (Wild)`
-              : ETERNAL_BY_ID[card.eternal].name
-            : card.kind === 'skull' || card.kind === 'special'
-            ? cardTitle(card)
-            : isRare || card.kind !== 'number'
-            ? 'RARE (Wild)'
-            : isDual
-            ? `${COLOR_NAME[leftC][0]}|${COLOR_NAME[rightC][0]} · ${card.n}`
-            : `${COLOR_NAME[leftC]} ${card.n}`}
-        </span>
-      )}
-    </div>
+    </span>
   );
 }
 
-export function EternalCutscene({
-  game,
-  clash,
-  peek,
-  footer,
-  onPeek,
-  onDisable,
-  onClose,
-}: {
-  game: EternalState;
-  clash: EternalClashEvent;
-  peek: boolean;
-  footer: string;
-  onPeek: () => void;
-  onDisable: () => void;
-  onClose: () => void;
-}) {
-  const { lead, events } = clash;
-  const player = lead.seat != null ? game.players[lead.seat] : undefined;
-  const accent = player ? COLOR_HEX[player.color] : COLOR_HEX.purple;
-  return (
-    <CombatCutsceneModal
-      kicker={`ETERNAL DECKS · ${EVENT_BADGE[lead.kind]}`}
-      title={lead.title}
-      subtitle={lead.text}
-      accentColor={accent}
-      peekBoard={peek}
-      onTogglePeek={onPeek}
-      onDisableCutscenes={onDisable}
-      onClose={onClose}
-      leftSide={
-        player
-          ? {
-              roleLabel: 'SEEKER',
-              name: player.name,
-              sublabel: COLOR_NAME[player.color],
-              accentColor: accent,
-              imageUrl: ED_ASSETS.tokens.disc[player.color],
-              imageFit: 'contain',
-            }
-          : { roleLabel: 'OPPONENT', name: 'Gate Keeper', accentColor: accent, imageUrl: ED_ASSETS.gatekeeper, imageFit: 'contain' }
-      }
-      rightSide={{
-        roleLabel: EVENT_BADGE[lead.kind],
-        name: lead.eternal ? ETERNAL_BY_ID[lead.eternal].name : lead.title,
-        accentColor: '#f59e0b',
-        imageUrl: eventImage(lead, game),
-        imageFit: 'contain',
-      }}
-      centerBadge={{ primary: EVENT_BADGE[lead.kind], secondary: footer, tone: lead.seat == null ? 'danger' : 'gold' }}
-    >
-      <EventDetails events={events} lead={lead} />
-    </CombatCutsceneModal>
-  );
-}
+/** A small mark in the corner: there is more to read here. */
+export const InspectCorner = () => (
+  <span className="ed-inspect-corner" aria-hidden="true">
+    <ZoomIn size={12} />
+  </span>
+);
+
+/** Who points at a place with their signal discs. */
+export const Pointers = ({ who, me, text }: { who: PlayerState[]; me: number | null; text: (name: string) => string }) =>
+  who.length ? (
+    <span className="ed-pointers">
+      {who.map((player, i) => {
+        const name = player.id === me ? 'You' : player.name;
+        return (
+          <span key={i} title={text(name)}>
+            <img src={ED_ASSETS.tokens.disc[player.color]} alt={text(name)} draggable={false} />
+            <small aria-hidden="true">{name}</small>
+          </span>
+        );
+      })}
+    </span>
+  ) : null;

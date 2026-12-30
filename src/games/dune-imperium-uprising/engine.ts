@@ -397,7 +397,7 @@ function gainInfluence(
     player.vp += 1;
     addLog(
       state,
-      `${player.name} reached 2 ${FACTION_META[faction].name} Influence and earned +1 VP!`,
+      `${player.name} reached 2 ${FACTION_META[faction].name} Influence and earned +1 point!`,
       player.id
     );
     // Lady Margot Fenring passive: reaching 2 Influence with any faction places 1 Spy (or +2 Solari)
@@ -426,13 +426,13 @@ function gainInfluence(
           prevHolder.vp = Math.max(0, prevHolder.vp - 1);
           addLog(
             state,
-            `${player.name} stole the ${FACTION_META[faction].name} Alliance (+1 VP) from ${prevHolder.name} (-1 VP)!`,
+            `${player.name} stole the ${FACTION_META[faction].name} Alliance (+1 point) from ${prevHolder.name} (-1 point)!`,
             player.id
           );
         } else {
           addLog(
             state,
-            `${player.name} claimed the ${FACTION_META[faction].name} Alliance (+1 VP)!`,
+            `${player.name} claimed the ${FACTION_META[faction].name} Alliance (+1 point)!`,
             player.id
           );
         }
@@ -1609,7 +1609,7 @@ function applyConflictReward(
   if (reward.vp) {
     const v = reward.vp * multiplier;
     player.vp += v;
-    parts.push(`+${v} VP`);
+    parts.push(`+${v} points`);
   }
   if (reward.spice) {
     const v = reward.spice * multiplier;
@@ -1852,7 +1852,7 @@ function finalizeGameOver(state: DuneUprisingState): void {
         p.vp += bonusVp;
         addLog(
           state,
-          `${p.name} scored Endgame Intrigue "${def.name}" (+${bonusVp} VP)!`,
+          `${p.name} scored Endgame Intrigue "${def.name}" (+${bonusVp} points)!`,
           p.id
         );
       }
@@ -1889,7 +1889,7 @@ function finalizeGameOver(state: DuneUprisingState): void {
       : verbFor(winnerPlayers[0]!, 'claim the Golden Lion Throne', 'claims the Golden Lion Throne');
   addLog(
     state,
-    `Game Over after Round ${state.round}! ${winnerNames} ${winVerb} with ${best.vp} VP!`
+    `Game Over after Round ${state.round}! ${winnerNames} ${winVerb} with ${best.vp} points!`
   );
 }
 
@@ -1900,6 +1900,15 @@ export function applyAction(prevState: DuneUprisingState, action: DuneAction): D
   if (state.phase === 'game-over') return prevState;
 
   switch (action.type) {
+    case 'STAND_IN': {
+      const player = getPlayer(state, action.playerId);
+      if (action.on ? player.isAi : !player.standIn) return prevState;
+      player.isAi = action.on;
+      player.standIn = action.on || undefined;
+      addLog(state, action.on ? `${player.name} is away. The computer plays for them.` : `${player.name} plays again.`, player.id);
+      return state;
+    }
+
     case 'SEND_AGENT': {
       const elig = getSpaceEligibility(state, action.playerId, action.cardUid, action.spaceId);
       if (!elig.legal) {
@@ -1977,7 +1986,7 @@ export function applyAction(prevState: DuneUprisingState, action: DuneAction): D
         state.spiceMustFlowStock -= 1;
         active.vp += 1;
         active.discard.push({ uid: allocUid(state, 'smf'), defId: def.id });
-        addLog(state, `${active.name} acquired The Spice Must Flow (+1 VP)!`, active.id);
+        addLog(state, `${active.name} acquired The Spice Must Flow (+1 point)!`, active.id);
         return state;
       }
 
@@ -2000,7 +2009,7 @@ export function applyAction(prevState: DuneUprisingState, action: DuneAction): D
 
       addLog(
         state,
-        `${active.name} acquired ${def.name} (${def.cost} Persuasion)${def.acquireVp ? ` and gained +${def.acquireVp} VP!` : '.'}`,
+        `${active.name} acquired ${def.name} (${def.cost} Persuasion)${def.acquireVp ? ` and gained +${def.acquireVp} points!` : '.'}`,
         active.id
       );
       return state;

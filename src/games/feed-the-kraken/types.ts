@@ -268,6 +268,8 @@ export interface FeedTheKrakenState {
   activeRitual: CultRitualCard | null;
   /** Secret mutiny bids (playerId -> committed guns) while phase === 'mutiny'. */
   mutinyBids: Record<string, number>;
+  /** Temporary modifier to the mutiny threshold for this round (e.g. Agitator: -1). */
+  mutinyThresholdBonus?: number;
   /** Last revealed mutiny bids for UI recap. */
   lastMutinyReveal: MutinyBid[];
   /** Tied player IDs remaining during mutiny_tiebreak. */

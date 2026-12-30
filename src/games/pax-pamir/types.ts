@@ -152,6 +152,8 @@ export interface PlayerState {
   used: string[];
   /** The official automated opponent. Her `loyalty` always holds her current pragmatic loyalty. */
   wakhan?: boolean;
+  /** The computer plays this seat while its person is away. */
+  standIn?: boolean;
   /** Printed rules: which of the 2/4/6 gift spaces hold a cylinder. */
   giftSpaces?: [boolean, boolean, boolean];
   /** Printed rules: purchased events in front of this player until the next Dominance Check. */
@@ -207,6 +209,10 @@ export interface DominanceReport {
   final?: boolean;
   dominantCoalition: Coalition | null;
   coalitionBlocks: Record<Coalition, number>;
+  /** How many blocks a coalition had to be ahead of both others. */
+  needed?: number;
+  /** Number of its log line. */
+  n?: number;
   awards: {
     seat: number;
     name: string;
@@ -245,6 +251,8 @@ export type PromptKind =
 
 /** A choice the rules hand to one seat in the middle of something else. */
 export interface Prompt {
+  /** A new number for every question, also when two look the same. */
+  n?: number;
   kind: PromptKind;
   seat: number;
   title: string;
@@ -258,6 +266,38 @@ export interface Prompt {
 export interface Task {
   t: string;
   [key: string]: unknown;
+}
+
+/** One line of the log; its text names seats as tokens, see `words.ts`. */
+export interface News {
+  n: number;
+  turn: number;
+  text: string;
+  /** Told across the table as well: a red card has come, or somebody has changed sides. */
+  moment?: 'red' | 'side';
+  /** It follows from the line before, and is read together with it. */
+  more?: true;
+}
+
+/** A piece that a battle removed. `seat`: whose tribe or spy it was. */
+export interface Hit {
+  kind: 'tribe' | 'spy' | 'army' | 'road';
+  seat?: number;
+  coalition?: Coalition;
+}
+
+export interface LastBattle {
+  seat: number;
+  where: string;
+  cardId: string;
+  /** Number of its log line. */
+  n?: number;
+  hits?: Hit[];
+  /** Log lines of what was lost because of it; still growing while `open`. */
+  after?: string[];
+  open?: boolean;
+  /** Log lines written when that was the case no longer. */
+  told?: number;
 }
 
 export interface PamirState {
@@ -281,10 +321,25 @@ export interface PamirState {
   pending: { kind: 'cleanup'; pile: 'court' | 'hand' } | null;
   checks: number;
   lastDominance?: DominanceReport | null;
+  /** All checks of this match, oldest first. */
+  reports?: DominanceReport[];
   over: boolean;
   winners: number[];
   reason: string;
-  log: string[];
+  /** Newest first. Matches from before, and those under the old rules, have plain sentences. */
+  log: (string | News)[];
+  /** Log lines written so far. */
+  told?: number;
+  /** How many of them the last step wrote. */
+  fresh?: number;
+  /** Turns begun so far. */
+  turn?: number;
+  /** Questions asked so far. */
+  asked?: number;
+  /** Who ruled the regions, in the order of `REGIONS`, when the log last told it. */
+  rulers?: (number | null)[];
+  /** The card being played: its log line grows with every symbol. */
+  telling?: { n: number; cardId: string; head: string; parts: [one: string, some: string][]; favored?: Suit } | null;
   ordered: boolean;
   stabilizing: boolean;
   /** Present only in games with the Wakhan opponent. */
@@ -296,8 +351,8 @@ export interface PamirState {
   effects?: DiscardCode[];
   /** Pieces placed this turn, as location keys, which a full supply may not take back. */
   placed?: string[];
-  /** The last battle this turn, for the battle cutscene. */
-  lastBattle?: { seat: number; where: string; removed: string[]; cardId: string } | null;
+  /** The last battle this turn, for its scene. */
+  lastBattle?: LastBattle | null;
 }
 
 /** One source of a tax split across several players and market cards. */
@@ -348,6 +403,13 @@ export type Action =
   | { type: 'answer-bribe'; pay: number | null }
   /** Printed rules: answer the open prompt with one of its option values. */
   | { type: 'answer'; value: string };
+
+/** Who plays a seat; allowed at any time. */
+export type HandOver =
+  /** The computer plays for a person who is away, or stops doing so. */
+  | { type: 'stand-in'; seat: number; on: boolean }
+  /** Somebody who comes late plays on for a computer player. */
+  | { type: 'take-over'; seat: number; name: string };
 
 export type BuildPiece = { kind: 'army'; region: RegionId } | { kind: 'road'; border: string };
 

@@ -1,7 +1,9 @@
-import type { AllyType, Chip, FactionId, Player, RegionId, Reward } from './types';
+import type { AllyType, Chip, FactionId, RegionId, Reward } from './types';
 import { WW_CUTOUT_ASSETS } from './wwCutoutAssets';
 
 const BASE = '/assets/wonderlands-war';
+
+export const COVER_ART = '/assets/hub/cover-wonderlands-war.webp';
 
 export const TABLETOP_BG_ART = WW_CUTOUT_ASSETS.tabletopBg;
 export const MADNESS_SHARD_ART = WW_CUTOUT_ASSETS.tokens.madnessShard;
@@ -100,12 +102,12 @@ export const MADNESS_CHIP_ART = {
 };
 
 export const REFERENCE_SHEETS = [
-  { id: 'board', title: 'Main Game Board', subtitle: 'Tea Party Table, 5 Regions & Battle Track', image: BOARD_ART },
-  { id: 'ally-a', title: 'Ally Set A Reference', subtitle: 'Card Soldiers, Flamingos, Creatures, Red Rooks & Roses', image: `${BASE}/reference/ally-set-a.webp` },
-  { id: 'turn-tea', title: 'Tea Party Turn Guide', subtitle: 'Moving around the table & taking Tea Cards', image: `${BASE}/reference/turn-tea.webp` },
-  { id: 'turn-war', title: 'War Phase Guide', subtitle: 'Wagers, Battle steps, Forge & Exhaustion', image: `${BASE}/reference/turn-war.webp` },
-  { id: 'quick-1', title: 'Quick Reference — Tea & Icons', subtitle: 'Official Tabletop Simulator reference sheet (Front)', image: `${BASE}/reference/quick-ref-front.webp` },
-  { id: 'quick-2', title: 'Quick Reference — Waging War', subtitle: 'Official Tabletop Simulator reference sheet (Back)', image: `${BASE}/reference/quick-ref-back.webp` },
+  { id: 'board', title: 'The board', image: BOARD_ART },
+  { id: 'ally-a', title: 'The ally chips', image: `${BASE}/reference/ally-set-a.webp` },
+  { id: 'turn-tea', title: 'The tea party', image: `${BASE}/reference/turn-tea.webp` },
+  { id: 'turn-war', title: 'The war', image: `${BASE}/reference/turn-war.webp` },
+  { id: 'quick-1', title: 'Signs', image: `${BASE}/reference/quick-ref-front.webp` },
+  { id: 'quick-2', title: 'A battle', image: `${BASE}/reference/quick-ref-back.webp` },
 ] as const;
 
 export function allyChipArt(ally: AllyType, tier: 'weak' | 'strong'): string {
@@ -117,7 +119,7 @@ export function factionChipArt(faction: FactionId, strength: number): string {
   return `${BASE}/chips/${faction}-${tier}.webp`;
 }
 
-export function chipArt(chip: Chip, players: Player[], fallbackFaction?: FactionId): string {
+export function chipArt(chip: Chip, faction: FactionId): string {
   if (chip.kind === 'madness') {
     return chip.madness === 2 ? MADNESS_CHIP_ART[2] : MADNESS_CHIP_ART[1];
   }
@@ -130,12 +132,20 @@ export function chipArt(chip: Chip, players: Player[], fallbackFaction?: Faction
     const key = chip.wonderId && WONDER_ART[chip.wonderId] ? chip.wonderId : 'dormouse';
     return `${BASE}/chips/wonder-${key}.webp`;
   }
-  const ownerFaction =
-    (chip.owner != null ? players[chip.owner]?.faction : undefined) ?? fallbackFaction ?? 'alice';
-  return factionChipArt(ownerFaction, chip.strength);
+  return factionChipArt(faction, chip.strength);
 }
 
-export function rewardIconArt(reward: Reward): string | null {
+const ALLIES: AllyType[] = ['soldier', 'flamingo', 'rose', 'rook', 'creature'];
+
+/** Loaded before they are needed, or the first chip out of a bag flies as an empty circle. */
+export const picturesAhead = (factions: readonly FactionId[]): string[] => [
+  ...factions.flatMap((faction) => [1, 2, 3].map((strength) => factionChipArt(faction, strength))),
+  ...ALLIES.flatMap((ally) => [allyChipArt(ally, 'weak'), allyChipArt(ally, 'strong')]),
+  ...Object.values(MADNESS_CHIP_ART), POISON_CHIP_ART, FORGE_CHIP_ART, CASTLE_TOWER_ART,
+];
+
+/** The picture of what a cup gives. Supporters, skills and leaders have a sign instead. */
+export function rewardArt(reward: Reward): string | null {
   switch (reward.kind) {
     case 'ally':
       return allyChipArt(reward.ally, reward.tier);
@@ -148,7 +158,22 @@ export function rewardIconArt(reward: Reward): string | null {
     case 'quest':
     case 'quest-pick':
       return QUEST_BACK_ART;
+    case 'castle':
+      return CASTLE_TOWER_ART;
+    case 'shards':
+      return MADNESS_SHARD_ART;
     default:
       return null;
   }
 }
+
+/** One to three crystals on a violet die: the shard die has no other faces. */
+const shardFace = (spots: readonly (readonly [number, number])[]): string => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="1.5" y="1.5" width="57" height="57" rx="11" fill="#3a1750" stroke="#e2b9ff" stroke-width="3"/>${
+    spots.map(([x, y]) => `<path d="M${x} ${y - 11}l7 8-7 14-7-14z" fill="#e3a6ff" stroke="#fff" stroke-width="1.2"/>`).join('')}</svg>`,
+)}`;
+export const SHARD_FACES: Record<'1' | '2' | '3', string> = {
+  1: shardFace([[30, 30]]),
+  2: shardFace([[19, 30], [41, 30]]),
+  3: shardFace([[30, 18], [18, 40], [42, 40]]),
+};

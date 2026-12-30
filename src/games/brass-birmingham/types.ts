@@ -83,6 +83,8 @@ export interface LinkEdgeDef {
   from: string;
   to: string;
   modes: Era[];
+  /** A third place this link reaches: the brewery farm beside the Kidderminster-Worcester link. */
+  via?: string;
   /** Optional control point offset for gentle curved waterways/rails */
   curveOffset?: number;
 }
@@ -129,6 +131,8 @@ export interface PlayerState {
   accentBg: string;
   characterName: string;
   ai: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   money: number;
   spentThisRound: number;
   incomeSpace: number;
@@ -178,7 +182,31 @@ export interface BrassCutsceneEvent {
   incomeGained?: number;
   moneyGained?: number;
   bonusText?: string;
+  /** Everything that this action has sold. */
+  sold?: { type: IndustryType; from: string; to: string }[];
   scoringEntries?: EraScoringEntry[];
+  /** After the canals: the level I buildings that left the map. */
+  cleared?: { playerId: string; type: IndustryType; locationId: string }[];
+}
+
+/** What the end of a round did to somebody's money. */
+export interface RoundEndRow {
+  playerId: string;
+  /** Below zero it is the interest for loans. */
+  income: number;
+  spent: number;
+  /** Buildings that had to go for half their price, because the money was not enough. */
+  sold: { type: IndustryType; level: number; locationId: string; value: number }[];
+  pointsLost: number;
+  money: number;
+}
+
+export interface RoundEnd {
+  era: Era;
+  round: number;
+  rows: RoundEndRow[];
+  /** Who moves first, second and so on in the round after it. */
+  order: string[];
 }
 
 export interface LogEntry {
@@ -186,8 +214,13 @@ export interface LogEntry {
   era: Era;
   round: number;
   actorId?: string;
+  /** Begins with the name of the actor, if there is one. */
   text: string;
   tone: 'info' | 'action' | 'market' | 'scoring' | 'era';
+  /** Something the line before it has caused. */
+  more?: true;
+  /** The computer did it for somebody who was away. */
+  by?: 'computer';
 }
 
 export interface BrassState {
@@ -219,6 +252,20 @@ export interface BrassState {
     playerId: string;
     remaining: number;
   } | null;
+  /** The first one cannot pay the interest and chooses a building to sell. Then the round can end. */
+  debts?: { playerId: string; owed: number }[];
+  lastRoundEnd?: RoundEnd;
+  /** How many steps there have been. */
+  moves?: number;
+  /** What the latest step has put on the map or turned over. */
+  lastMove?: {
+    playerId: string;
+    tiles: string[];
+    links: string[];
+    flipped: string[];
+    /** Something to read before the next step: a pop-up, a new round, the points after the canals. */
+    stop?: 'scene' | 'round' | 'count';
+  };
   lastCutscene: BrassCutsceneEvent | null;
   lastCanalScoring: EraScoringEntry[] | null;
   lastRailScoring: EraScoringEntry[] | null;
@@ -274,6 +321,8 @@ export type BrassAction =
       playerId: string;
       cardId: string;
       industries: IndustryType[];
+      /** Preferred iron works to consume from first (any on board) */
+      ironSources?: Array<{ locationId: string; slotIndex: number }>;
     }
   | {
       type: 'sell';
@@ -300,4 +349,9 @@ export type BrassAction =
       type: 'resolve-gloucester-develop';
       playerId: string;
       industryType: IndustryType | null;
-    };
+    }
+  /** To pay the interest for loans. */
+  | { type: 'sell-building'; playerId: string; locationId: string; slotIndex: number }
+  | { type: 'stand-in'; playerId: string; on: boolean }
+  /** A person sits down where the computer has played until now. */
+  | { type: 'take-over'; playerId: string; name: string };

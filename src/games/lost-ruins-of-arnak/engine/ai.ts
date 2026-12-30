@@ -20,6 +20,7 @@ import {
   placedArchaeologists,
   researchOptions,
   researchRow,
+  runRivalTurn,
   scorePlayer,
   templeTileCost,
   discountBag,
@@ -267,7 +268,8 @@ function settle(state: ArnakState, pi: number, depth = 0): ArnakState {
 }
 
 function simulate(state: ArnakState, pi: number, actions: ArnakAction[], depth = 0): ArnakState | null {
-  let s = state;
+  // Without the journal, which every step would copy.
+  let s: ArnakState = { ...state, log: [] };
   for (const a of actions) {
     const res = applyArnakAction(s, pi, a);
     if (res.error) return null;
@@ -477,14 +479,29 @@ export function chooseAiAction(state: ArnakState): ArnakAction {
   return { t: 'pass' };
 }
 
-/** Number of archaeologists this AI still has out (used by the UI for flavour text). */
-export function aiSummary(state: ArnakState, pi: number): string {
-  const placed = placedArchaeologists(state, pi).length;
-  return `${placed} archaeologist${placed === 1 ? '' : 's'} out`;
-}
-
-export function unusedSites(state: ArnakState): number {
-  return state.board.sites.filter((s) => !isDiscovered(s)).length;
+/**
+ * The next step of the computer or of the solo rival. Gives back the same state when nobody but a person has to
+ * move. A move that the engine refuses must not stop the table, so there is always something simpler to do.
+ */
+export function computerStep(state: ArnakState): ArnakState {
+  if (state.gameOver) return state;
+  if (state.rivalTurn) return runRivalTurn(state);
+  const pi = state.turn.player;
+  if (!state.players[pi].isAi) return state;
+  const ideas: (() => ArnakAction)[] = [
+    () => chooseAiAction(state),
+    () => (state.pending ? { t: 'answer', value: quickAnswer(state) } : { t: 'endTurn' }),
+    () => (state.pending ? { t: 'answer', value: { kind: 'skip' } } : { t: 'pass' }),
+  ];
+  for (const idea of ideas) {
+    try {
+      const res = applyArnakAction(state, pi, idea());
+      if (!res.error) return res.state;
+    } catch {
+      // The next idea is simpler.
+    }
+  }
+  return state;
 }
 
 export type { PlayerState };

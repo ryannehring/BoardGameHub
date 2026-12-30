@@ -49,7 +49,8 @@
 .si-reader-speed.fast { color: #8e351e; }
 .si-reader-speed.slow { color: #2c5068; }
 .si-reader-origin { margin: 6px 0 0; font-size: .77rem; color: #57594d; }
-.si-reader-elements { display: flex; flex-wrap: wrap; gap: .4rem .68rem; margin-top: 13px; color: #34423c; }
+.si-reader-elements { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .68rem; margin-top: 13px; color: #34423c; }
+.si-reader-elements > span:first-child { font-size: .88rem; }
 .si-reader-effect, .si-reader-rule p { margin: .8rem 0 .2rem; font-size: .95rem; line-height: 1.55; }
 .si-reader-rule { margin-top: .75rem; border-top: 1px solid #cbbda2; padding-top: .72rem; }
 .si-reader-rule h3 { display: flex; align-items: center; gap: .65rem; color: #594c34; }
@@ -57,12 +58,14 @@
 .si-reader-rule p { margin-top: .25rem; }
 .si-reader-rule .si-reader-elements { margin: .4rem 0; }
 .si-reader-rule.is-active { border-color: #708968; }
-.si-reader-command { margin-top: 15px; }
-.si-reader-command p { margin: 0; font-size: .82rem; color: #646252; }
-.si-reader-command button { display: inline-flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 10px 13px; border-radius: 5px; background: #22594d; color: #fff6dd; font-weight: 700; }
-.si-reader-command button:hover { background: #174238; }
-.si-reader-pages { justify-content: center; gap: 12px; border-top: 1px solid #cfbfa0; background: #ebe0c7; color: #443f31; font-size: .8rem; font-weight: 650; }
+.si-card-words { display: grid; gap: .3rem; margin: .9rem 0 0; padding: .6rem .8rem; border-radius: 8px; background: #e3e6cf; font-size: .92rem; line-height: 1.4; color: #37432f; }
+.si-card-words :is(dt, dd) { display: inline; margin: 0; }
+.si-card-words dt { font-weight: 750; }
+.si-reader-pages { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; justify-content: center; gap: 6px 12px; padding: 8px 14px; border-top: 1px solid #cfbfa0; background: #ebe0c7; color: #443f31; font-size: .9rem; font-weight: 650; }
 .si-reader-pages button:hover { background: #d9ccae; }
+.si-reader-do { order: 1; margin: 0 0 0 auto; }
+.si-reader-pages button.si-reader-do { gap: .8rem; min-height: 42px; padding: 8px 18px; border-radius: 8px; background: #2f6f3d; color: #fff; font-size: 1rem; font-weight: 700; }
+.si-reader-pages button.si-reader-do:hover { background: #245a30; }
 .si-reader-pages .si-reader-back { margin-left: auto; padding-inline: 6px; }
 .si-card-reader:has([data-full-face=true]) { width: min(560px,calc(100% - 18px)); }
 .si-reader-sheet[data-full-face=true] .si-reader-body { display: flex; justify-content: center; padding: 12px; }
@@ -75,9 +78,13 @@
   .si-reader-top { position: sticky; top: 0; z-index: 1; }
   .si-reader-body { grid-template-columns: 1fr; gap: 15px; padding: 14px 19px 17px; }
   .si-reader-front { justify-self: center; width: auto; max-width: 100%; }
-  .si-reader-front img { max-width: 100%; width: auto; max-height: clamp(170px,32dvh,300px); }
+  .si-reader-front img { max-width: 100%; width: auto; max-height: clamp(150px,27dvh,300px); }
   .si-reader-text h2 { font-size: 1.65rem; margin-bottom: 10px; }
-  .si-reader-pages { position: sticky; bottom: 0; }
+  /* One row, so that more of the card is in sight: back, the button, on. */
+  .si-reader-pages { flex-wrap: nowrap; padding: 6px 8px; }
+  .si-reader-pages > [aria-label='Previous card'] { order: -1; }
+  .si-reader-do { order: 0; flex: 1; justify-content: center; margin: 0; text-align: center; }
+  .si-reader-do ~ span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .si-card-reader[open] { animation: none; } }
 .si-reader-fallback > svg[viewBox^='0 120'] { width: 100%; border-radius: 6px; }

@@ -96,8 +96,8 @@ export interface LocationDef {
   id: LocationId;
   name: string;
   region: RegionId;
-  x: number; // SVG 0..1400
-  y: number; // SVG 0..840
+  x: number; // SVG 0..1440
+  y: number; // SVG 0..810
   connections: LocationId[];
   stealthConnections?: LocationId[]; // mountain / secret paths (Moria, Cirith Ungol, etc.)
   startsAsHaven?: boolean;
@@ -127,7 +127,6 @@ export interface PlayerCard {
   symbols: SymbolType[];
   eventId?: EventCardId;
   title: string;
-  description: string;
 }
 
 export interface ShadowCard {
@@ -156,7 +155,6 @@ export interface ObjectiveDef {
   requiresCapturedStronghold?: LocationId;
   hopeReward: number;
   tokenReward?: SymbolType;
-  summary: string;
   flavor: string;
 }
 
@@ -164,6 +162,8 @@ export interface ObjectiveProgress {
   id: ObjectiveId;
   completed: boolean;
   completedRound?: number;
+  /** Who did it, for the ending. */
+  doneBy?: { hero: CharacterId; seat: number };
 }
 
 export interface LocationState {
@@ -186,6 +186,8 @@ export interface PlayerSeat {
   index: number;
   name: string;
   isAi: boolean;
+  /** The computer plays this seat only while its person is away. */
+  standIn?: boolean;
   characterIds: CharacterId[];
   hand: PlayerCard[];
   tokens: Record<SymbolType, number>;
@@ -198,6 +200,8 @@ export interface BattleRollReport {
   actorPlayerIndex: number;
   diceCount: number;
   diceFaces: BattleDieFace[];
+  /** How often each die was rolled again, so that only that die turns. */
+  rolls?: number[];
   rerollsSpent: number;
   valorBonusSpent: number;
   nazgulPresent: boolean;
@@ -207,8 +211,6 @@ export interface BattleRollReport {
   shadowRemoved: number;
   friendlyRemoved: number;
   nazgulPushed: boolean;
-  resolved: boolean;
-  summary: string;
 }
 
 export interface SearchRollReport {
@@ -220,26 +222,66 @@ export interface SearchRollReport {
   cloaksSpent: number;
   usedOneRing: boolean;
   diceFaces: SearchDieFace[];
+  rolls?: number[];
   rerollsSpent: number;
   samAidUsed: boolean;
   hopeLost: number;
   nazgulRecalled: boolean;
-  resolved: boolean;
-  summary: string;
+  /** Something protects Frodo and Sam from this search, whatever the dice say. */
+  shielded?: boolean;
 }
 
-export interface ShadowEventReport {
-  id: string;
-  kind: 'shadow-card' | 'skies-darken' | 'objective-complete' | 'haven-fallen' | 'stronghold-captured';
-  title: string;
-  subtitle: string;
-  locationId?: LocationId;
-  regionId?: RegionId;
-  banner?: ShadowBanner;
-  hopeDelta?: number;
-  shadowDelta?: number;
-  friendlyDelta?: number;
+/** The map at one moment. The lists follow LOCATION_IDS. */
+export interface BoardShot {
+  friends: number[];
+  enemies: number[];
+  /** One letter for each place: h = Haven, s = enemy stronghold, . = neither */
+  places: string;
+  heroes: Partial<Record<CharacterId, LocationId>>;
+  nazgul: RegionId[];
+  eye: RegionId;
+  hope: number;
+  threatStep: number;
+  shadowLeft: number;
+  objectives?: ObjectiveProgress[];
 }
+
+/** What every device shows step by step, and the map right after it. */
+export type StoryEvent = { id: number; after: BoardShot } & StoryNews;
+
+export type StoryNews =
+  | {
+      kind: 'card';
+      title: string;
+      march: boolean;
+      from: LocationId;
+      /** Where it ends: the same place when new enemies come. */
+      to: LocationId;
+      count: number;
+      /** Enemies and friends who fell there, one for one. */
+      lost: number;
+      nazgul?: { from: RegionId; to: RegionId };
+      eye?: RegionId;
+      hopeLost?: number;
+    }
+  | {
+      kind: 'darken';
+      region: RegionId;
+      place: LocationId;
+      count: number;
+      /** Frodo and Sam were in that region. */
+      found: boolean;
+      shielded?: boolean;
+      hopeLost: number;
+      /** Shadow cards after every turn from now on. */
+      cards: number;
+      more: boolean;
+    }
+  | { kind: 'fallen'; place: LocationId }
+  | { kind: 'freed'; place: LocationId; hero: CharacterId; seat: number; hope: number }
+  | { kind: 'quest'; quest: ObjectiveId; hero: CharacterId; seat: number; hope: number; token?: SymbolType; left: number }
+  | { kind: 'battle'; battle: BattleRollReport }
+  | { kind: 'search'; search: SearchRollReport };
 
 export type PendingPrompt =
   | {
@@ -267,7 +309,14 @@ export interface LogEntry {
   id: string;
   round: number;
   tone: 'info' | 'action' | 'combat' | 'shadow' | 'hope' | 'objective';
+  /** `{2}` stands for the person in seat 2, who reads "you" there. */
   text: string;
+  /** Whose turn it was. */
+  seat?: number;
+  /** Where it happened. */
+  at?: LocationId;
+  /** Hope after it, when it changed. */
+  hope?: number;
 }
 
 export interface SetupConfig {
@@ -329,20 +378,18 @@ export interface FateGameState {
 
   pendingPrompt: PendingPrompt | null;
 
-  // Cutscene / event recaps (consumed cleanly by UI without regex)
-  lastBattleReport: BattleRollReport | null;
-  lastSearchReport: SearchRollReport | null;
-  lastShadowEvent: ShadowEventReport | null;
+  /** The newest big moments, oldest first, for every device to tell one after the other. */
+  story?: StoryEvent[];
+  /** Every Haven that fell. */
+  fallen?: LocationId[];
 
   // Passive turn flags (e.g. Mithril Coat / Phial of Galadriel)
   ignoreNextSearchDamage: boolean;
-  protectedRegionThisRound: RegionId | null;
 
   log: LogEntry[];
 }
 
 export type FateAction =
-  | { type: 'SELECT_ACTIVE_CHARACTER'; characterId: CharacterId }
   | {
       type: 'TRAVEL';
       characterId: CharacterId;
@@ -368,6 +415,8 @@ export type FateAction =
       fromPlayerIndex: number;
       toPlayerIndex: number;
       cardUid: string;
+      /** The hero of the person on turn who does it. */
+      characterId?: CharacterId;
     }
   | { type: 'COMPLETE_OBJECTIVE'; characterId: CharacterId; objectiveId: ObjectiveId }
   | {
@@ -389,4 +438,7 @@ export type FateAction =
   | { type: 'END_ACTIONS' }
   | { type: 'DRAW_PLAYER_CARDS' }
   | { type: 'DRAW_NEXT_SHADOW_CARD' }
-  | { type: 'DISMISS_CUTSCENE' };
+  /** The computer plays for somebody who is away, until they are back. */
+  | { type: 'STAND_IN'; seat: number; on: boolean }
+  /** A person sits down in the place of a computer player. */
+  | { type: 'TAKE_OVER'; seat: number; name: string };

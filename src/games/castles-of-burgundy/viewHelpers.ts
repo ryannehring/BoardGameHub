@@ -1,91 +1,72 @@
 import type { HotkeySpec } from '../../hub/CombatCutsceneShell';
 import type { SetupWave } from '../../hub/useSetupChoreography';
-import type { CobExpansions, GoodsTile, HexTile } from './types';
-
-export interface RoundAnimState {
-  key: string;
-  phaseLetter: string;
-  roundInPhase: number;
-  whiteDie: 1 | 2 | 3 | 4 | 5 | 6;
-  good: GoodsTile | null;
-  stage: 'rolling' | 'flying' | 'landed';
-  flight?: {
-    startX: number;
-    startY: number;
-    endX: number;
-    endY: number;
-    started: boolean;
-  };
-}
-
-export interface PendingStorageWarn {
-  tile: HexTile;
-  actionSummary: string;
-  confirm: () => void;
-}
+import type { CobExpansions, CobPendingAction } from './types';
 
 export const GAME_ID = 'castles-of-burgundy';
 
+/** Rooms and matches against the computer. */
+export const BOT_NAMES = ['Claire', 'Henri', 'Luc'];
+export const FIRST_ESTATE = 'estate_1';
+
+export const initials = (name: string): string => name.trim().slice(0, 2).toUpperCase() || '?';
+
+export type DepotNumber = 1 | 2 | 3 | 4 | 5 | 6;
+export const DEPOT_NUMBERS: readonly DepotNumber[] = [1, 2, 3, 4, 5, 6];
+/** Where a tile on offer lies. */
+export type TileSource = DepotNumber | 'black' | 'inn';
+
 export const COB_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '2'], label: 'Select your first or second Action Die' },
-  { keys: ['E'], label: 'End Turn (when both dice are spent)' },
-  { keys: ['P'], label: 'Peek Board during Region / Sale cutscene' },
-  { keys: ['G'], label: 'Open Icon & Rules Guide' },
-  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals or inspectors' },
+  { keys: ['1', '2', '3'], label: 'Pick a tile from your storage' },
+  { keys: ['Enter'], label: 'Place it on the marked space' },
+  { keys: ['W'], label: 'Get workers for a die' },
+  { keys: ['E'], label: 'End your turn, when both dice are used' },
+  { keys: ['L'], label: 'What happened so far' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['C'], label: 'Pop-ups about points: on or off' },
+  { keys: ['P'], label: 'Look at the board while a pop-up is open' },
+  { keys: ['Esc'], label: 'Close, or put the tile back' },
+  { keys: ['?'], label: 'This list' },
 ];
 
 export const COB_TV_HOTKEYS: HotkeySpec[] = [
-  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['Q'], label: 'Show the code to join' },
   { keys: ['F'], label: 'Full screen' },
-  { keys: ['V'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['P'], label: 'Peek at the board during a cutscene' },
-  { keys: ['G'], label: 'Open Icon & Rules Guide' },
-  { keys: ['?'], label: 'Open or close this list' },
-  { keys: ['Esc'], label: 'Close popups' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['V'], label: 'Pop-ups about points: on or off' },
+  { keys: ['P'], label: 'Look at the board while a pop-up is open' },
+  { keys: ['Esc'], label: 'Close' },
+  { keys: ['?'], label: 'This list' },
 ];
-
-export interface CobClashEvent {
-  id: number;
-  title: string;
-  subtitle: string;
-  playerName: string;
-  vpDelta: number;
-  vpAfter: number;
-  imgUrl: string;
-  badge: string;
-}
 
 export const COB_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Unfolding Central Board & Estate Hex Grid…', delayMs: 0 },
-  { id: 'depots', label: 'Stocking Numbered Depots & Black Market…', delayMs: 360 },
-  { id: 'estates', label: 'Preparing Player Estates & Storage…', delayMs: 920 },
-  { id: 'dice', label: 'Setting Turn Order, Dice & Round Controls…', delayMs: 1500 },
+  { id: 'board', label: 'Laying out the board…', delayMs: 0 },
+  { id: 'depots', label: 'New tiles for the depots and the Black Market…', delayMs: 360 },
+  { id: 'estates', label: 'An estate for everybody…', delayMs: 920 },
+  { id: 'dice', label: 'Workers, silver and two dice each…', delayMs: 1500 },
 ];
 
-/** Phone layout: the depots and the estate cannot share a phone screen, so the match is split into views. */
+/** The depots and the estate do not fit on a phone together, so it shows one after the other. */
 export type PhoneTab = 'market' | 'estate' | 'table';
 
 export const PHONE_TABS: readonly { id: PhoneTab; label: string }[] = [
   { id: 'market', label: 'Depots' },
   { id: 'estate', label: 'Estate' },
-  { id: 'table', label: 'Players & Log' },
+  { id: 'table', label: 'Players' },
 ];
 
-/**
- * Touch screens have no hover tooltip to say what a piece is before it is taken, so a tap on a
- * depot tile, Black Market tile or Goods stack opens the enlarged inspector with a confirm button.
- */
-export type TouchPick =
-  | { kind: 'depot'; depot: 1 | 2 | 3 | 4 | 5 | 6; tileId: string }
-  | { kind: 'black'; tileId: string }
-  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6 };
-
-/** A piece's take / buy / sell as the UI offers it: runnable with its cost label, or the reason it is unavailable. */
-export type PieceAction =
-  | { cta: string; run: () => void; blocked?: undefined }
-  | { blocked: string; cta?: undefined; run?: undefined };
+/** Where a phone player makes this choice, or null for a choice that opens a window of its own. */
+export function phoneViewFor(pending: CobPendingAction): PhoneTab | null {
+  switch (pending.type) {
+    case 'building_take_tile':
+    case 'ship_choose_depot':
+      return 'market';
+    case 'building_city_hall_place':
+    case 'choose_start_castle':
+      return 'estate';
+    default:
+      return null;
+  }
+}
 
 /** Lobby settings travel as plain JSON, so only known switches are read back. */
 export function readLobbyExpansions(settings: Record<string, unknown> | undefined): CobExpansions {
@@ -97,3 +78,5 @@ export function readLobbyExpansions(settings: Record<string, unknown> | undefine
     shields: raw.shields === true,
   };
 }
+
+export const readPhases = (settings: Record<string, unknown> | undefined): 3 | 5 => (settings?.totalPhases === 3 ? 3 : 5);

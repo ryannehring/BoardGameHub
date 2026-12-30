@@ -841,7 +841,7 @@ export const DunePhoneTable: React.FC<DunePhoneTableProps> = ({
               </React.Fragment>
             ))}
           </div>
-          <p className="diu-ph-lead">At 2: +1 VP. At 4: the Alliance ♛ and +1 VP, until a rival passes you.</p>
+          <p className="diu-ph-lead">At 2: +1 point. At 4: the Alliance ♛ and +1 point, until a rival passes you.</p>
           <h4>Contracts</h4>
           {me.contracts.length > 0 ? me.contracts.map((cId) => contractRow(cId, true)) : <p className="diu-ph-lead">You hold no contract.</p>}
         </div>
@@ -986,7 +986,7 @@ export const DunePhoneTable: React.FC<DunePhoneTableProps> = ({
             >
               <span className="diu-ph-player-top">
                 <span>{p.id === me.id ? 'You' : p.name}</span>
-                <b>{p.vp} VP</b>
+                <b>{p.vp} points</b>
               </span>
               <span className="diu-ph-player-stats">
                 <span><Swords size={12} color="#fca5a5" />{getPlayerConflictStrength(p)}</span>

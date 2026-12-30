@@ -133,6 +133,7 @@ const cardIn = (s: SixState, uid: string) => s.players.flatMap((p) => [...p.hand
 /** A quick, sensible answer without looking ahead. Used inside play-outs and by the fast level. */
 export function quickChoice(s: SixState, q: Prompt): string {
   const open = q.options.filter((o) => !o.disabled && o.id !== 'back');
+  if (!open.length) return q.options.find((o) => !o.disabled)?.id ?? q.options[0]!.id;
   const ids = open.map((o) => o.id);
   const has = (id: string) => ids.includes(id);
   const best = (f: (o: (typeof open)[number]) => number) => [...open].sort((a, b) => f(b) - f(a))[0]!.id;

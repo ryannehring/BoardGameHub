@@ -709,3 +709,41 @@ export function takeAiStep(state: StarWarsDeckState): StarWarsDeckState {
   // 9. End turn
   return endTurn(state);
 }
+
+/** An answer that is always allowed: nothing, or the first thing there is. */
+function simplestAnswer(state: StarWarsDeckState): StarWarsDeckState {
+  const prompt = state.prompt!;
+  const player = getPlayer(state, prompt.faction);
+  switch (prompt.type) {
+    case 'choose-base': return chooseNextBase(state, player.availableBaseIds[0]!);
+    case 'discard-from-hand': return resolveDiscardFromHand(state, player.hand.slice(0, prompt.count).map((c) => c.uid));
+    case 'choice-inquisitor': return resolveInquisitorChoice(state, 'attack');
+    case 'choice-res-or-repair': return resolveChoiceResOrRepair(state, 'resources');
+    case 'opponent-choice': return resolveOpponentChoice(state, 'bonus');
+    case 'exile-cards': return resolveExileCards(state, []);
+    case 'free-acquire': return resolveFreeAcquire(state, null);
+    case 'coruscant-scry': return resolveCoruscantScry(state, prompt.cards[0]!.uid);
+    case 'reveal-galaxy-top': return resolveRevealGalaxyTop(state);
+    case 'jerjerrod-scry': return resolveJerjerrodScry(state, null);
+    case 'peek-opponent-hand': return resolvePeekOpponentHand(state, null);
+    case 'recover-discard': return resolveRecoverDiscard(state, null);
+    case 'destroy-capital-ship': return resolveDestroyCapitalShip(state, null);
+    case 'choose-damage-target': return resolveChooseDamageTarget(state, null);
+    case 'jawa-buy-discard': return resolveJawaBuyDiscard(state, null);
+    case 'exile-galaxy-row': return resolveExileGalaxyRow(state, null);
+    case 'tatooine-swap': return resolveTatooineSwap(state, null);
+    case 'pick': return resolvePick(state, prompt.options.filter((o) => !o.disabled).slice(0, prompt.min).map((o) => o.id));
+  }
+}
+
+/** One step of the computer. If its idea is refused it does something simpler, so that the match never stands still. */
+export function computerStep(state: StarWarsDeckState): StarWarsDeckState {
+  if (state.winner) return state;
+  try {
+    const next = takeAiStep(state);
+    if (next !== state) return next;
+  } catch {
+    // The simple way below.
+  }
+  return state.prompt ? simplestAnswer(state) : endTurn(state);
+}

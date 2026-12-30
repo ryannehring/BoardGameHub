@@ -1,45 +1,36 @@
-import React from 'react';
 import { Anchor, Building2, Compass, Crown, Users } from 'lucide-react';
 import type { HotkeySpec } from '../../hub/CombatCutsceneShell';
-import type { SetupWave } from '../../hub/useSetupChoreography';
+import type { Place } from './components/PrActions';
 
 export const PR_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '–', '7'], label: 'Choose available Role card (during Role Selection)' },
-  { keys: ['P'], label: 'Peek Board during Shipping / Building cutscene' },
-  { keys: ['L'], label: 'Toggle Action Chronicle drawer' },
-  { keys: ['G'], label: 'Open Building & Role Guide' },
-  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals or Chronicle drawer' },
+  { keys: ['1', '–', '8'], label: 'Open a role card' },
+  { keys: ['G'], label: 'All the rules' },
+  { keys: ['L'], label: 'What happened so far' },
+  { keys: ['P'], label: 'Look at the board while a pop-up is open' },
+  { keys: ['C'], label: 'Pop-ups on or off' },
+  { keys: ['Esc'], label: 'Close' },
+  { keys: ['?'], label: 'This list' },
 ];
 
-/** Phone layout: the table is split into five zones behind a tab strip. */
+/** A phone shows one part of the table at a time. */
 export type PrPhoneTab = 'roles' | 'market' | 'port' | 'island' | 'players';
 
-export const PR_PHONE_TABS: readonly { id: PrPhoneTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'roles', label: 'Roles', icon: React.createElement(Crown, { size: 15 }) },
-  { id: 'market', label: 'Build', icon: React.createElement(Building2, { size: 15 }) },
-  { id: 'port', label: 'Port', icon: React.createElement(Anchor, { size: 15 }) },
-  { id: 'island', label: 'Island', icon: React.createElement(Compass, { size: 15 }) },
-  { id: 'players', label: 'Players', icon: React.createElement(Users, { size: 15 }) },
-];
+export const PR_PHONE_TABS = [
+  ['roles', 'Roles', Crown],
+  ['market', 'Build', Building2],
+  ['port', 'Port', Anchor],
+  ['island', 'Island', Compass],
+  ['players', 'Players', Users],
+] as const satisfies readonly (readonly [PrPhoneTab, string, unknown])[];
 
-export interface PrClashEvent {
-  id: number;
-  title: string;
-  subtitle: string;
-  playerName: string;
-  vp: number;
-  doubloons: number;
-  badge: string;
-  targetName: string;
-  centerSecondary: string;
-  imgUrl: string;
-}
+/** On which page of the phone something has to be done. */
+export const TAB_OF: Record<Place, PrPhoneTab> = { roles: 'roles', market: 'market', port: 'port', fields: 'island', estate: 'island' };
 
-export const PR_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Charting Caribbean Harbor & Supplies…', delayMs: 0 },
-  { id: 'roles', label: 'Dealing Governor Role Cards…', delayMs: 360 },
-  { id: 'harbor', label: 'Berthing Cargo Ships, Trading House & Plantations…', delayMs: 920 },
-  { id: 'estate', label: 'Opening Building Market & Governor Estates…', delayMs: 1520 },
-];
+/** Each line stays long enough to be read. */
+export const SETUP_LINE_MS = 1100;
+const lines = (all: readonly (readonly [string, string])[]) => all.map(([id, label], i) => ({ id, label, delayMs: i * SETUP_LINE_MS }));
+const ROLES = ['roles', 'The role cards are on the table'] as const;
+const REST = [['estate', 'Everybody starts with a field'], ['port', 'The ships come into the port'], ['market', 'The buildings are on offer']] as const;
+export const SETUP_WAVES = lines([...REST, ROLES]);
+/** The role cards are all that a phone shows at first, so nobody has to look at an empty page. */
+export const PHONE_SETUP_WAVES = lines([ROLES, ...REST]);

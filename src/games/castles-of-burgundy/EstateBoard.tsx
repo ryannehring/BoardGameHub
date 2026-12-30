@@ -1,34 +1,36 @@
 import React from 'react';
-import { useIsPhone, useIsTouch } from '../../hub/useViewport';
+import { useIsPhone } from '../../hub/useViewport';
 import { COIN_IMAGE_URL, SHIELD_IMAGE_URLS, WORKER_IMAGE_URL } from './assets';
-import { getEstateMap } from './cobEngine';
+import { count, describeTile, getEstateMap } from './cobEngine';
 import {
   DiePipsGroup,
   DIGI_TERRAIN,
   hexPoints,
   HexTileSvg,
-  PhoneWrap,
 } from './CobIcons';
-import { CATEGORY_META, SHIELD_META } from './data';
+import { AREA_WORDS, SHIELD_META } from './data';
 import { CobPlayerState, HexTile, TileCategory } from './types';
 
 interface EstateBoardProps {
   player: CobPlayerState;
+  /** "Your estate" */
+  title: string;
   allPlayers: CobPlayerState[];
   isActiveTurn: boolean;
-  /** Map of hexId -> workersNeeded for legal placements of currently selected storage tile */
+  /** Where the picked stored tile can go now, with the workers it costs there */
   validHexCosts: Record<string, number>;
-  onHexClick: (hexId: string) => void;
+  /** With the time of the tap. */
+  onHexClick: (hexId: string, at: number) => void;
   onInspectTile: (tile: HexTile) => void;
-  onInspectResource?: (kind: 'worker' | 'silverling') => void;
-  onOpenHelp: () => void;
-  /** Phone: the player chips above the board switch whose Estate is shown */
-  onSelectPlayer?: (playerId: string) => void;
-  /** Touch: tapping an empty space explains it (a mouse reads the hover title instead) */
+  onInspectResource?: (kind: 'worker' | 'silverling' | 'order') => void;
+  /** An empty space explains itself */
   onInspectHex?: (category: TileCategory, dieValue: 1 | 2 | 3 | 4 | 5 | 6) => void;
-  /** Legal space tapped but not confirmed yet */
+  /** The space that is marked for the picked tile, which is shown there */
   pickedHexId?: string | null;
-  /** TV: only the hex field, with no frame, fittings or controls */
+  pickedTile?: HexTile | null;
+  /** The tile that was placed last: it stands out, so that nobody has to look for it */
+  newestTileId?: string | null;
+  /** TV: only the spaces, with no frame, fittings or controls */
   bare?: boolean;
 }
 
@@ -50,142 +52,72 @@ function polar(r: number, deg: number): { x: number; y: number } {
 
 export const EstateBoard: React.FC<EstateBoardProps> = ({
   player,
+  title,
   allPlayers,
   isActiveTurn,
   validHexCosts,
   onHexClick,
   onInspectTile,
   onInspectResource,
-  onOpenHelp,
-  onSelectPlayer,
   onInspectHex,
   pickedHexId = null,
+  pickedTile = null,
+  newestTileId = null,
   bare = false,
 }) => {
   // Phone: the board is drawn tight around the hex field (square frame, fittings moved into the
   // corners) so each of the 37 hexes stays a finger-sized target at 360-390px wide.
   const isPhone = useIsPhone();
-  const isTouch = useIsTouch();
   const estate = getEstateMap(player.estateId);
   // Border Posts stand outside the hex field
   const bareRadius = estate.borderPosts ? 216 : 201;
   const placedCount = Object.keys(player.estateTiles).length;
 
-  // Legal-placement badge under the die face; drawn larger on phones so the Worker cost stays readable
-  const badge = isPhone
-    ? { x: -25, y: 8, w: 50, h: 18, rx: 5, textY: 21.7, placeSize: 13.5, costSize: 14, imgX: -19, imgY: 9.5, imgW: 11.5, imgH: 15, costX: 7, lift: -7 }
-    : { x: -21, y: 10, w: 42, h: 14.5, rx: 4, textY: 20.2, placeSize: 8.5, costSize: 9, imgX: -16, imgY: 11.5, imgW: 9, imgH: 11.5, costX: 6, lift: -6 };
+  // The price under the die face of a space that is possible now
+  const badge = { x: -25, y: 8, w: 50, h: 18, textY: 21.7 };
 
   // Shipping turn-order arc: 6 water segments along top-right bezel (deg 22..76)
   const shipArcAngles = [24, 34, 44, 54, 64, 74];
   // Phone: the same 6 segments tucked into the top-right corner of the square frame
   const phoneShipArcAngles = [28.5, 35.1, 41.7, 48.3, 54.9, 61.5];
 
-  // Phone: legal spaces are drawn last so their larger PLACE / Worker-cost badges are never cut off by
-  // the neighbouring hexes below them. Desktop keeps the map's own order.
-  const hexDrawOrder = isPhone
-    ? [
-        ...estate.hexes.filter((h) => !Object.prototype.hasOwnProperty.call(validHexCosts, h.id)),
-        ...estate.hexes.filter((h) => Object.prototype.hasOwnProperty.call(validHexCosts, h.id)),
-      ]
-    : estate.hexes;
+  // What stands out is drawn last, so that the spaces around it do not cut anything off
+  const layer = (id: string) => (id === pickedHexId ? 3 : player.estateTiles[id]?.id === newestTileId ? 2 : id in validHexCosts ? 1 : 0);
+  const hexDrawOrder = [...estate.hexes].sort((a, b) => layer(a.id) - layer(b.id));
 
   const bonusChips = player.claimedBonusTiles.map((b) => (
-    <span
-      key={`${b.category}_${b.size}`}
-      className="cob-fine"
-      style={{
-        fontSize: 10.5,
-        fontWeight: 900,
-        padding: '1px 7px',
-        borderRadius: 99,
-        background: '#f5d57a',
-        color: '#361c0b',
-      }}
-      title={`Completed all ${CATEGORY_META[b.category].name} hexes (+${b.vp} VP)`}
-    >
-      ★ {CATEGORY_META[b.category].shortName} +{b.vp}
-    </span>
+    <span key={`${b.category}_${b.size}`} className="cob-bonus-chip">All {AREA_WORDS[b.category].all}: +{b.vp}</span>
   ));
 
+  const pointsWord = player.vp === 1 ? 'point' : 'points';
+  const orderLabel = 'Who goes first? The ships decide.';
+  /** A fitting of the frame that explains itself */
+  const fitting = (kind: 'worker' | 'silverling' | 'order', label: string) => onInspectResource && {
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': label,
+    style: { cursor: 'zoom-in' },
+    onClick: () => onInspectResource(kind),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      onInspectResource(kind);
+    },
+  };
+
   return (
-    <div
-      className="cob-estate"
-      style={{
-        width: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        position: 'relative',
-      }}
-    >
-      {/* Phone: one chip per player — tap to look at that Estate */}
-      {isPhone && (
-        <div className="cob-estate-bar">
-          <div className="cob-estate-chips" role="group" aria-label="Choose whose Estate to view">
-            {allPlayers.map((p) => {
-              const viewed = p.id === player.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`cob-estate-chip${viewed ? ' is-viewed' : ''}`}
-                  aria-pressed={viewed}
-                  aria-label={`View ${p.name === 'You' ? 'your' : `${p.name}'s`} Estate (${p.vp} VP)`}
-                  onClick={() => onSelectPlayer?.(p.id)}
-                >
-                  <span className="cob-estate-chip-dot" style={{ background: p.color }} />
-                  <span className="cob-estate-chip-name">{p.name}</span>
-                  <strong>{p.vp} VP</strong>
-                </button>
-              );
-            })}
-          </div>
-          <div className="cob-estate-caption">
-            <span>
-              {placedCount}/{estate.hexes.length} built
-            </span>
-            {bonusChips}
-          </div>
+    <div className="cob-estate">
+      {!isPhone && !bare && (
+        <div className="cob-burgundy-ribbon cob-nameplate">
+          <i style={{ background: player.color }} />
+          <strong className="font-display">{title}</strong>
+          <span>{estate.name} · {placedCount} of {estate.hexes.length} spaces filled</span>
+          {bonusChips}
         </div>
       )}
 
-      {/* Compact Estate Nameplate */}
-      {!isPhone && !bare && (
-      <div
-        className="cob-burgundy-ribbon"
-        style={{
-          padding: '5px 16px',
-          marginBottom: 6,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-        }}
-      >
-        <span
-          style={{
-            width: 11,
-            height: 11,
-            borderRadius: '50%',
-            background: player.color,
-            border: '1.5px solid #fef9c3',
-            boxShadow: `0 0 8px ${player.color}`,
-          }}
-        />
-        <strong className="font-display" style={{ fontSize: 15, letterSpacing: '0.03em' }}>
-          {player.name === 'You' ? 'Your Estate' : `${player.name}'s Estate`}
-        </strong>
-        <span style={{ fontSize: 11.5, opacity: 0.88 }}>
-          {estate.name.split('—')[0].trim()} • {placedCount}/{estate.hexes.length} Built
-        </span>
-        {bonusChips}
-      </div>
-      )}
-
       {/* DIGIDICED CIRCULAR COMPASS-RING ESTATE BOARD */}
-      <PhoneWrap on={isPhone} className="cob-estate-fit">
+      <div className="cob-estate-fit">
       <svg
         className="cob-estate-svg"
         width={780}
@@ -194,14 +126,11 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         style={{
           height: 'auto',
           display: 'block',
+          overflow: 'visible',
           filter: 'drop-shadow(0 12px 24px rgba(38, 20, 7, 0.45))',
         }}
-        role="img"
-        aria-label={
-          player.name === 'You'
-            ? 'Your Castles of Burgundy Estate'
-            : `${player.name}'s Castles of Burgundy Estate`
-        }
+        role="group"
+        aria-label={title}
       >
         <defs>
           <radialGradient id="cobRingWood" cx="45%" cy="35%" r="65%">
@@ -261,7 +190,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
             <circle cx="0" cy="0" r="210" fill="none" stroke="#d8ab5b" strokeWidth="1.2" strokeOpacity="0.55" />
 
             {/* TOP-RIGHT CORNER: BLUE SHIPPING TURN-ORDER TRACK */}
-            <g>
+            <g {...fitting('order', orderLabel)}>
               {phoneShipArcAngles.map((deg, idx) => {
                 const pt = polar(228, deg);
                 const playersHere = allPlayers.filter(
@@ -287,32 +216,10 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
               })}
             </g>
 
-            {/* TOP CENTRE: '?' ICON GUIDE (padded so a finger hits it) */}
-            <g
-              className="cob-ring-btn"
-              transform="translate(0, -196)"
-              style={{ cursor: 'pointer' }}
-              role="button"
-              tabIndex={0}
-              aria-label="Open Piece & Icon Guide"
-              onClick={onOpenHelp}
-            >
-              <rect x="-30" y="-22" width="60" height="42" fill="transparent" />
-              <rect x="-19" y="-16" width="38" height="32" rx="9" fill="#6d141c" stroke="#f3d68a" strokeWidth="2.2" />
-              <text x="0" y="8" textAnchor="middle" fill="#fef08a" fontSize="22" fontWeight="900" fontFamily="serif">
-                ?
-              </text>
-            </g>
-
             {/* TOP-LEFT CORNER: WORKERS (TAP TO ENLARGE) */}
             <g
-              className="cob-ring-btn"
               transform="translate(-170, -174)"
-              style={{ cursor: onInspectResource ? 'zoom-in' : 'default' }}
-              role="button"
-              tabIndex={0}
-              aria-label={`Workers: ${player.workers} — show rules`}
-              onClick={() => onInspectResource?.('worker')}
+              {...fitting('worker', `${count(player.workers, 'worker')}: what are they for?`)}
             >
               <rect x="-32" y="-23" width="64" height="46" rx="11" fill="#4b2a16" stroke="#f3d68a" strokeWidth="2.4" />
               <image
@@ -330,13 +237,8 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
 
             {/* BOTTOM-LEFT CORNER: SILVERLINGS (TAP TO ENLARGE) */}
             <g
-              className="cob-ring-btn"
               transform="translate(-170, 174)"
-              style={{ cursor: onInspectResource ? 'zoom-in' : 'default' }}
-              role="button"
-              tabIndex={0}
-              aria-label={`Silverlings: ${player.silverlings} — show rules`}
-              onClick={() => onInspectResource?.('silverling')}
+              {...fitting('silverling', `${player.silverlings} silver: what is it for?`)}
             >
               <rect x="-32" y="-23" width="64" height="46" rx="11" fill="url(#cobSilverShield)" stroke="#2c1b0e" strokeWidth="2.4" />
               <image href={COIN_IMAGE_URL} x="-28" y="-13" width="26" height="26" />
@@ -348,23 +250,14 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
             {/* BOTTOM-RIGHT CORNER: VICTORY POINTS */}
             <g transform="translate(170, 174)">
               <rect x="-32" y="-23" width="64" height="46" rx="11" fill="url(#cobGoldShield)" stroke="#361f09" strokeWidth="2.4" />
-              <text x="0" y="2" textAnchor="middle" fill="#2c1606" fontSize="21" fontWeight="900">
+              <text x="0" y="0" textAnchor="middle" fill="#2c1606" fontSize="21" fontWeight="900">
                 {player.vp}
               </text>
-              <text x="0" y="17" textAnchor="middle" fill="#4f2c0d" fontSize="13.5" fontWeight="900">
-                VP
+              <text x="0" y="16" textAnchor="middle" fill="#4f2c0d" fontSize="16" fontWeight="800">
+                {pointsWord}
               </text>
             </g>
 
-            {/* BOTTOM CENTRE: ACTIVE TURN SEAL */}
-            {isActiveTurn && (
-              <g transform="translate(0, 196)">
-                <rect x="-29" y="-12" width="58" height="24" rx="12" fill="#821722" stroke="#f5d57a" strokeWidth="2.2" />
-                <text x="0" y="4.8" textAnchor="middle" fill="#fef08a" fontSize="13.5" fontWeight="900">
-                  TURN
-                </text>
-              </g>
-            )}
           </>
         ) : (
           <>
@@ -404,7 +297,8 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         </g>
 
         {/* UPPER-RIGHT BLUE SHIPPING TURN-ORDER TRACK ON RING */}
-        <g>
+        <g {...fitting('order', orderLabel)}>
+          <title>{orderLabel}</title>
           {shipArcAngles.map((deg, idx) => {
             const pt = polar(234, deg);
             const playersHere = allPlayers.filter(
@@ -437,35 +331,12 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           })}
         </g>
 
-        {/* LEFT '?' ICON GUIDE MEDALLION ON RING (CLICKABLE!) */}
-        <g
-          transform="translate(-235, 0)"
-          style={{ cursor: 'pointer' }}
-          onClick={onOpenHelp}
-        >
-          <title>Open Piece &amp; Icon Guide</title>
-          <rect
-            x="-19"
-            y="-22"
-            width="38"
-            height="44"
-            rx="10"
-            fill="#6d141c"
-            stroke="#f3d68a"
-            strokeWidth="2.4"
-          />
-          <text x="0" y="9" textAnchor="middle" fill="#fef08a" fontSize="26" fontWeight="900" fontFamily="serif">
-            ?
-          </text>
-        </g>
-
         {/* LOWER-LEFT SILVERLINGS MEDALLION (CLICK TO ENLARGE) */}
         <g
           transform="translate(-190, 144)"
-          style={{ cursor: onInspectResource ? 'zoom-in' : 'default' }}
-          onClick={() => onInspectResource?.('silverling')}
+          {...fitting('silverling', `${player.silverlings} silver: what is it for?`)}
         >
-          <title>Silverlings ({player.silverlings}) — Click to enlarge &amp; view rules</title>
+          <title>{player.silverlings} silver: what is it for?</title>
           <rect
             x="-28"
             y="-22"
@@ -476,22 +347,21 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
             stroke="#2c1b0e"
             strokeWidth="2.4"
           />
-          <image href={COIN_IMAGE_URL} x="-24" y="-14" width="24" height="24" />
-          <text x="12" y="4" textAnchor="middle" fill="#0f172a" fontSize="18" fontWeight="900">
+          <image href={COIN_IMAGE_URL} x="-23" y="-19" width="23" height="23" />
+          <text x="12" y="0" textAnchor="middle" fill="#0f172a" fontSize="18" fontWeight="900">
             {player.silverlings}
           </text>
-          <text x="0" y="16.5" textAnchor="middle" fill="#334155" fontSize="7.8" fontWeight="800">
-            SILVER
+          <text x="0" y="16.5" textAnchor="middle" fill="#334155" fontSize="13" fontWeight="800">
+            silver
           </text>
         </g>
 
         {/* BOTTOM WORKERS CARVED WOODEN PLAQUE (CLICK TO ENLARGE) */}
         <g
           transform="translate(0, 235)"
-          style={{ cursor: onInspectResource ? 'zoom-in' : 'default' }}
-          onClick={() => onInspectResource?.('worker')}
+          {...fitting('worker', `${count(player.workers, 'worker')}: what are they for?`)}
         >
-          <title>Workers ({player.workers}) — Click to enlarge &amp; view rules</title>
+          <title>{count(player.workers, 'worker')}: what are they for?</title>
           <rect
             x="-55"
             y="-21"
@@ -521,17 +391,16 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
             stroke="#f3d68a"
             strokeWidth="1.4"
           />
-          <text x="15" y="2" textAnchor="middle" fill="#fef3c7" fontSize="18" fontWeight="900">
+          <text x="15" y="1" textAnchor="middle" fill="#fef3c7" fontSize="18" fontWeight="900">
             × {player.workers}
           </text>
-          <text x="15" y="14.5" textAnchor="middle" fill="#e6c483" fontSize="8" fontWeight="800">
-            WORKERS
+          <text x="15" y="15" textAnchor="middle" fill="#e6c483" fontSize="13" fontWeight="800">
+            {player.workers === 1 ? 'worker' : 'workers'}
           </text>
         </g>
 
         {/* LOWER-RIGHT GOLDEN VICTORY POINTS MEDALLION */}
         <g transform="translate(190, 144)">
-          <title>Victory Points ({player.vp})</title>
           <rect
             x="-28"
             y="-22"
@@ -542,11 +411,11 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
             stroke="#361f09"
             strokeWidth="2.4"
           />
-          <text x="0" y="3" textAnchor="middle" fill="#2c1606" fontSize="19" fontWeight="900">
+          <text x="0" y="1.5" textAnchor="middle" fill="#2c1606" fontSize="19" fontWeight="900">
             {player.vp}
           </text>
-          <text x="0" y="16" textAnchor="middle" fill="#4f2c0d" fontSize="8.2" fontWeight="900">
-            VP
+          <text x="0" y="16" textAnchor="middle" fill="#4f2c0d" fontSize="13.5" fontWeight="800">
+            {pointsWord}
           </text>
         </g>
 
@@ -554,7 +423,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         {isActiveTurn && (
           <g transform="translate(235, 0)">
             <circle cx="0" cy="0" r="20" fill="#821722" stroke="#f5d57a" strokeWidth="2.5" />
-            <text x="0" y="4" textAnchor="middle" fill="#fef08a" fontSize="9.5" fontWeight="900">
+            <text x="0" y="4.2" textAnchor="middle" fill="#fef08a" fontSize="11.5" fontWeight="800">
               TURN
             </text>
           </g>
@@ -566,11 +435,9 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         {estate.borderPosts?.map((post, i) => {
           const { x, y } = axialToPixel(post.q, post.r);
           const linked = post.hexIds.some((id) => player.estateTiles[id]);
-          // Phone: the TURN seal sits bottom centre, so that post moves beside it
-          const px = isPhone && post.r === 4 ? x - 50 : x;
           return (
-            <g key={i} transform={`translate(${px.toFixed(1)}, ${y.toFixed(1)})`}>
-              <title>{`Border Post ${i + 1}: ${linked ? 'connected' : 'not connected'}`}</title>
+            <g key={i} transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}>
+              <title>{`Border post ${i + 1}: ${linked ? 'connected' : 'not connected yet'}`}</title>
               <circle r="15" fill={linked ? '#15803d' : '#4b2a16'} stroke="#f3d68a" strokeWidth="2" />
               <path d="M-6,9 V-3 H-8 V-9 H-4.5 V-6.5 H-1.8 V-9 H1.8 V-6.5 H4.5 V-9 H8 V-3 H6 V9 Z" fill="#f3ebd8" stroke="#2d1808" strokeWidth="1.2" />
               <path d="M-2.2,9 V4 Q0,1.5 2.2,4 V9 Z" fill="#2d1808" />
@@ -582,57 +449,57 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         {hexDrawOrder.map((hex) => {
           const { x, y } = axialToPixel(hex.q, hex.r);
           const placed = player.estateTiles[hex.id];
-          const inspectable = Boolean(placed) && !bare;
           const isPicked = hex.id === pickedHexId;
-          const isLegal = Object.prototype.hasOwnProperty.call(validHexCosts, hex.id);
+          const isLegal = !placed && hex.id in validHexCosts;
           const workersNeeded = isLegal ? validHexCosts[hex.id] : 0;
           const pal = DIGI_TERRAIN[hex.category];
           const shield = player.shields?.[hex.id];
+          const isNewest = Boolean(placed) && placed.id === newestTileId;
 
-          const catName = CATEGORY_META[hex.category].name;
+          const space = `${AREA_WORDS[hex.category].color} space with a ${hex.dieValue}`;
           const hexLabel = placed
-            ? `${catName} hex [${hex.dieValue}] — built (${CATEGORY_META[placed.category].name}${shield ? `, ${SHIELD_META[shield.kind].name} Shield` : ''}), click to inspect`
+            ? `${describeTile(placed)}${shield ? ` with the shield ${SHIELD_META[shield.kind].name}` : ''} on the ${space}`
             : isLegal
-            ? `Place tile on ${catName} hex [${hex.dieValue}]${
-                workersNeeded > 0 ? ` (-${workersNeeded} ${workersNeeded === 1 ? 'Worker' : 'Workers'})` : ''
-              }`
-            : `Empty ${catName} hex [${hex.dieValue}]`;
-
-          // Touch: an empty space answers a tap with its rules, since no hover title can
-          const explainsOnTap = isTouch && Boolean(onInspectHex) && !isLegal && !placed;
+            ? `Place it on the ${space}${workersNeeded > 0 ? `, for ${count(workersNeeded, 'worker')}` : ''}`
+            : `Empty ${space}`;
+          const onTap = bare ? undefined : isLegal ? (e: React.SyntheticEvent) => onHexClick(hex.id, e.timeStamp)
+            : placed ? () => onInspectTile(placed)
+            : onInspectHex && (() => onInspectHex(hex.category, hex.dieValue));
 
           return (
             <g
               key={hex.id}
               className={isLegal ? 'cob-hex is-legal' : 'cob-hex'}
               transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
-              style={{ cursor: isLegal || inspectable ? 'pointer' : 'default' }}
-              role={isLegal || inspectable || explainsOnTap ? 'button' : undefined}
+              style={{ cursor: onTap ? 'pointer' : 'default' }}
+              role={onTap ? 'button' : undefined}
               aria-pressed={isPicked || undefined}
-              tabIndex={isLegal || inspectable ? 0 : undefined}
+              tabIndex={onTap ? (isLegal || placed ? 0 : -1) : undefined}
               aria-label={hexLabel}
-              onClick={() => {
-                if (isLegal) onHexClick(hex.id);
-                else if (placed) onInspectTile(placed);
-                else if (explainsOnTap) onInspectHex?.(hex.category, hex.dieValue);
-              }}
+              onClick={onTap}
               onKeyDown={(e) => {
-                if (!(isLegal || placed)) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  if (isLegal) onHexClick(hex.id);
-                  else if (placed) onInspectTile(placed);
-                }
+                if (!onTap || (e.key !== 'Enter' && e.key !== ' ')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onTap(e);
               }}
             >
               <title>{hexLabel}</title>
               {placed ? (
-                <g transform="translate(-31.5, -31.5)">
-                  <HexTileSvg tile={placed} size={63} />
-                  {shield && (
-                    <image href={SHIELD_IMAGE_URLS[shield.kind]} x="16" y="13" width="31" height="35" />
-                  )}
+                <g data-glide={placed.id}>
+                  <g transform="translate(-31.5, -31.5)">
+                    <HexTileSvg tile={placed} size={63} label={!bare} />
+                    {shield && (
+                      <image data-glide={shield.id} href={SHIELD_IMAGE_URLS[shield.kind]} x="16" y="13" width="31" height="35" />
+                    )}
+                  </g>
+                  {isNewest && <polygon key={placed.id} className="cob-newest" points={hexPoints(0, 0, HEX_RADIUS - 1)} />}
                 </g>
+              ) : isPicked && pickedTile ? (
+                <>
+                  <g transform="translate(-31.5, -31.5)" opacity="0.82"><HexTileSvg tile={pickedTile} size={63} /></g>
+                  <polygon points={hexPoints(0, 0, HEX_RADIUS - 1)} fill="none" stroke="#ffffff" strokeWidth="5" />
+                </>
               ) : (
                 <>
                   {/* Recessed bevelled terrain hex */}
@@ -640,7 +507,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
                     points={hexPoints(0, 0, HEX_RADIUS - 1.5)}
                     fill={pal.emptyFill}
                     stroke={isPicked ? '#ffffff' : isLegal ? '#fef08a' : pal.stroke}
-                    strokeWidth={isPicked ? 7 : isLegal ? 3.8 : 2}
+                    strokeWidth={isPicked ? 7 : isLegal ? 4 : 2}
                   />
                   {/* Inner lighter bevel highlight */}
                   <polygon
@@ -652,7 +519,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
                   />
 
                   {/* Crisp Cream Die-Face Square with Pips (Exact DIGIDICED Signature!) */}
-                  <g transform={isLegal ? `translate(0, ${badge.lift})` : 'translate(0, 0)'}>
+                  <g transform={isLegal ? 'translate(0, -7)' : undefined}>
                     <rect
                       x="-13.5"
                       y="-13.5"
@@ -672,47 +539,13 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
 
                   {isLegal && (
                     <>
-                      <rect
-                        x={badge.x}
-                        y={badge.y}
-                        width={badge.w}
-                        height={badge.h}
-                        rx={badge.rx}
-                        fill={workersNeeded === 0 ? '#15803d' : '#7c2d12'}
-                        stroke="#fef08a"
-                        strokeWidth="1.1"
-                      />
+                      <rect x={badge.x} y={badge.y} width={badge.w} height={badge.h} rx="5" fill={workersNeeded === 0 ? '#15803d' : '#7c2d12'} stroke="#fef08a" strokeWidth="1.1" />
                       {workersNeeded === 0 ? (
-                        <text
-                          x="0"
-                          y={badge.textY}
-                          textAnchor="middle"
-                          fill="#ffffff"
-                          fontSize={badge.placeSize}
-                          fontWeight="900"
-                        >
-                          PLACE
-                        </text>
+                        <text x="0" y={badge.textY} textAnchor="middle" fill="#ffffff" fontSize="13.5" fontWeight="900">HERE</text>
                       ) : (
                         <>
-                          <image
-                            href={WORKER_IMAGE_URL}
-                            x={badge.imgX}
-                            y={badge.imgY}
-                            width={badge.imgW}
-                            height={badge.imgH}
-                            preserveAspectRatio="xMidYMid slice"
-                          />
-                          <text
-                            x={badge.costX}
-                            y={badge.textY}
-                            textAnchor="middle"
-                            fill="#fef3c7"
-                            fontSize={badge.costSize}
-                            fontWeight="900"
-                          >
-                            -{workersNeeded}
-                          </text>
+                          <image href={WORKER_IMAGE_URL} x="-19" y="9.5" width="11.5" height="15" preserveAspectRatio="xMidYMid slice" />
+                          <text x="7" y={badge.textY} textAnchor="middle" fill="#fef3c7" fontSize="14" fontWeight="900">−{workersNeeded}</text>
                         </>
                       )}
                     </>
@@ -723,7 +556,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           );
         })}
       </svg>
-      </PhoneWrap>
+      </div>
     </div>
   );
 };

@@ -30,8 +30,9 @@ export function addLog(
   category: LogEntry['category'],
   message: string
 ): void {
+  state.nextLogSeq = (state.nextLogSeq ?? state.log.length) + 1;
   state.log.unshift({
-    id: `log_${state.turn}_${state.log.length}_${state.nextUnitSeq}`,
+    id: `log_${state.turn}_${state.nextLogSeq}`,
     turn: state.turn,
     phase: state.phase,
     category,
@@ -547,7 +548,9 @@ export function queuePending(
   } else if (!state.pending) {
     state.pending = interaction;
   } else if (front) {
-    state.pendingQueue.unshift(interaction);
+    // It belongs to the answer just given, so it comes before the question that has moved up meanwhile.
+    state.pendingQueue.unshift(state.pending);
+    state.pending = interaction;
   } else {
     state.pendingQueue.push(interaction);
   }
@@ -859,7 +862,7 @@ export function applyDamageOrPrompt(
       'power',
       dreaming
         ? `${title} haunted every Invader in ${landId}.`
-        : `${title} dealt ${amount} Damage in ${landId}, wiping all ${count} Invader(s)!`
+        : `${title} dealt ${amount} Damage in ${landId}, wiping all ${count} ${count === 1 ? 'Invader' : 'Invaders'}!`
     );
     if (fearOnDestroy && count > 0) {
       addFear(state, fearOnDestroy);

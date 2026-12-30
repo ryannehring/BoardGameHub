@@ -2,10 +2,13 @@ import {
   ABILITY_META,
   CITIES,
   CITY_BY_ID,
+  CITY_ROUTES,
   ROUTE_BY_ID,
   ROUTES,
 } from './data';
 import {
+  applyAction,
+  getActingPlayerId,
   getActivePlayer,
   getCityController,
   getClaimRouteOptions,
@@ -13,8 +16,9 @@ import {
   getNextOpenOffice,
   getPlayerBursaMax,
   getPlayerById,
+  getPlayerClavisMultiplier,
   getPlayerLiberMax,
-  isCityCompleted,
+  getPlayerOfficeCountInCity,
   isRouteCompleteForPlayer,
   playerHasOfficeInCity,
   playerMeetsPrivilege,
@@ -61,6 +65,17 @@ function scoreCityDesirability(state: HansaState, player: HansaPlayer, cityId: s
   }
 
   return score;
+}
+
+/** What another office in this city would bring, left of all the others. */
+function scoreExtraOffice(state: HansaState, player: HansaPlayer, cityId: string): number {
+  const mine = getPlayerOfficeCountInCity(state, player.id, cityId);
+  const ruler = getCityController(state, cityId);
+  const most = ruler ? getPlayerOfficeCountInCity(state, ruler, cityId) : 0;
+  const linked = CITY_ROUTES[cityId].some((r) => playerHasOfficeInCity(state, player.id, r.from === cityId ? r.to : r.from));
+  return (ruler !== player.id && mine + 1 > most ? 16 : 0)
+    + (linked || mine > 0 ? 6 * getPlayerClavisMultiplier(player) : 0)
+    + (CITY_BY_ID[cityId].isEastWest && mine === 0 ? 8 : 0);
 }
 
 function chooseRouteValue(state: HansaState, player: HansaPlayer, routeId: string): number {
@@ -197,17 +212,21 @@ export function chooseAiAction(state: HansaState): HansaAction {
             const open = getNextOpenOffice(state, opt.cityId);
             if (open?.def.firstOfficeVp) sc += 14;
           }
+          else if (opt.kind === 'extra-office') {
+            // The marker keeps for a later road, so an ordinary office comes first.
+            sc = 12 + scoreExtraOffice(state, p, opt.cityId);
+          }
           if (sc > bestScore) {
             bestScore = sc;
             bestOpt = opt;
           }
         }
 
-        if (bestOpt.kind === 'office') {
+        if (bestOpt.kind === 'office' || bestOpt.kind === 'extra-office') {
           return {
             type: 'resolve-claim-route',
             playerId: p.id,
-            choice: { kind: 'office', cityId: bestOpt.cityId },
+            choice: { kind: bestOpt.kind, cityId: bestOpt.cityId },
           };
         }
         if (bestOpt.kind === 'upgrade' && bestOpt.track) {
@@ -271,29 +290,6 @@ export function chooseAiAction(state: HansaState): HansaAction {
           playerId: active.id,
           markerId: bm.id,
           upgradeTrack: tr,
-        };
-      }
-    } else if (bm.kind === 'extra-post') {
-      if (active.supplyTraders + active.supplyMerchants >= 1) {
-        // Pick best city where annex flips control or grows network
-        let bestCid = CITIES[0].id;
-        let bestSc = -9999;
-        for (const c of CITIES) {
-          let sc = scoreCityDesirability(state, active, c.id);
-          const ctrl = getCityController(state, c.id);
-          if (ctrl !== active.id) sc += 14;
-          if (!isCityCompleted(state, c.id)) sc += 3;
-          if (sc > bestSc) {
-            bestSc = sc;
-            bestCid = c.id;
-          }
-        }
-        return {
-          type: 'use-bonus-marker',
-          playerId: active.id,
-          markerId: bm.id,
-          cityId: bestCid,
-          pieceType: active.supplyTraders > 0 ? 'trader' : 'merchant',
         };
       }
     } else if (bm.kind === 'exchange-offices') {
@@ -490,4 +486,27 @@ export function chooseAiAction(state: HansaState): HansaAction {
 
   // Fallback: end turn cleanly
   return { type: 'end-turn', playerId: active.id };
+}
+
+/** Something that is always possible. */
+function simplestAction(state: HansaState): HansaAction {
+  const playerId = getActingPlayerId(state);
+  const prompt = state.pendingPrompt;
+  if (prompt?.kind === 'displace-relocate') {
+    if (prompt.pushedWaits === false) return { type: 'decline-free-pieces', playerId };
+    const [routeId] = prompt.allowedRouteIds;
+    return { type: 'resolve-displace-relocate', playerId, routeId, slotIndex: state.routeSpaces[routeId].findIndex((s) => s === null) };
+  }
+  if (prompt?.kind === 'claim-route-reward') return { type: 'resolve-claim-route', playerId, choice: { kind: 'none' } };
+  if (prompt) return { type: 'resolve-place-bonus', playerId, routeId: getEligibleBonusPlacementRoutes(state)[0] };
+  return { type: 'end-turn', playerId };
+}
+
+/** The next step of a computer player. Should the engine refuse the step it likes best, it takes a simple one, and nobody has to wait. */
+export function playComputerStep(state: HansaState): HansaState {
+  try {
+    return applyAction(state, chooseAiAction(state));
+  } catch {
+    return applyAction(state, simplestAction(state));
+  }
 }

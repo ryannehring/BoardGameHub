@@ -18,8 +18,9 @@ export interface Chip {
   madness?: 1 | 2;
   ally?: AllyType;
   tier?: Tier;
-  owner?: number;
   wonderId?: string;
+  /** What it brought in the battle it lies in, with every bonus. */
+  counted?: number;
 }
 
 export type Reward =
@@ -83,6 +84,8 @@ export interface Player {
   name: string;
   faction: FactionId;
   ai: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   pos: number;
   leaderStrength: number;
   leaderRegion: RegionId | null;
@@ -102,12 +105,16 @@ export interface Player {
   shield: 'ready' | 'used';
   shards: number;
   vp: number;
+  /** The part of `vp` that is not for a region: roses and Wonderlandians, and forged chips. */
+  earned?: { gifts: number; forge: number };
   unlocks: string[];
   discs: number;
   quests: QuestState[];
   poisonSupply: number;
   poisonPlacedThisTurn: boolean;
   hatterRefilled: boolean;
+  /** The Hatter has filled the table: his next cup may stand anywhere, and he does not walk to it. */
+  hatterFree?: boolean;
   wonders: FigurePlace[];
   wonderReserve: string[];
   arm: boolean;
@@ -129,6 +136,35 @@ export interface Battle {
   castleAtStart: Record<number, boolean>;
   shieldAtStart: Record<number, 'ready' | 'used'>;
   draws: number;
+  /** What everybody had before the first chip. */
+  start?: Record<number, { leader: number; wonders: number; castle: number }>;
+  /** Written while the battle is counted, and shown when it is complete. */
+  report?: BattleReport;
+}
+
+export interface ReportRow {
+  seat: number;
+  strength: number;
+  out: boolean;
+  /** For the region itself. */
+  points: number;
+  castle: boolean;
+  /** Everything else that this battle brought: "Walrus: 3 points". */
+  extras: string[];
+}
+
+/** What came of a battle. It stays in the state, so that every device can show it in peace. */
+export interface BattleReport {
+  id: number;
+  round: number;
+  region: RegionId;
+  winner: number | null;
+  tied: boolean;
+  rows: ReportRow[];
+  bets: { seat: number; pick: number; right: boolean | null; text: string }[];
+  /** What everybody could see of the scores, before and after. */
+  before: number[];
+  after: number[];
 }
 
 export type Pending =
@@ -146,7 +182,7 @@ export type Pending =
   | { kind: 'award'; seat: number; options: Array<'vp' | 'castle'> }
   | { kind: 'forge'; seat: number; source: 'track' | 'chip' };
 
-export type Phase = 'tea' | 'venture' | 'wager' | 'battle' | 'award' | 'forge' | 'game-over';
+export type Phase = 'tea' | 'venture' | 'wager' | 'battle' | 'award' | 'report' | 'forge' | 'game-over';
 
 export interface ScoreRank {
   seat: number;
@@ -175,8 +211,10 @@ export interface WonderState {
   awardQueue: { seat: number; options: Array<'vp' | 'castle'> }[];
   forgeQueue: { seat: number; source: 'track' | 'chip' }[];
   wagerSeats: number[];
+  /** -1: this player does not bet. */
   wagers: Record<number, number>;
   afterPlace: 'end-turn' | null;
+  /** The newest first. {0} stands for the player in seat 0, see `who` in the engine. */
   log: string[];
   ranking: ScoreRank[];
   seed?: number;
@@ -184,11 +222,18 @@ export interface WonderState {
   nextId: number;
   dieQueue: number[];
   drawScript: Record<number, string[]>;
+  report?: BattleReport;
+  lastRoll?: { id: number; seat: number; n: number };
+  /** Who had the most shards when the last tea party was over. */
+  mostShards?: number[];
 }
 
 export type Action =
   | { type: 'take'; plate: number; half?: 0 | 1; corrupt?: boolean }
-  | { type: 'hatter'; plate: number; half?: 0 | 1; corrupt?: boolean }
+  /** Stop at the Head of the table: new cups, and the shard die. Then take any cup. */
+  | { type: 'head' }
+  /** The Hatter fills the table, and then takes any cup. */
+  | { type: 'hatter' }
   | { type: 'supporters'; region: RegionId; count: number }
   | { type: 'figure'; region: RegionId }
   | { type: 'castle'; region: RegionId }
@@ -199,14 +244,20 @@ export type Action =
   | { type: 'cheshire'; target: number | null }
   | { type: 'poison'; plate: number }
   | { type: 'leader'; region: RegionId }
-  | { type: 'wager'; pick: number }
+  | { type: 'wager'; pick: number | null }
   | { type: 'draw' }
   | { type: 'halt' }
   | { type: 'shield'; use: boolean }
   | { type: 'soldier'; mode: 'double' | 'return' }
   | { type: 'forge'; chipId: string; track: TrackId | 'star' }
   | { type: 'forge-skip' }
-  | { type: 'award'; choice: 'vp' | 'castle' };
+  | { type: 'award'; choice: 'vp' | 'castle' }
+  /** Nobody has to choose anything: the next first chip is dealt, or the report of a battle has been read. */
+  | { type: 'next' }
+  /** The computer plays for somebody who is away, until they are back. */
+  | { type: 'stand-in'; seat: number; on: boolean }
+  /** Somebody who came late plays on for a computer player. */
+  | { type: 'take-over'; seat: number; name: string };
 
 export interface CreateOptions {
   players: { name: string; faction: FactionId; ai: boolean }[];

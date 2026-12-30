@@ -1,6 +1,7 @@
 import { ALL_HABITATS } from './assets';
 import { HABITAT_TILES, HEX_DIRS } from './data';
 import {
+  applyCascadiaAction,
   coordKey,
   getLegalTileCoords,
   getLegalTokenCoords,
@@ -8,6 +9,8 @@ import {
   largestHabitatCorridor,
   rotateEdges,
   scoreAnimal,
+  withAnimal,
+  withTile,
 } from './engine';
 import type { CascadiaAction, CascadiaState, PlacedTile } from './types';
 
@@ -81,7 +84,7 @@ export function chooseCascadiaAiAction(state: CascadiaState): CascadiaAction {
         for (const spot of existingTokSpots.slice(0, 8)) {
           const key = coordKey(spot.q, spot.r);
           const tile = player.board[key];
-          const tmp = { ...player.board, [key]: { ...tile, token: tok } };
+          const tmp = withAnimal(player.board, key, tok);
           const delta = scoreAnimal(tmp, tok, state.scoringConfig.cards[tok]) - baseAnimal + (tile.keystone ? 1.3 : 0);
           if (delta > bestAnimalDelta) bestAnimalDelta = delta;
         }
@@ -133,23 +136,7 @@ export function chooseCascadiaAiAction(state: CascadiaState): CascadiaAction {
     cands.sort((a, b) => b.matches - a.matches);
     const baseCorridor = ALL_HABITATS.reduce((s, h) => s + largestHabitatCorridor(player.board, h), 0);
     for (const c of cands.slice(0, 14)) {
-      const key = coordKey(c.q, c.r);
-      const tempBoard: Record<string, PlacedTile> = {
-        ...player.board,
-        [key]: {
-          key,
-          q: c.q,
-          r: c.r,
-          tileDefId: def.id,
-          isStarter: false,
-          rotation: c.rotation,
-          edges: c.edges,
-          animals: [...def.animals],
-          keystone: def.keystone,
-          image: def.image,
-          token: null,
-        },
-      };
+      const tempBoard = withTile(player.board, def, c.q, c.r, c.rotation);
       const corGain = ALL_HABITATS.reduce((s, h) => s + largestHabitatCorridor(tempBoard, h), 0) - baseCorridor;
       const val = corGain * 1.1 + c.matches * 0.6 + (def.animals.includes(state.draftedToken!) && def.keystone ? 0.5 : 0);
       if (val > bestScore) { bestScore = val; best = { q: c.q, r: c.r, rotation: c.rotation }; }
@@ -170,10 +157,7 @@ export function chooseCascadiaAiAction(state: CascadiaState): CascadiaAction {
       const tile = player.board[key];
       let gain = tile.keystone ? 1.25 : 0;
       if (sharp) {
-        const tempBoard: Record<string, PlacedTile> = {
-          ...player.board,
-          [key]: { ...tile, token: tok },
-        };
+        const tempBoard = withAnimal(player.board, key, tok);
         gain += scoreAnimal(tempBoard, tok, state.scoringConfig.cards[tok]) - baseAnimal;
         if (tok !== 'fox') {
           gain += scoreAnimal(tempBoard, 'fox', state.scoringConfig.cards.fox) - baseFox;
@@ -185,4 +169,23 @@ export function chooseCascadiaAiAction(state: CascadiaState): CascadiaAction {
   }
 
   return { type: 'discard-token' };
+}
+
+/** Always allowed, but not clever. */
+function simplestAction(state: CascadiaState): CascadiaAction {
+  if (state.turnStep === 'draft') {
+    const slot = state.market.findIndex((m) => m.tileDefId !== null && m.token !== null);
+    return { type: 'draft-pair', tileSlot: slot, tokenSlot: slot };
+  }
+  if (state.turnStep === 'place-token') return { type: 'discard-token' };
+  return { type: 'place-tile', ...getLegalTileCoords(state.players[state.activePlayerIndex].board)[0], rotation: 0 };
+}
+
+/** The next step of a computer player. Should the engine refuse the step it likes best, it takes a simple one, and nobody has to wait. */
+export function playComputerStep(state: CascadiaState): CascadiaState {
+  try {
+    return applyCascadiaAction(state, chooseCascadiaAiAction(state));
+  } catch {
+    return applyCascadiaAction(state, simplestAction(state));
+  }
 }

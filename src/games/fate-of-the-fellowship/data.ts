@@ -34,59 +34,52 @@ export const DIFFICULTY_CONFIG: Record<
   }
 > = {
   introductory: {
-    label: 'Introductory',
-    subtitle: '3 Story Objectives + Destroy the Ring · 4 Skies Darken · 12 Hope',
+    label: 'Easy',
+    subtitle: 'Best for a first game: 12 Hope, 3 quests, and The Skies Darken 4 times.',
     startingHope: 12,
     storyObjectivesCount: 3,
     skiesDarkenCount: 4,
   },
   standard: {
-    label: 'Standard',
-    subtitle: '3 Story Objectives + Destroy the Ring · 5 Skies Darken · 11 Hope',
+    label: 'Normal',
+    subtitle: '11 Hope, 3 quests, and The Skies Darken 5 times.',
     startingHope: 11,
     storyObjectivesCount: 3,
     skiesDarkenCount: 5,
   },
   heroic: {
-    label: 'Heroic',
-    subtitle: '4 Story Objectives + Destroy the Ring · 6 Skies Darken · 10 Hope',
+    label: 'Hard',
+    subtitle: '10 Hope, 4 quests, and The Skies Darken 6 times.',
     startingHope: 10,
     storyObjectivesCount: 4,
     skiesDarkenCount: 6,
   },
 };
 
-export const SYMBOL_META: Record<
-  SymbolType,
-  { label: string; short: string; color: string; bg: string; desc: string }
-> = {
+export const SYMBOL_META: Record<SymbolType, { label: string; color: string; bg: string; desc: string }> = {
   friendship: {
     label: 'Friendship',
-    short: 'FRI',
     color: '#fbbf24',
     bg: 'rgba(251, 191, 36, 0.18)',
-    desc: 'Fellowship bond used for counsel, healing Hope, and diplomatic objectives.',
+    desc: 'Pays for quests.',
   },
   valor: {
     label: 'Valor',
-    short: 'VAL',
     color: '#f87171',
     bg: 'rgba(248, 113, 113, 0.18)',
-    desc: 'Martial courage: spend in Attack to remove +1 Shadow troop, muster anywhere, or fulfill war objectives.',
+    desc: 'Pays for quests. In a battle, 1 Valor is one more hit.',
   },
   cloak: {
     label: 'Cloak',
-    short: 'CLK',
     color: '#34d399',
     bg: 'rgba(52, 211, 153, 0.18)',
-    desc: 'Elven stealth: spend to cancel 1 Search die before rolling, slip secret passes, or complete stealth objectives.',
+    desc: 'Pays for quests. When Frodo and Sam move, 1 Cloak takes away 1 search die.',
   },
   ring: {
     label: 'Ring',
-    short: 'RNG',
     color: '#fcd34d',
     bg: 'rgba(252, 211, 77, 0.22)',
-    desc: 'Resistance & will: spend to reroll any Battle or Search die, and required to Destroy the One Ring at Mount Doom.',
+    desc: 'Pays for quests, also for the last one. 1 Ring rolls a die again.',
   },
 };
 
@@ -107,66 +100,6 @@ export const BATTLE_DIE_FACES: readonly BattleDieFace[] = [
   'overrun',
   'nazgul',
 ];
-
-export const SEARCH_FACE_META: Record<
-  SearchDieFace,
-  { label: string; badge: string; tone: 'good' | 'bad' | 'info'; desc: string }
-> = {
-  slip: {
-    label: 'Slip By',
-    badge: 'SAFE',
-    tone: 'good',
-    desc: 'Frodo & Sam slip past Sauron’s gaze unseen (no effect).',
-  },
-  weary: {
-    label: 'Weary',
-    badge: '-1 HOPE',
-    tone: 'bad',
-    desc: 'The burden of the Ring weighs heavy: lose 1 Hope.',
-  },
-  exposed: {
-    label: 'Exposed',
-    badge: 'EXPOSED',
-    tone: 'bad',
-    desc: 'Lose 1 Hope unless Frodo & Sam are currently sheltered inside a Friendly Haven.',
-  },
-  recall: {
-    label: 'Recall',
-    badge: 'RECALL',
-    tone: 'info',
-    desc: 'A patrolling Nazgûl is recalled toward Mordor (no effect if already in Mordor).',
-  },
-};
-
-export const BATTLE_FACE_META: Record<
-  BattleDieFace,
-  { label: string; badge: string; tone: 'good' | 'bad' | 'mixed'; desc: string }
-> = {
-  rout: {
-    label: 'Rout',
-    badge: '-1 SHADOW',
-    tone: 'good',
-    desc: 'Remove 1 Shadow troop from the battlefield.',
-  },
-  exchange: {
-    label: 'Exchange',
-    badge: '-1 BOTH',
-    tone: 'mixed',
-    desc: 'Fierce clash: remove 1 Shadow troop and 1 Friendly troop.',
-  },
-  overrun: {
-    label: 'Overrun',
-    badge: '-1 FRIENDLY',
-    tone: 'bad',
-    desc: 'Remove 1 Friendly troop unless defending inside a Friendly Haven.',
-  },
-  nazgul: {
-    label: 'Nazgûl Shriek',
-    badge: 'TERROR',
-    tone: 'bad',
-    desc: 'If a Nazgûl patrols this region, lose 2 Friendly troops; otherwise no effect.',
-  },
-};
 
 export const REGIONS: Record<RegionId, RegionDef> = {
   eriador: {
@@ -190,24 +123,24 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     name: 'Misty Mountains',
     color: '#6b7db3',
     badgeColor: '#a5b4fc',
-    labelX: 520,
-    labelY: 325,
+    labelX: 418,
+    labelY: 476,
   },
   rohan: {
     id: 'rohan',
     name: 'Rohan',
     color: '#c09032',
     badgeColor: '#fcd34d',
-    labelX: 775,
-    labelY: 486,
+    labelX: 610,
+    labelY: 645,
   },
   gondor: {
     id: 'gondor',
     name: 'Gondor',
     color: '#3e7db8',
     badgeColor: '#93c5fd',
-    labelX: 785,
-    labelY: 745,
+    labelX: 666,
+    labelY: 740,
   },
   mordor: {
     id: 'mordor',
@@ -215,8 +148,8 @@ export const REGIONS: Record<RegionId, RegionDef> = {
     color: '#b83c2b',
     badgeColor: '#fca5a5',
     darkRegion: true,
-    labelX: 1185,
-    labelY: 498,
+    labelX: 1150,
+    labelY: 478,
   },
 };
 
@@ -507,8 +440,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     accentColor: '#f59e0b',
     isRingBearer: true,
     abilityName: "Sam's Aid",
-    abilitySummary: 'Once per turn, reroll 1 Search die for free (or spend 1 Cloak token to gain +1 Cloak at a Haven).',
-    passiveSummary: 'Carries the One Ring. May Put on the Ring (-1 Hope) to cancel a Search Roll.',
+    abilitySummary: 'Once a turn, Sam rolls a search die again, or gets 1 more Cloak in a Haven.',
+    passiveSummary: 'They carry the Ring. Frodo can put it on: 1 Hope lost, but no search die hurts him.',
   },
   gandalf: {
     id: 'gandalf',
@@ -517,8 +450,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'bree',
     accentColor: '#e2e8f0',
     abilityName: 'Shadowfax & Counsel',
-    abilitySummary: 'Once per turn, ride directly to any Friendly Haven in Middle-earth for 0 actions.',
-    passiveSummary: 'May Share cards with any player whose character is in the same Region.',
+    abilitySummary: 'Once a turn, he rides to any Haven for free.',
+    passiveSummary: 'He can hand over cards to anybody in the same region.',
   },
   aragorn: {
     id: 'aragorn',
@@ -527,8 +460,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'bree',
     accentColor: '#38bdf8',
     abilityName: 'Andúril Strike',
-    abilitySummary: 'Once per turn, eliminate 1 Shadow troop in his location without rolling Battle Dice.',
-    passiveSummary: 'Leads up to 3 Friendly troops on Travel; +1 extra Shadow troop removed on any Rout.',
+    abilitySummary: 'Once a turn, he strikes down 1 enemy where he stands, without dice.',
+    passiveSummary: 'He leads up to 3 troops. If a battle die hits, he beats 1 more enemy.',
   },
   legolas: {
     id: 'legolas',
@@ -537,8 +470,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'woodland-realm',
     accentColor: '#34d399',
     abilityName: 'Elven Longbow',
-    abilitySummary: 'Once per turn, shoot and remove 1 Shadow troop in his location or an adjacent location.',
-    passiveSummary: 'Gains +1 bonus Cloak token whenever he takes the Prepare action.',
+    abilitySummary: 'Once a turn, he shoots 1 enemy where he stands or at the next place.',
+    passiveSummary: 'He gets 1 more Cloak whenever he collects symbols.',
   },
   gimli: {
     id: 'gimli',
@@ -547,8 +480,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'erebor',
     accentColor: '#f97316',
     abilityName: 'Dwarven Cleave',
-    abilitySummary: 'Once per turn, muster 2 Dwarven troops at his current location (even outside a Haven).',
-    passiveSummary: 'Ignores 1 Overrun friendly loss in every battle he fights.',
+    abilitySummary: 'Once a turn, he calls 2 troops to where he stands, anywhere on the map.',
+    passiveSummary: 'In a battle, he saves 1 troop from a bad die.',
   },
   boromir: {
     id: 'boromir',
@@ -557,8 +490,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'minas-tirith',
     accentColor: '#ef4444',
     abilityName: 'Horn of Gondor',
-    abilitySummary: 'Once per turn, muster 2 Gondor troops in his location and gain 1 Valor token.',
-    passiveSummary: 'Ignores 1 Friendly casualty during battle in Gondor.',
+    abilitySummary: 'Once a turn, he blows his horn: 2 troops come to him, and he gets 1 Valor.',
+    passiveSummary: 'In Gondor, a battle costs him 1 troop less.',
   },
   'merry-pippin': {
     id: 'merry-pippin',
@@ -567,8 +500,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'the-shire',
     accentColor: '#a3e635',
     abilityName: 'Decoy & Song',
-    abilitySummary: 'Once per turn, lure 1 Nazgûl away from Frodo’s region to their own region and gain 1 Friendship token.',
-    passiveSummary: 'May tag along for free when another hero leaves their location.',
+    abilitySummary: 'Once a turn, they lure a Nazgûl from Frodo to themselves and get 1 Friendship.',
+    passiveSummary: 'They can come along for free when another hero leaves their place.',
   },
   arwen: {
     id: 'arwen',
@@ -577,8 +510,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'rivendell',
     accentColor: '#c084fc',
     abilityName: 'Grace of the Eldar',
-    abilitySummary: 'Once per turn, restore +1 Hope (up to 14) and gain 1 Friendship token.',
-    passiveSummary: 'Prepare actions at Elven Havens grant 2 matching tokens.',
+    abilitySummary: 'Once a turn, she gives 1 Hope and 1 Friendship.',
+    passiveSummary: 'She gets 1 more symbol when she collects in an Elven Haven.',
   },
   faramir: {
     id: 'faramir',
@@ -587,8 +520,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'osgiliath',
     accentColor: '#84cc16',
     abilityName: 'Ithilien Ambush',
-    abilitySummary: 'Once per turn, remove 1 Shadow troop in his location and gain 1 Cloak token.',
-    passiveSummary: 'Ignores Overrun losses when attacking without a Nazgûl in his region.',
+    abilitySummary: 'Once a turn, he beats 1 enemy where he stands and gets 1 Cloak.',
+    passiveSummary: 'With no Nazgûl in the region, he saves 1 troop from a bad die.',
   },
   galadriel: {
     id: 'galadriel',
@@ -597,8 +530,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'lothlorien',
     accentColor: '#67e8f9',
     abilityName: 'Mirror of Galadriel',
-    abilitySummary: 'Once per turn, inspect and reorder the top 3 cards of the Shadow Deck.',
-    passiveSummary: 'Grants +1 Ring token when Preparing in Lothlórien or Rivendell.',
+    abilitySummary: 'Once a turn, she looks at the next 3 Shadow cards and sorts them.',
+    passiveSummary: 'She gets 1 more Ring when she collects in Lothlórien or Rivendell.',
   },
   eomer: {
     id: 'eomer',
@@ -607,8 +540,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'edoras',
     accentColor: '#eab308',
     abilityName: 'Ride of the Rohirrim',
-    abilitySummary: 'Once per turn, travel 1 step with up to 3 troops and remove 1 Shadow troop on arrival.',
-    passiveSummary: 'Leads up to 3 Friendly troops on every Travel action.',
+    abilitySummary: 'Once a turn, he rides to the next place for free, with up to 3 troops, and beats 1 enemy there.',
+    passiveSummary: 'He leads up to 3 troops whenever he travels.',
   },
   eowyn: {
     id: 'eowyn',
@@ -617,8 +550,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'helms-deep',
     accentColor: '#fb7185',
     abilityName: 'Bane of the Witch-king',
-    abilitySummary: 'Once per turn, banish 1 Nazgûl in her region back to Mordor and gain 1 Valor token.',
-    passiveSummary: 'Immune to Nazgûl Shriek combat dice results.',
+    abilitySummary: 'Once a turn, she sends a Nazgûl in her region back to Mordor and gets 1 Valor.',
+    passiveSummary: 'In a battle, Nazgûl cannot hurt her troops.',
   },
   elrond: {
     id: 'elrond',
@@ -627,8 +560,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     startLocation: 'rivendell',
     accentColor: '#818cf8',
     abilityName: 'Council Lore',
-    abilitySummary: 'Once per turn, recover the top Region card from the Player Discard into your hand.',
-    passiveSummary: 'Prepare at Rivendell also restores +1 Hope if Hope is below 10.',
+    abilitySummary: 'Once a turn, he takes back the last region card that was used.',
+    passiveSummary: 'When he collects in Rivendell and Hope is below 10, he also gives 1 Hope.',
   },
 };
 
@@ -643,7 +576,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiredSymbols: { ring: 2, cloak: 1 },
     requiresRingBearer: true,
     hopeReward: 2,
-    summary: 'Complete all other Objectives first, then bring Frodo & Sam to Mount Doom and spend 2 Ring + 1 Cloak (tokens or cards).',
     flavor: 'Cast the Ring back into the fires of Orodruin to shatter Sauron’s dominion forever.',
   },
   'council-of-elrond': {
@@ -653,7 +585,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiredSymbols: { friendship: 2, ring: 1 },
     hopeReward: 1,
     tokenReward: 'cloak',
-    summary: 'Any character at Rivendell spends 2 Friendship + 1 Ring (tokens or cards).',
     flavor: 'Wise lords of Elves, Dwarves, and Men pledge their strength to the Ring-bearer.',
   },
   'blessing-of-lorien': {
@@ -663,7 +594,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiredSymbols: { cloak: 2, friendship: 1 },
     hopeReward: 1,
     tokenReward: 'ring',
-    summary: 'Any character at Lothlórien spends 2 Cloak + 1 Friendship (tokens or cards).',
     flavor: 'Elven cloaks, Lembas bread, and the star-glass prepare the company for Mordor.',
   },
   'defend-helms-deep': {
@@ -675,7 +605,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresMinFriendlyTroops: 3,
     hopeReward: 1,
     tokenReward: 'valor',
-    summary: "At Helm's Deep with 3+ Friendly troops and 0 Shadow troops, spend 2 Valor.",
     flavor: 'The Horn of Helm Hammerhand shall sound in the deep one last time.',
   },
   'march-of-the-ents': {
@@ -686,7 +615,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresNoShadowAtLocation: true,
     hopeReward: 2,
     tokenReward: 'friendship',
-    summary: 'Clear Isengard of Shadow troops and spend 1 Friendship + 1 Valor there.',
     flavor: 'Treebeard and the shepherds of Fangorn tear down Saruman’s iron works.',
   },
   'paths-of-the-dead': {
@@ -697,7 +625,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresNoShadowAtLocation: true,
     hopeReward: 1,
     tokenReward: 'valor',
-    summary: 'Clear Pelargir of Shadow troops and spend 2 Valor + 1 Cloak there.',
     flavor: 'The Heir of Isildur summons the Oathbreakers to seize the Corsair fleet.',
   },
   'siege-of-minas-tirith': {
@@ -709,7 +636,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresMinFriendlyTroops: 3,
     hopeReward: 2,
     tokenReward: 'ring',
-    summary: 'Hold Minas Tirith with 3+ Friendly troops and 0 Shadow troops, spending 2 Valor + 1 Friendship.',
     flavor: 'Dawn breaks over the Pelennor Fields as the White City stands unbroken.',
   },
   'reclaim-moria': {
@@ -720,7 +646,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresNoShadowAtLocation: true,
     hopeReward: 1,
     tokenReward: 'cloak',
-    summary: 'Clear Mines of Moria of Shadow troops and spend 1 Valor + 2 Cloak there.',
     flavor: 'Carve a safe passage beneath the Misty Mountains for the Fellowship.',
   },
   'stand-at-black-gate': {
@@ -731,7 +656,6 @@ export const OBJECTIVES: Record<ObjectiveId, ObjectiveDef> = {
     requiresMinFriendlyTroops: 2,
     hopeReward: 2,
     tokenReward: 'ring',
-    summary: 'Lead 2+ Friendly troops to The Black Gate and spend 3 Valor to draw Sauron’s gaze.',
     flavor: 'For Frodo—challenge the Dark Lord at the Morannon so the plains of Gorgoroth empty.',
   },
 };
@@ -755,52 +679,52 @@ export const EVENT_CARDS: Record<
     id: 'eagles-of-the-misty-mountains',
     title: 'Eagles of the Misty Mountains',
     symbol: 'cloak',
-    description: 'Free Event: Fly the active character to any Friendly Haven immediately (no Search roll).',
+    description: 'The Eagles carry your hero to any Haven. Nobody searches for him on the way.',
     needsLocation: true,
   },
   'anduril-reforged': {
     id: 'anduril-reforged',
     title: 'Andúril Reforged',
     symbol: 'valor',
-    description: 'Free Event: Remove up to 2 Shadow troops from any one location on the board.',
+    description: 'Remove up to 2 enemies at one place anywhere on the map.',
     needsLocation: true,
   },
   'lembas-bread': {
     id: 'lembas-bread',
     title: 'Lembas Waybread',
     symbol: 'friendship',
-    description: 'Free Event: Restore +2 Hope and grant +1 Cloak token to the active player.',
+    description: 'You win back 2 Hope and get 1 Cloak.',
   },
   'lighting-the-beacons': {
     id: 'lighting-the-beacons',
     title: 'Lighting the Beacons',
     symbol: 'valor',
-    description: 'Free Event: Place 2 Friendly troops at any Friendly Haven.',
+    description: '2 troops come to any Haven.',
     needsLocation: true,
   },
   'phial-of-galadriel': {
     id: 'phial-of-galadriel',
     title: 'Phial of Galadriel',
     symbol: 'ring',
-    description: 'Free Event: Banish 1 Nazgûl back to Mordor and ignore Hope loss from the next Search roll.',
+    description: 'A Nazgûl flies back to Mordor, and the next search cannot hurt Frodo and Sam.',
   },
   'horn-of-the-mark': {
     id: 'horn-of-the-mark',
     title: 'Horn of the Mark',
     symbol: 'valor',
-    description: 'Free Event: Active player gains +2 extra actions with their current character this turn.',
+    description: '2 more actions this turn for the hero who is acting.',
   },
   'shadowfax-ride': {
     id: 'shadowfax-ride',
     title: 'Swift Ride of Shadowfax',
     symbol: 'friendship',
-    description: 'Free Event: Grant +1 Friendship and +1 Ring token to the active player.',
+    description: 'You get 1 Friendship and 1 Ring.',
   },
   'mithril-coat': {
     id: 'mithril-coat',
     title: 'Mithril Coat',
     symbol: 'cloak',
-    description: 'Free Event: Shield Frodo & Sam—ignore Hope loss from the next Search roll and gain +1 Hope.',
+    description: 'You win back 1 Hope, and the next search cannot hurt Frodo and Sam.',
   },
 };
 
@@ -808,53 +732,52 @@ export const REGION_CARD_TEMPLATES: Array<{
   region: RegionId;
   title: string;
   symbols: SymbolType[];
-  description: string;
 }> = [
   // Eriador (6 cards)
-  { region: 'eriador', title: 'Shire Provisions', symbols: ['friendship', 'cloak'], description: 'Eriador card · Prepare at a Haven or spend Friendship / Cloak.' },
-  { region: 'eriador', title: 'Rangers of the North', symbols: ['valor', 'cloak'], description: 'Eriador card · Prepare at a Haven or spend Valor / Cloak.' },
-  { region: 'eriador', title: 'Council of the Wise', symbols: ['friendship', 'ring'], description: 'Eriador card · Prepare at a Haven or spend Friendship / Ring.' },
-  { region: 'eriador', title: 'Elven Starlight', symbols: ['cloak', 'ring'], description: 'Eriador card · Prepare at a Haven or spend Cloak / Ring.' },
-  { region: 'eriador', title: 'Bree-land Watch', symbols: ['friendship'], description: 'Eriador card · Spend for Friendship or Prepare at a Haven.' },
-  { region: 'eriador', title: 'Amon Sûl Lookout', symbols: ['cloak'], description: 'Eriador card · Spend for Cloak or Prepare at a Haven.' },
+  { region: 'eriador', title: 'Shire Provisions', symbols: ['friendship', 'cloak'] },
+  { region: 'eriador', title: 'Rangers of the North', symbols: ['valor', 'cloak'] },
+  { region: 'eriador', title: 'Council of the Wise', symbols: ['friendship', 'ring'] },
+  { region: 'eriador', title: 'Elven Starlight', symbols: ['cloak', 'ring'] },
+  { region: 'eriador', title: 'Bree-land Watch', symbols: ['friendship'] },
+  { region: 'eriador', title: 'Amon Sûl Lookout', symbols: ['cloak'] },
 
   // Wilderland (6 cards)
-  { region: 'wilderland', title: 'Mallorn Canopy', symbols: ['cloak', 'friendship'], description: 'Wilderland card · Spend Cloak / Friendship or Prepare.' },
-  { region: 'wilderland', title: 'Dwarves of Erebor', symbols: ['valor', 'friendship'], description: 'Wilderland card · Spend Valor / Friendship or Prepare.' },
-  { region: 'wilderland', title: 'Mirkwood Archers', symbols: ['valor', 'cloak'], description: 'Wilderland card · Spend Valor / Cloak or Prepare.' },
-  { region: 'wilderland', title: 'Water of Nenya', symbols: ['ring', 'friendship'], description: 'Wilderland card · Spend Ring / Friendship or Prepare.' },
-  { region: 'wilderland', title: 'Beorning Scouts', symbols: ['cloak'], description: 'Wilderland card · Spend for Cloak or Prepare.' },
-  { region: 'wilderland', title: 'Iron Hills Forge', symbols: ['valor'], description: 'Wilderland card · Spend for Valor or Prepare.' },
+  { region: 'wilderland', title: 'Mallorn Canopy', symbols: ['cloak', 'friendship'] },
+  { region: 'wilderland', title: 'Dwarves of Erebor', symbols: ['valor', 'friendship'] },
+  { region: 'wilderland', title: 'Mirkwood Archers', symbols: ['valor', 'cloak'] },
+  { region: 'wilderland', title: 'Water of Nenya', symbols: ['ring', 'friendship'] },
+  { region: 'wilderland', title: 'Beorning Scouts', symbols: ['cloak'] },
+  { region: 'wilderland', title: 'Iron Hills Forge', symbols: ['valor'] },
 
   // Borderlands (5 cards)
-  { region: 'borderlands', title: 'West-gate of Moria', symbols: ['cloak', 'ring'], description: 'Misty Mountains card · Spend Cloak / Ring or Prepare.' },
-  { region: 'borderlands', title: 'High Pass Guides', symbols: ['cloak', 'friendship'], description: 'Misty Mountains card · Spend Cloak / Friendship or Prepare.' },
-  { region: 'borderlands', title: 'Durin’s Banner', symbols: ['valor'], description: 'Misty Mountains card · Spend for Valor or Prepare.' },
-  { region: 'borderlands', title: 'Secret Stair', symbols: ['cloak'], description: 'Misty Mountains card · Spend for Cloak or Prepare.' },
-  { region: 'borderlands', title: 'Mountain Oath', symbols: ['friendship'], description: 'Misty Mountains card · Spend for Friendship or Prepare.' },
+  { region: 'borderlands', title: 'West-gate of Moria', symbols: ['cloak', 'ring'] },
+  { region: 'borderlands', title: 'High Pass Guides', symbols: ['cloak', 'friendship'] },
+  { region: 'borderlands', title: 'Durin’s Banner', symbols: ['valor'] },
+  { region: 'borderlands', title: 'Secret Stair', symbols: ['cloak'] },
+  { region: 'borderlands', title: 'Mountain Oath', symbols: ['friendship'] },
 
   // Rohan (6 cards)
-  { region: 'rohan', title: 'Riders of the Mark', symbols: ['valor', 'friendship'], description: 'Rohan card · Spend Valor / Friendship or Prepare.' },
-  { region: 'rohan', title: 'Hornburg Ramparts', symbols: ['valor', 'valor'], description: 'Rohan card · Double Valor for battles and defenses.' },
-  { region: 'rohan', title: 'Entmoot Awakening', symbols: ['friendship', 'cloak'], description: 'Rohan card · Spend Friendship / Cloak or Prepare.' },
-  { region: 'rohan', title: 'Mearas Steeds', symbols: ['cloak', 'valor'], description: 'Rohan card · Spend Cloak / Valor or Prepare.' },
-  { region: 'rohan', title: 'Golden Hall Pledge', symbols: ['friendship'], description: 'Rohan card · Spend for Friendship or Prepare.' },
-  { region: 'rohan', title: 'Westfold Spears', symbols: ['valor'], description: 'Rohan card · Spend for Valor or Prepare.' },
+  { region: 'rohan', title: 'Riders of the Mark', symbols: ['valor', 'friendship'] },
+  { region: 'rohan', title: 'Hornburg Ramparts', symbols: ['valor', 'valor'] },
+  { region: 'rohan', title: 'Entmoot Awakening', symbols: ['friendship', 'cloak'] },
+  { region: 'rohan', title: 'Mearas Steeds', symbols: ['cloak', 'valor'] },
+  { region: 'rohan', title: 'Golden Hall Pledge', symbols: ['friendship'] },
+  { region: 'rohan', title: 'Westfold Spears', symbols: ['valor'] },
 
   // Gondor (6 cards)
-  { region: 'gondor', title: 'White Tree Guard', symbols: ['valor', 'friendship'], description: 'Gondor card · Spend Valor / Friendship or Prepare.' },
-  { region: 'gondor', title: 'Ithilien Rangers', symbols: ['cloak', 'valor'], description: 'Gondor card · Spend Cloak / Valor or Prepare.' },
-  { region: 'gondor', title: 'Swan Knights of Dol Amroth', symbols: ['valor', 'ring'], description: 'Gondor card · Spend Valor / Ring or Prepare.' },
-  { region: 'gondor', title: 'Citadel Lore', symbols: ['friendship', 'ring'], description: 'Gondor card · Spend Friendship / Ring or Prepare.' },
-  { region: 'gondor', title: 'Pelargir Mariners', symbols: ['friendship'], description: 'Gondor card · Spend for Friendship or Prepare.' },
-  { region: 'gondor', title: 'Osgiliath Garrison', symbols: ['valor'], description: 'Gondor card · Spend for Valor or Prepare.' },
+  { region: 'gondor', title: 'White Tree Guard', symbols: ['valor', 'friendship'] },
+  { region: 'gondor', title: 'Ithilien Rangers', symbols: ['cloak', 'valor'] },
+  { region: 'gondor', title: 'Swan Knights of Dol Amroth', symbols: ['valor', 'ring'] },
+  { region: 'gondor', title: 'Citadel Lore', symbols: ['friendship', 'ring'] },
+  { region: 'gondor', title: 'Pelargir Mariners', symbols: ['friendship'] },
+  { region: 'gondor', title: 'Osgiliath Garrison', symbols: ['valor'] },
 
   // Mordor (5 cards)
-  { region: 'mordor', title: 'Elven Cloak of Ash', symbols: ['cloak', 'ring'], description: 'Mordor card · Precious Cloak & Ring resistance for Mount Doom.' },
-  { region: 'mordor', title: 'Stairs of Cirith Ungol', symbols: ['cloak', 'cloak'], description: 'Mordor card · Double Cloak stealth for Mordor crossings.' },
-  { region: 'mordor', title: 'Will of the Ring-bearer', symbols: ['ring', 'ring'], description: 'Mordor card · Double Ring resistance for Orodruin.' },
-  { region: 'mordor', title: 'Samwise the Brave', symbols: ['friendship', 'ring'], description: 'Mordor card · Friendship & Ring resistance.' },
-  { region: 'mordor', title: 'Last Stand of the West', symbols: ['valor', 'ring'], description: 'Mordor card · Valor & Ring resistance.' },
+  { region: 'mordor', title: 'Elven Cloak of Ash', symbols: ['cloak', 'ring'] },
+  { region: 'mordor', title: 'Stairs of Cirith Ungol', symbols: ['cloak', 'cloak'] },
+  { region: 'mordor', title: 'Will of the Ring-bearer', symbols: ['ring', 'ring'] },
+  { region: 'mordor', title: 'Samwise the Brave', symbols: ['friendship', 'ring'] },
+  { region: 'mordor', title: 'Last Stand of the West', symbols: ['valor', 'ring'] },
 ];
 
 export const SHADOW_CARD_TEMPLATES: Array<Omit<ShadowCard, 'uid'>> = [
@@ -885,7 +808,6 @@ export function buildBasePlayerDeck(nextUid: () => string): PlayerCard[] {
       region: tpl.region,
       symbols: [...tpl.symbols],
       title: tpl.title,
-      description: tpl.description,
     });
   }
   for (const ev of Object.values(EVENT_CARDS)) {
@@ -895,33 +817,18 @@ export function buildBasePlayerDeck(nextUid: () => string): PlayerCard[] {
       eventId: ev.id,
       symbols: [ev.symbol],
       title: ev.title,
-      description: ev.description,
     });
   }
   return cards;
 }
 
-export function getPresetFellowship(playerCount: number): CharacterId[][] {
-  if (playerCount <= 1) {
-    return [['frodo-sam', 'aragorn', 'gandalf', 'eowyn']];
-  }
-  if (playerCount === 2) {
-    return [
-      ['frodo-sam', 'aragorn'],
-      ['gandalf', 'eowyn'],
-    ];
-  }
-  if (playerCount === 3) {
-    return [
-      ['frodo-sam', 'aragorn'],
-      ['gandalf', 'legolas'],
-      ['eowyn', 'boromir'],
-    ];
-  }
-  return [
-    ['frodo-sam', 'merry-pippin'],
-    ['aragorn', 'boromir'],
-    ['gandalf', 'galadriel'],
-    ['legolas', 'eowyn'],
-  ];
-}
+/** Everybody leads two heroes. Frodo and Sam are in two of the pairs, and only one of these can be in a match. */
+export const HERO_PAIRS: readonly { id: string; heroes: readonly [CharacterId, CharacterId] }[] = [
+  { id: 'ring', heroes: ['frodo-sam', 'aragorn'] },
+  { id: 'white', heroes: ['gandalf', 'eowyn'] },
+  { id: 'bow', heroes: ['legolas', 'boromir'] },
+  { id: 'mirror', heroes: ['galadriel', 'gimli'] },
+  { id: 'star', heroes: ['arwen', 'eomer'] },
+  { id: 'wise', heroes: ['elrond', 'faramir'] },
+  { id: 'hobbits', heroes: ['frodo-sam', 'merry-pippin'] },
+];

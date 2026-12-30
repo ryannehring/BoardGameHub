@@ -67,6 +67,21 @@ it('shows the current board and asks the player to retry an incompatible move', 
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it('goes back to the newest board when that one does not allow the step any more', async () => {
+  const base = room({ standIn: '' });
+  const taken = room({ standIn: 'computer' }, 6);
+  vi.stubGlobal('fetch', async () => Response.json({ error: 'Board changed', snapshot: taken }, { status: 409 }));
+  const quietly = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  // Two people let the computer play for the same friend at the same moment. The second one must not be stuck.
+  const result = await commitRoomMove(base, 'blue', (state) => {
+    if (state.standIn) throw new Error('The computer plays this seat already.');
+    return { standIn: 'computer' };
+  }, () => true);
+  expect(result.snapshot).toEqual(taken);
+  expect(result.error).toBeTruthy();
+  quietly.mockRestore();
+});
+
 describe('without a connection', () => {
   const window = new EventTarget();
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));

@@ -32,17 +32,12 @@ export const MILADY_INITIAL_SCHEMES: SchemeKind[] = [
   'attack_unleash',
 ];
 
-export const SCHEME_LABELS: Record<SchemeKind, string> = {
-  attack_both: 'Attack both Opponents',
-  partner_power_unleash: 'Partner +1 Power & Unleash another Scheme',
-  partner_heal_6: 'Partner Heals 6 HP',
-  self_power_2: 'Milady +2 Power',
-  partner_power_2: 'Partner +2 Power',
-  poison_halve: 'Poison! Halve Opponent’s HP (rounded down; cannot KO)',
-  direct_4: 'ALL 4 Fighters take 1 Direct Damage',
-  both_power_1: 'Milady & Partner each gain +1 Power',
-  attack_unleash: 'Attack & Unleash another Scheme',
-};
+/** The three Fey Folk in the order of their board. Whoever comes into the ring gives 1 Power. */
+export const FEY_FOLK = [
+  { name: 'the Pixie', health: 3, gives: 'partner' },
+  { name: 'the Gnome', health: 4, gives: 'partner' },
+  { name: 'the Elf', health: 5, gives: 'self' },
+] as const;
 
 const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
   bodvar: {
@@ -54,9 +49,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     color: '#ef4444',
     maxHp: 11,
     startingPower: 3,
-    bio: 'Fuelled by fury, Bödvar transforms into the Berserker Bear at 8 Rage (+3 Power, ignores HP changes that turn, Bear starts with HP = Power up to 15)!',
+    plain: 'Hits hard from the start. After 7 Rage he turns into a bear and hits even harder.',
     specialSummary:
-      'HP 6: +1 Power. Rage Track (0–8): At 8 Rage, +3 Power & transform into Berserker Bear (max 15 HP; starts at HP = Power, ignores HP changes that turn)!',
+      'Some cards give him Rage. The seventh Rage turns him into the Berserker Bear: 3 Power more, and his health becomes as high as his Power, 15 at most. In that turn nothing else changes his health. Space 6 of his health track gives 1 Power.',
     portraitUrl: profileImg('bodvar'),
     boardUrl: boardImg('bodvar'),
     healthTrackIcons: { 6: 'power_1' },
@@ -69,7 +64,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         isStartingCard: true,
         imageUrl: cardImg('bodvar', 'enrage'),
         tags: ['attack', 'special'],
-        description: 'If Bödvar: Gain 1 Rage. If Bear: Attack.',
+        description: 'As a man: 1 Rage. As the bear: attack.',
       },
       {
         id: 'bodvar_berserk',
@@ -78,7 +73,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('bodvar', 'berserk!'),
         tags: ['attack'],
-        description: 'If Bödvar: Attack. If Bear: Attack both Opponents.',
+        description: 'As a man: attack. As the bear: attack both fighters of the other team.',
       },
       {
         id: 'bodvar_blood_ties',
@@ -87,7 +82,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('bodvar', 'blood-ties'),
         tags: ['heal', 'attack'],
-        description: 'If Bödvar: Your Partner Heals 2 HP. If Bear: Attack.',
+        description: 'As a man: his partner heals 2. As the bear: attack.',
       },
       {
         id: 'bodvar_rune_strength',
@@ -96,7 +91,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('bodvar', 'rune-of-strength'),
         tags: ['block', 'power'],
-        description: 'Block your Opponents’ Attacks. Success: Gain 1 Power.',
+        description: 'Blocks all attacks of this turn. If it blocks one: 1 Power.',
       },
       {
         id: 'bodvar_rune_transformation',
@@ -105,7 +100,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('bodvar', 'rune-of-transformation'),
         tags: ['block', 'special'],
-        description: 'Block your Opponents’ Attacks. Success: Gain 1 Rage.',
+        description: 'Blocks all attacks of this turn. If it blocks one: 1 Rage.',
       },
       {
         id: 'bodvar_spirit_trance',
@@ -115,7 +110,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('bodvar', 'spirit-trance'),
         tags: ['power'],
         description:
-          'Gain 2 Power. If you are Attacked, you take 2 additional Direct Damage.',
+          '2 Power. If somebody attacks him in this turn, he loses 2 more health.',
       },
     ],
   },
@@ -124,14 +119,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'ching-shih',
     name: 'Ching Shih',
     nickname: 'The Pirate Queen',
-    complexity: 2,
+    complexity: 3,
     roleTags: ['Escalation', 'Versatile'],
     color: '#10b981',
     maxHp: 14,
     startingPower: 2,
-    bio: 'Commands the Red Flag Fleet! Build Ships (0–20) to unlock fleet synergies—at 20 Ships, Terror of the Seas drops both Opponents to 1 HP!',
+    plain: 'Collects ships: the more she has, the better her cards get.',
     specialSummary:
-      'Ship Track (0–20): Different bonuses at 0–7 Ships, 8–15 Ships, and devastating 20-Ship broadside!',
+      'Her fleet grows up to 20 ships. Her cards do different things with 0 to 7 ships, with 8 to 15, and with 20.',
     portraitUrl: profileImg('ching-shih'),
     boardUrl: boardImg('ching-shih'),
     healthTrackIcons: {},
@@ -145,7 +140,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('ching-shih', 'terror-of-the-seas'),
         tags: ['attack', 'heal', 'direct', 'special'],
         description:
-          '0–7 Ships: Attack. 8–15 Ships: Heal 2 HP. 20 Ships: Direct Damage to both Opponents equal to remaining HP minus 1 (ignore other HP changes) & reset to 0 Ships. THEN Gain 1 Ship.',
+          'With 0 to 7 ships: attack. With 8 to 15: heal 2. With 20: both fighters of the other team go down to 1 health, and the ships start again from 0. Then 1 more ship.',
       },
       {
         id: 'ching_gunpowder_wine',
@@ -155,7 +150,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('ching-shih', 'gunpowder-wine'),
         tags: ['heal'],
         description:
-          'Heal 3 HP. If you have 8 to 15 Ships, your Partner also Heals 3 HP.',
+          'Heal 3. With 8 to 15 ships her partner heals 3 as well.',
       },
       {
         id: 'ching_join_fleet',
@@ -164,7 +159,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('ching-shih', 'join-the-fleet!'),
         tags: ['special'],
-        description: 'Gain 2 Ships.',
+        description: '2 more ships.',
       },
       {
         id: 'ching_outmaneuvered',
@@ -173,7 +168,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('ching-shih', 'outmaneuvered'),
         tags: ['attack', 'special'],
-        description: 'Attack. Gain 1 Ship.',
+        description: 'Attack. 1 more ship.',
       },
       {
         id: 'ching_raiding_party',
@@ -182,7 +177,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('ching-shih', 'raiding-party'),
         tags: ['power'],
-        description: 'If you have 0 to 7 Ships, your Partner gains 1 Power.',
+        description: 'With 0 to 7 ships: her partner gets 1 Power.',
       },
       {
         id: 'ching_revenge',
@@ -192,7 +187,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('ching-shih', 'revenge-of-the-red-flag-fleet'),
         tags: ['attack'],
         description:
-          'Attack. If you have 8 to 15 Ships, your Partner Attacks too.',
+          'Attack. With 8 to 15 ships her partner attacks as well.',
       },
       {
         id: 'ching_secret_harbor',
@@ -201,7 +196,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('ching-shih', 'secret-harbor'),
         tags: ['block', 'special'],
-        description: 'Block your Opponents’ Attacks. Success: Gain 3 Ships.',
+        description: 'Blocks all attacks of this turn. If it blocks one: 3 more ships.',
       },
       {
         id: 'ching_spirited_defense',
@@ -210,7 +205,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('ching-shih', 'spirited-defense'),
         tags: ['block', 'power'],
-        description: 'Block your Opponents’ Attacks. Success: Gain 1 Power.',
+        description: 'Blocks all attacks of this turn. If it blocks one: 1 Power.',
       },
     ],
   },
@@ -224,9 +219,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     color: '#3b82f6',
     maxHp: 18,
     startingPower: 1,
-    bio: 'Noble Paladin who advances her Divine Voice cycle to steadily empower both herself and her Partner with balanced Blocks, Heals, and Attacks.',
+    plain: 'Shields, heals, and slowly makes both of your fighters stronger.',
     specialSummary:
-      'Divine Voice Loop (4 steps): Step 1 -> Joan +1 Power; Step 2 -> Halo; Step 3 -> Partner +1 Power; Step 4 -> Halo.',
+      'Each Divine Voice moves her marker one step: a halo, 1 Power for Joan, a halo, 1 Power for her partner, and around again. The halos do nothing.',
     portraitUrl: profileImg('joan'),
     boardUrl: boardImg('joan'),
     healthTrackIcons: {},
@@ -239,7 +234,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         isStartingCard: true,
         imageUrl: cardImg('joan', 'dieu-premier-servi'),
         tags: ['special', 'power'],
-        description: 'Gain 1 Divine Voice.',
+        description: '1 Divine Voice: her marker moves one step.',
       },
       {
         id: 'joan_divine_vision',
@@ -248,7 +243,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('joan', 'divine-vision'),
         tags: ['heal'],
-        description: 'You and your Partner Heal 2 HP.',
+        description: 'Joan and her partner heal 2 each.',
       },
       {
         id: 'joan_hand_righteous',
@@ -257,7 +252,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('joan', 'hand-of-the-righteous'),
         tags: ['attack', 'special'],
-        description: 'Attack. Gain 1 Divine Voice.',
+        description: 'Attack. 1 Divine Voice.',
       },
       {
         id: 'joan_holy_shield',
@@ -266,7 +261,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 3,
         imageUrl: cardImg('joan', 'holy-shield'),
         tags: ['block', 'special'],
-        description: 'Block your Opponents’ Attacks. Success: Gain 1 Divine Voice.',
+        description: 'Blocks all attacks of this turn. If it blocks one: 1 Divine Voice.',
       },
       {
         id: 'joan_sword_michael',
@@ -276,7 +271,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('joan', 'sword-of-st-michael'),
         tags: ['attack', 'heal'],
         description:
-          'Attack. Success (not Blocked): Heal as many HP as you have Power.',
+          'Attack. If nobody blocks it, Joan heals as much as she has Power.',
       },
     ],
   },
@@ -285,14 +280,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'maman-brijit',
     name: 'Maman Brijit',
     nickname: 'The Immortal Sorceress',
-    complexity: 3,
+    complexity: 4,
     roleTags: ['Control', 'Immortal'],
     color: '#c026d3',
     maxHp: 16,
     startingPower: 2,
-    bio: 'Vodou sorceress who cancels cards, steals enemy heals, redirects attacks onto the enemy Partner, and resurrects stronger if overkilled past both KO spaces!',
+    plain: 'Cancels cards, steals healing, and comes back to life when she is hit hard enough.',
     specialSummary:
-      'Immortal Track: Landing on KO (0 or -1) KOs her—but overkilling past both KO spaces (-2 or lower) resurrects her to 16 HP with +1 Power!',
+      'Two spaces below 1 knock her out. A blow that carries her past both of them brings her back at the end of the turn, with 4 health and 1 Power more.',
     portraitUrl: profileImg('maman-brijit'),
     boardUrl: boardImg('maman-brijit'),
     healthTrackIcons: {},
@@ -305,7 +300,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         isStartingCard: true,
         imageUrl: cardImg('maman-brijit', 'chili-pepper-rum'),
         tags: ['attack', 'direct'],
-        description: 'Take 1 Direct Damage. Attack.',
+        description: 'She loses 1 health. Attack.',
       },
       {
         id: 'brijit_eternal_youth',
@@ -315,7 +310,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('maman-brijit', 'eternal-youth'),
         tags: ['heal', 'power', 'cancel'],
         description:
-          'If one of your Opponents (or both) Heals, it is cancelled, and Maman Brijit Heals herself for that total amount and gains 2 Power.',
+          'If the other team heals in this turn, she gets all of that health instead, and 2 Power.',
       },
       {
         id: 'brijit_sacrifice',
@@ -324,7 +319,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('maman-brijit', 'sacrifice-of-love'),
         tags: ['heal', 'direct'],
-        description: 'Your Partner takes 1 Direct Damage, heal 4 HP.',
+        description: 'Her partner loses 1 health. She heals 4.',
       },
       {
         id: 'brijit_soul_embrace',
@@ -333,7 +328,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('maman-brijit', 'soul-embrace'),
         tags: ['power', 'direct'],
-        description: 'Your Partner takes 1 Direct Damage, gain 1 Power.',
+        description: 'Her partner loses 1 health. She gets 1 Power.',
       },
       {
         id: 'brijit_black_rooster',
@@ -342,7 +337,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('maman-brijit', 'the-black-rooster'),
         tags: ['cancel'],
-        description: 'Cancel your Opponent’s card.',
+        description: 'Cancels the other card: it does nothing.',
       },
       {
         id: 'brijit_you_are_mine',
@@ -352,7 +347,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('maman-brijit', 'you-are-mine'),
         tags: ['block', 'special'],
         description:
-          'Block your Opponents’ Attacks. Success: All Attacks against you and/or your Partner target your Opponent’s Partner instead.',
+          'Blocks all attacks of this turn. Every blocked attack hits the partner of the attacker instead.',
       },
     ],
   },
@@ -366,9 +361,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     color: '#7c3aed',
     maxHp: 13,
     startingPower: 1,
-    bio: 'Controls the double-sided Serpent Token (White = Power/Heal, Black = Attack) and can even reverse a loss into an instant win with Drag You to Hell!',
+    plain: 'His token has two sides, and they change what his cards do. One card can turn a defeat into a win.',
     specialSummary:
-      'Serpent Token starts on a random side (White or Black). HP 8 flips the Serpent Token. Drag You to Hell turns defeat into instant victory!',
+      'The Serpent token starts on a random side. White heals or gives Power, black attacks. Space 8 of his health track turns it over.',
     portraitUrl: profileImg('mephisto'),
     boardUrl: boardImg('mephisto'),
     healthTrackIcons: { 8: 'flip_serpent' },
@@ -382,7 +377,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'twin-serpents'),
         tags: ['attack', 'power', 'special'],
         description:
-          'If Black Serpent: Attack. If White Serpent: +1 Power. THEN flip Serpent Token.',
+          'Black serpent: attack. White serpent: 1 Power. Then the token turns over.',
       },
       {
         id: 'mephisto_drag_hell',
@@ -392,7 +387,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'drag-you-to-hell'),
         tags: ['special'],
         description:
-          'If your Team was to lose this Turn, for any reason, you instantly win the Fight.',
+          'If your team would lose in this turn, for any reason, you win.',
       },
       {
         id: 'mephisto_fury_damned',
@@ -402,7 +397,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'fury-of-the-damned'),
         tags: ['direct'],
         description:
-          'If your Opponent plays their Starting card: Deal 4 Direct Damage to them.',
+          'If the other card is a starting card (with a star): that fighter loses 4 health.',
       },
       {
         id: 'mephisto_serpent_pit',
@@ -412,7 +407,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'serpent-of-the-pit'),
         tags: ['attack', 'direct'],
         description:
-          'If Black Serpent: Attack. If White Serpent: Take 1 Direct Damage. Do not flip Serpent Token.',
+          'Black serpent: attack. White serpent: he loses 1 health.',
       },
       {
         id: 'mephisto_serpent_void',
@@ -422,7 +417,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'serpent-of-the-void'),
         tags: ['heal'],
         description:
-          'If White Serpent: Heal 3 HP. If Black Serpent: Heal 1 HP. Do not flip Serpent Token.',
+          'White serpent: heal 3. Black serpent: heal 1.',
       },
       {
         id: 'mephisto_soul_siphon',
@@ -432,7 +427,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mephisto', 'soul-siphon'),
         tags: ['block', 'heal'],
         description:
-          'Block your Opponents’ Attacks. Success: Heal as many HP as your Attacking Opponents have Power.',
+          'Blocks all attacks of this turn. If it blocks one, he heals as much as the attack would have taken.',
       },
     ],
   },
@@ -441,14 +436,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'milady',
     name: 'Milady',
     nickname: 'The Cloak and Dagger',
-    complexity: 3,
+    complexity: 2,
     roleTags: ['Unpredictable', 'Riposte'],
     color: '#e11d48',
     maxHp: 16,
     startingPower: 1,
-    bio: 'Plants secret Scheme tokens from her 11-token pool and unleashes devastating traps, Poison (halves enemy HP!), Power bursts, and chain Schemes!',
+    plain: 'Hides secret Schemes and plays them later. Nobody knows which one comes next.',
     specialSummary:
-      '11 Scheme Tokens! HP 12, 8, 2 Unleash a Scheme. HP 1 is a STOP space.',
+      'She hides Schemes face down and plays them later. There are 11, and three of them are poison. Spaces 12, 8 and 2 of her health track play one too. At 1 health there is a Stop.',
     portraitUrl: profileImg('milady'),
     boardUrl: boardImg('milady'),
     healthTrackIcons: {
@@ -466,7 +461,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         isStartingCard: true,
         imageUrl: cardImg('milady', 'dressed-to-kill'),
         tags: ['special'],
-        description: 'Plant a Scheme.',
+        description: 'Hides a Scheme.',
       },
       {
         id: 'milady_checkmate',
@@ -475,7 +470,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('milady', 'checkmate'),
         tags: ['special'],
-        description: 'Unleash a Scheme.',
+        description: 'Plays a hidden Scheme.',
       },
       {
         id: 'milady_friends_close',
@@ -484,7 +479,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('milady', 'i-keep-my-friends-close'),
         tags: ['heal'],
-        description: 'Your Partner Heals as many HP as you have Power.',
+        description: 'Her partner heals as much as Milady has Power.',
       },
       {
         id: 'milady_licking_wounds',
@@ -493,7 +488,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('milady', 'licking-my-wounds'),
         tags: ['heal', 'special'],
-        description: 'Heal 2 HP. THEN if you have 16 HP: Plant a Scheme.',
+        description: 'Heal 2. Then, if she is at 16 health: hides a Scheme.',
       },
       {
         id: 'milady_so_predictable',
@@ -502,16 +497,16 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('milady', 'so-predictable'),
         tags: ['block', 'special'],
-        description: 'Block your Opponents’ Attacks. Success: Unleash a Scheme.',
+        description: 'Blocks all attacks of this turn. If it blocks one: plays a hidden Scheme.',
       },
       {
         id: 'milady_stronger',
         fighterId: 'milady',
-        name: 'What Doesnt Kill You Makes Me Stronger',
+        name: 'What Doesn’t Kill You Makes Me Stronger',
         copies: 1,
         imageUrl: cardImg('milady', 'what-doesnt-kill-you-makes-me-stronger'),
         tags: ['attack', 'power'],
-        description: 'Attack. If the Attack is Blocked: Gain 1 Power.',
+        description: 'Attack. If somebody blocks it: 1 Power.',
       },
       {
         id: 'milady_stab_smile',
@@ -520,7 +515,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('milady', 'with-a-stab-and-a-smile'),
         tags: ['attack', 'special'],
-        description: 'Attack. If you are Attacked, Unleash a Scheme.',
+        description: 'Attack. If somebody attacks her in this turn: plays a hidden Scheme.',
       },
     ],
   },
@@ -529,14 +524,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'mordred',
     name: 'Mordred',
     nickname: 'The Black Knight',
-    complexity: 1,
+    complexity: 2,
     roleTags: ['Power Build', 'Riposte'],
     color: '#6366f1',
     maxHp: 19,
     startingPower: 0,
-    bio: 'Starts at 0 Power with a massive 19 HP pool—builds unstoppable Dark Power, punishes passive turns with Hidden Dagger, and finishes wounded foes with Execution!',
+    plain: 'Starts weak and grows. Whoever has 4 health or less has to fear him.',
     specialSummary:
-      '19 HP juggernaut. Dark Power grows every round; Execution instantly KOs any Opponent at <= 4 HP!',
+      'He starts with 0 Power. From 8 Power on, his card Dark Power attacks as well. Execution takes everything from a fighter with 4 health or less.',
     portraitUrl: profileImg('mordred'),
     boardUrl: boardImg('mordred'),
     healthTrackIcons: {},
@@ -550,7 +545,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mordred', 'dark-power'),
         tags: ['power', 'attack'],
         description:
-          'If you have at least 8 Power when you play this card, Attack. Gain 1 Power.',
+          'With 8 Power or more: attack. Always: 1 Power.',
       },
       {
         id: 'mordred_cloak',
@@ -559,7 +554,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 3,
         imageUrl: cardImg('mordred', 'cloak-of-shadow'),
         tags: ['block', 'heal'],
-        description: 'Block your Opponents’ Attacks. Success: Heal 3 HP.',
+        description: 'Blocks all attacks of this turn. If it blocks one: heal 3.',
       },
       {
         id: 'mordred_execution',
@@ -569,7 +564,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('mordred', 'execution'),
         tags: ['direct'],
         description:
-          'After your Opponent’s card is resolved, if that Fighter has 4 HP or fewer, do as much Direct Damage as they have HP remaining.',
+          'At the end of the turn, if the other fighter has 4 health or less, it loses all of it.',
       },
       {
         id: 'mordred_hidden_dagger',
@@ -578,7 +573,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 3,
         imageUrl: cardImg('mordred', 'hidden-dagger'),
         tags: ['attack'],
-        description: 'If neither of your Opponents Attack: Attack.',
+        description: 'If nobody of the other team attacks in this turn: attack.',
       },
       {
         id: 'mordred_vicious_riposte',
@@ -587,7 +582,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('mordred', 'vicious-riposte'),
         tags: ['block', 'attack'],
-        description: 'Block your Opponents’ Attacks. Success: Attack.',
+        description: 'Blocks all attacks of this turn. If it blocks one: attack.',
       },
     ],
   },
@@ -596,14 +591,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'shango',
     name: 'Shango',
     nickname: 'The Keeper of Fire and Thunder',
-    complexity: 2,
+    complexity: 5,
     roleTags: ['Aggressive', 'Escalation'],
     color: '#f97316',
     maxHp: 15,
     startingPower: 0,
-    bio: 'Stacks Aflame! tokens onto Opponents to fuel Flamepower Attacks—and if an Opponent ever reaches 5 Aflame! tokens, they are incinerated instantly!',
+    plain: 'Sets the other team on fire. Whoever has five Aflame! tokens loses at once.',
     specialSummary:
-      '5 Aflame! tokens (only 1 Opponent on fire at a time — lighting the other returns Partner’s tokens!). Flamepower = Power + Aflame! on target. 5 Aflame! = Instant KO!',
+      'His attacks count his Power plus the Aflame! tokens on the one he hits. Only one fighter of the other team can burn at a time: if he lights the second, the fire on the first goes out. Five tokens on one fighter win the match, even if somebody else is knocked out in the same turn.',
     portraitUrl: profileImg('shango'),
     boardUrl: boardImg('shango'),
     healthTrackIcons: {},
@@ -616,7 +611,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         isStartingCard: true,
         imageUrl: cardImg('shango', 'aflame!'),
         tags: ['special'],
-        description: 'Place 1 Aflame! token on your Opponent.',
+        description: '1 Aflame! token on the other fighter.',
       },
       {
         id: 'shango_breath_fire',
@@ -626,7 +621,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('shango', 'breath-of-fire'),
         tags: ['attack', 'special'],
         description:
-          'Attack using Flamepower (Power + Aflame! on target). Success (not Blocked): Place 1 Aflame! token.',
+          'Attack with 1 more for each Aflame! token on the other fighter. If nobody blocks it: 1 more token.',
       },
       {
         id: 'shango_cauterize',
@@ -635,7 +630,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('shango', 'cauterize'),
         tags: ['heal'],
-        description: 'Your Partner Heals 3 HP.',
+        description: 'His partner heals 3.',
       },
       {
         id: 'shango_lightning_strike',
@@ -645,7 +640,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('shango', 'lightning-strike'),
         tags: ['attack'],
         description:
-          'Attack ALL other Fighters (both Opponents AND your Partner!) using Flamepower.',
+          'Attacks all other fighters, also his own partner, with 1 more for each Aflame! token on them.',
       },
       {
         id: 'shango_thunder_stone',
@@ -654,7 +649,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('shango', 'thunder-stone'),
         tags: ['power'],
-        description: 'Your Partner Transfers 1 Power to you.',
+        description: 'Takes 1 Power from his partner.',
       },
       {
         id: 'shango_wall_flame',
@@ -664,7 +659,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('shango', 'wall-of-flame'),
         tags: ['block', 'power'],
         description:
-          'Block your Opponents’ Attacks. Success: You and your Partner gain 1 Power.',
+          'Blocks all attacks of this turn. If it blocks one: 1 Power each for him and his partner.',
       },
     ],
   },
@@ -678,9 +673,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     color: '#22c55e',
     maxHp: 12, // 3 + 4 + 5 across 3 sub-sprites!
     startingPower: 0,
-    bio: 'Three forest sprites (3, 4, and 5 HP) who become Spirits when felled, powering up Fairy Ring & Spirit Storm—and their 3 Summonings flip permanently once triggered!',
+    plain: 'Three in one: when one falls, the next comes in, and the fallen ones make your cards stronger.',
     specialSummary:
-      '3 Sprites (3/4/5 HP; excess dmg doesn’t spill!). Sprites 1 & 2 grant Partner +1 Power at full HP; Sprite 3 grants Fey Folk +1 Power. KO only if 4 Spirits at start of All Legends Must Pass!',
+      'The Pixie has 3 health, the Gnome 4 and the Elf 5. You choose who comes first and who comes next. The Pixie and the Gnome give your other fighter 1 Power, the Elf gives it to the Fey Folk. A hit never carries over to the next one. They are only out if all three are Spirits when All Legends Must Pass is turned over.',
     portraitUrl: profileImg('the-fey-folk'),
     boardUrl: boardImg('the-fey-folk'),
     healthTrackIcons: {},
@@ -694,7 +689,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-fey-folk', 'all-legends-must-pass'),
         tags: ['special'],
         description:
-          'If all the Fey Folk are SPIRITS (4 Spirits) at the start of this turn, they are KO.',
+          'If all three of the Fey Folk are Spirits when this card is turned over, they are knocked out.',
       },
       {
         id: 'fey_entanglement',
@@ -703,7 +698,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-fey-folk', 'entanglement'),
         tags: ['cancel'],
-        description: 'Cancel your Opponent’s card.',
+        description: 'Cancels the other card: it does nothing.',
       },
       {
         id: 'fey_fairy_ring',
@@ -712,7 +707,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-fey-folk', 'fairy-ring'),
         tags: ['heal'],
-        description: 'Your Partner Heals 2 HP per Spirit.',
+        description: 'Their partner heals 2 for each Spirit.',
       },
       {
         id: 'fey_spirit_storm',
@@ -721,7 +716,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-fey-folk', 'spirit-storm'),
         tags: ['attack'],
-        description: 'Attack. Your Attack’s Power is increased by 1 per Spirit.',
+        description: 'Attack with 1 more for each Spirit.',
       },
       {
         id: 'fey_leshi',
@@ -731,8 +726,8 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-fey-folk', 'summoning-leshi'),
         tags: ['block', 'power'],
         description:
-          'Block your Opponents’ Attacks. Success: Turn this card upside down for the rest of the Fight.',
-        flippedDescription: 'FLIPPED (Leshi): You and your Partner gain 1 Power.',
+          'Blocks all attacks of this turn. If it blocks one, turn this card upside down. From the next time on: 1 Power each for the Fey Folk and their partner.',
+        flippedDescription: 'Upside down: 1 Power each for the Fey Folk and their partner.',
       },
       {
         id: 'fey_redcap',
@@ -742,8 +737,8 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-fey-folk', 'summoning-redcap'),
         tags: ['block', 'attack'],
         description:
-          'Block your Opponents’ Attacks. Success: Turn this card upside down for the rest of the Fight.',
-        flippedDescription: 'FLIPPED (Redcap): You and your Partner Attack.',
+          'Blocks all attacks of this turn. If it blocks one, turn this card upside down. From the next time on: the Fey Folk and their partner both attack.',
+        flippedDescription: 'Upside down: the Fey Folk and their partner both attack.',
       },
       {
         id: 'fey_green_man',
@@ -753,9 +748,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-fey-folk', 'summoning-the-green-man'),
         tags: ['block', 'heal'],
         description:
-          'Block your Opponents’ Attacks. Success: Turn this card upside down for the rest of the Fight.',
+          'Blocks all attacks of this turn. If it blocks one, turn this card upside down. From the next time on: the Fey Folk and their partner heal 3 each.',
         flippedDescription:
-          'FLIPPED (The Green Man): You and your Partner Heal 3 HP.',
+          'Upside down: the Fey Folk and their partner heal 3 each.',
       },
     ],
   },
@@ -764,14 +759,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'the-golem',
     name: 'The Golem',
     nickname: 'The Colossal Protector',
-    complexity: 2,
+    complexity: 1,
     roleTags: ['Protector', 'Tank'],
     color: '#d97706',
     maxHp: 25,
     startingPower: 1,
-    bio: 'Massive 25-HP clay tank! Gains Power whenever HP crosses 20, 15, or 10 (up OR down!), shields its Partner from 1 Attack with the Golem Token, and doubles your next card with Reanimation!',
+    plain: 'Has the most health, gets stronger when it is hurt, and protects its partner.',
     specialSummary:
-      '25 HP! HP 20, 15, 10 -> +1 Power (up OR down!). Golem Token on Partner negates 1 unblocked Attack (0 dmg) then returns to Golem.',
+      'Each time its health passes 20, 15 or 10, up or down, it gets 1 Power. While its partner has the Golem token, the next attack on the partner does nothing.',
     portraitUrl: profileImg('the-golem'),
     boardUrl: boardImg('the-golem'),
     healthTrackIcons: { 20: 'power_1', 15: 'power_1', 10: 'power_1' },
@@ -785,7 +780,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-golem', 'protect-the-innocent'),
         tags: ['special', 'attack', 'direct'],
         description:
-          'Give the Golem token to your Partner and take 3 Direct Damage. If they already have it, Attack instead.',
+          'Gives the Golem token to its partner and loses 3 health. If the partner has it already: attack.',
       },
       {
         id: 'golem_fist_clay',
@@ -803,9 +798,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-golem', 'heal-the-wounded'),
         tags: ['heal'],
-        description: 'Your Partner Heals 1 HP.',
+        description: 'Its partner heals 1.',
         instantBonus: {
-          label: 'Instant: The Golem Heals 3 HP!',
+          label: 'At once: the Golem heals 3.',
           healSelf: 3,
         },
       },
@@ -817,7 +812,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-golem', 'reanimation'),
         tags: ['special'],
         description:
-          'Apply the effects of the card drawn on your next turn twice.',
+          'Your next card in this round counts twice.',
       },
       {
         id: 'golem_self_sacrifice',
@@ -826,7 +821,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-golem', 'self-sacrifice'),
         tags: ['power'],
-        description: 'Transfer 1 Power to your Partner.',
+        description: 'Moves 1 Power to its partner.',
       },
     ],
   },
@@ -835,15 +830,15 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'the-wild-bunch',
     name: 'The Wild Bunch',
     nickname: 'The Band of Outlaws',
-    complexity: 3,
+    complexity: 5,
     roleTags: ['Precise Timing', 'Resilient'],
     color: '#eab308',
     maxHp: 5,
     startingPower: 1,
     partnerStartingPowerBonus: 1,
-    bio: 'Only 5 HP, but EVERY space (4, 3, 2, 1) is a STOP space—they can never lose more than 1 HP per turn! Manipulate the corrupt Sheriff token for explosive Gatling Gun volleys.',
+    plain: 'Only 5 health, but they never lose more than 1 at a time.',
     specialSummary:
-      'Partner starts +1 Power! HP 4, 3, 2, 1 are ALL STOP spaces (max 1 HP lost/healed per turn). Starts with Sheriff token.',
+      'Every space of their health track is a Stop: their health moves only one space at a time. They start with the Sheriff token, which changes what their cards do. Their partner starts with 1 Power more.',
     portraitUrl: profileImg('the-wild-bunch'),
     boardUrl: boardImg('the-wild-bunch'),
     healthTrackIcons: { 4: 'stop', 3: 'stop', 2: 'stop', 1: 'stop' },
@@ -857,7 +852,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-wild-bunch', 'corrupted-lawman'),
         tags: ['attack', 'power', 'special'],
         description:
-          'If you have the Sheriff token, give it to your Opponent and Attack. If an Opponent has the token, they gain 1 Power; take back the token and gain 1 Power.',
+          'If they have the Sheriff token: give it to the other fighter and attack. If the other team has it: that fighter gets 1 Power, the Wild Bunch take the token back and get 1 Power.',
       },
       {
         id: 'wild_hideout',
@@ -866,9 +861,9 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('the-wild-bunch', 'back-to-the-hideout'),
         tags: ['heal'],
-        description: 'You and your Partner Heal 1 HP.',
+        description: 'The Wild Bunch and their partner heal 1 each.',
         instantBonus: {
-          label: 'Instant: The Wild Bunch Heals 1 HP!',
+          label: 'At once: the Wild Bunch heal 1.',
           healSelf: 1,
         },
       },
@@ -880,7 +875,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-wild-bunch', 'bribe'),
         tags: ['block', 'special'],
         description:
-          'Block your Opponents’ Attacks. Success: Take the Sheriff token.',
+          'Blocks all attacks of this turn. If it blocks one: take the Sheriff token.',
       },
       {
         id: 'wild_keys_armory',
@@ -890,7 +885,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('the-wild-bunch', 'keys-to-the-armory'),
         tags: ['power', 'special'],
         description:
-          'The Fighter who has the Sheriff token gains 2 Power. THEN give the token to your Opponent.',
+          'Whoever has the Sheriff token gets 2 Power. Then the token goes to the other fighter.',
       },
       {
         id: 'wild_outlaw_doc',
@@ -899,30 +894,30 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 2,
         imageUrl: cardImg('the-wild-bunch', 'outlaw-doc'),
         tags: ['heal'],
-        description: 'Your Partner Heals 3 HP.',
+        description: 'Their partner heals 3.',
         instantBonus: {
-          label: 'Instant: The Wild Bunch Heals 1 HP!',
+          label: 'At once: the Wild Bunch heal 1.',
           healSelf: 1,
         },
       },
       {
         id: 'wild_gatling',
         fighterId: 'the-wild-bunch',
-        name: 'Sheriffs Personal Gatling Gun',
+        name: 'Sheriff’s Personal Gatling Gun',
         copies: 1,
         imageUrl: cardImg('the-wild-bunch', 'sheriffs-personal-gatling-gun'),
         tags: ['attack', 'direct'],
         description:
-          'If you have the Sheriff token: Attack both Opponents. Success (not Blocked): Take 1 Direct Damage.',
+          'With the Sheriff token: attack both fighters of the other team. If nobody blocks it, they lose 1 health themselves.',
       },
       {
         id: 'wild_aint_talk',
         fighterId: 'the-wild-bunch',
-        name: 'We Aint Here to Talk',
+        name: 'We Ain’t Here to Talk',
         copies: 2,
         imageUrl: cardImg('the-wild-bunch', 'we-aint-here-to-talk'),
         tags: ['attack'],
-        description: 'Attack your Opponent’s Partner.',
+        description: 'Attacks the partner of the other fighter.',
       },
     ],
   },
@@ -931,14 +926,14 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
     id: 'wong-fei-hung',
     name: 'Wong Fei-Hung',
     nickname: 'The Old Master',
-    complexity: 2,
+    complexity: 4,
     roleTags: ['Power Manipulation', 'Control'],
     color: '#0ea5e9',
     maxHp: 17,
     startingPower: 2,
-    bio: 'Martial arts grandmaster who places Concentration tokens to turn enemy Power against them, shifts Power smoothly to his Partner, and permanently deletes enemy cards with Crippling Touch!',
+    plain: 'Uses the other team’s own Power against them and can remove their cards for good.',
     specialSummary:
-      '2 Concentration Tokens: ...The Harder They Fall uses your Opponent’s own Power! Crippling Touch permanently removes an Opponent’s card from play!',
+      'He puts a Concentration token on a fighter. The next time, he attacks that fighter with their own Power. Crippling Touch takes the other card out of the match for good.',
     portraitUrl: profileImg('wong-fei-hung'),
     boardUrl: boardImg('wong-fei-hung'),
     healthTrackIcons: {},
@@ -952,7 +947,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('wong-fei-hung', 'the-harder-they-fall'),
         tags: ['attack', 'special'],
         description:
-          'Place a Concentration token on your Opponent. If they already have one, Attack with your Opponent’s Power, then take back the Concentration token.',
+          'Puts a Concentration token on the other fighter. If it is there already: takes it back and attacks with that fighter’s own Power.',
       },
       {
         id: 'wong_chi_focus',
@@ -961,7 +956,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('wong-fei-hung', 'chi-focus'),
         tags: ['power', 'heal'],
-        description: 'Gain 1 Power. Your Partner Heals 2 HP.',
+        description: '1 Power. His partner heals 2.',
       },
       {
         id: 'wong_crippling_touch',
@@ -971,7 +966,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('wong-fei-hung', 'crippling-touch'),
         tags: ['special'],
         description:
-          'After your Opponent’s card is resolved, permanently remove it from play. THEN remove this card from play.',
+          'At the end of the turn, the other card and this one leave the match for good.',
       },
       {
         id: 'wong_ging_balance',
@@ -981,7 +976,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('wong-fei-hung', 'ging-balance'),
         tags: ['block', 'power'],
         description:
-          'Block your Opponents’ Attacks. Success: Make your Power equal to your Partner’s.',
+          'Blocks all attacks of this turn. If it blocks one: he gets as much Power as his partner has.',
       },
       {
         id: 'wong_ging_bridge',
@@ -990,7 +985,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         copies: 1,
         imageUrl: cardImg('wong-fei-hung', 'ging-bridge'),
         tags: ['power'],
-        description: 'Transfer 2 Power to your Partner.',
+        description: 'Moves 2 Power to his partner.',
       },
       {
         id: 'wong_tiger_fist',
@@ -1000,7 +995,7 @@ const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
         imageUrl: cardImg('wong-fei-hung', 'tiger-fist'),
         tags: ['attack', 'power'],
         description:
-          'Attack. Success (not Blocked): Transfer 1 Power to your Partner.',
+          'Attack. If nobody blocks it, he moves 1 Power to his partner.',
       },
     ],
   },
@@ -1083,9 +1078,9 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 7,
     startingPower: 0,
     box: 'arthurs-legacy',
-    bio: 'The Sword of Destiny cannot be KO’d. When its Health reaches the last space it breaks: flip to The Broken Blade, which ignores all HP changes and unleashes every ‘When Broken’ effect.',
+    plain: 'A sword that cannot be knocked out: it breaks and fights on, but then it also hurts its partner.',
     specialSummary:
-      '7 HP. Reaching the last space Breaks Excalibur instead of a KO. Broken: no HP gain or loss, and every card’s ‘When Broken’ effect also applies.',
+      'At 0 health it breaks instead of being knocked out. From then on its health never changes, and every “When Broken” line on its cards counts too.',
     portraitUrl: profileImg('excalibur'),
     boardUrl: boardImg('excalibur'),
     boardBackUrl: `${IMG_BASE}/boards/excalibur_board-back.webp`,
@@ -1093,19 +1088,19 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     healthTrackIcons: {},
     cards: [
       ALC('excalibur', 'exc_sword_destiny', 'Sword of Destiny', 'sword-of-destiny', 1, ['power'],
-        'Transfer 1 Power to your Partner. If you cannot: Gain 1 Power. When Broken: Your Partner also takes 3 Direct Damage.', true),
+        'Moves 1 Power to its partner. If it has none: 1 Power for Excalibur. When Broken: its partner also loses 3 health.', true),
       ALC('excalibur', 'exc_enchanted_scabbard', 'Enchanted Scabbard', 'enchanted-scabbard', 1, ['block'],
-        'Deflect your Opponents’ attacks. When Broken: Your Partner also takes 2 Direct Damage.'),
+        'Sends all attacks of this turn back to the attacker. When Broken: its partner also loses 2 health.'),
       ALC('excalibur', 'exc_pendragons_wrath', 'Pendragon’s Wrath', 'pendragons-wrath', 2, ['attack'],
-        'Your Partner Attacks. When Broken: Your Partner also takes 2 Direct Damage.'),
+        'Its partner attacks. When Broken: its partner also loses 2 health.'),
       ALC('excalibur', 'exc_steel_on_steel', 'Steel on Steel', 'steel-on-steel', 2, ['block', 'power'],
-        'Block your Opponents’ Attacks. Success: Gain 1 Power. When Broken: Your Partner also takes 2 Direct Damage.'),
+        'Blocks all attacks of this turn. If it blocks one: 1 Power. When Broken: its partner also loses 2 health.'),
       ALC('excalibur', 'exc_unleashed', 'Unleashed!', 'unleashed', 1, ['direct', 'attack'],
-        'Your Partner takes 2 Direct Damage. When Broken: Your Partner also performs an Unblockable Attack.'),
+        'Its partner loses 2 health. When Broken: its partner also attacks, and nobody can block that.'),
       ALC('excalibur', 'exc_unstable_aura', 'Unstable Aura', 'unstable-aura', 2, ['heal'],
-        'Your Partner Heals 3 HP. When Broken: You also Deflect any Attack onto your Partner.'),
+        'Its partner heals 3. When Broken: attacks on Excalibur or its partner hit the partner.'),
       ALC('excalibur', 'exc_what_should_not', '“What Should Not Have Been Broken…”', 'what-should-not-have-been-broken', 1, ['heal', 'direct'],
-        'Heal 1 HP. When Broken: All other Fighters take 2 Direct Damage.'),
+        'Heal 1. When Broken: all other fighters lose 2 health.'),
     ],
   },
 
@@ -1119,9 +1114,9 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 14,
     startingPower: 2,
     box: 'arthurs-legacy',
-    bio: 'Merlin learns spells on the Tree board. Gaining Ancient Knowledge advances a Special marker along a Branch; Activating the Trees performs every Action under his markers.',
+    plain: 'Learns spells on a tree and uses all of them at once.',
     specialSummary:
-      '14 HP, STOP at 7. Tree board: Gain Ancient Knowledge moves the marker 1 space (you pick the Branch). At a Branch end: +1 Power and the next of 3 Pool markers starts. Activate the Trees: do every marked Action.',
+      'His marker walks along a tree, and you choose the branch. “Activate the Trees” does everything his markers stand on. At the end of a branch he gets 1 Power and the next marker starts, four in all. At 7 health there is a Stop.',
     portraitUrl: profileImg('merlin'),
     boardUrl: boardImg('merlin'),
     boardBackUrl: `${IMG_BASE}/boards/merlin_tree.webp`,
@@ -1129,15 +1124,15 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     healthTrackIcons: { 7: 'stop' },
     cards: [
       ALC('merlin', 'merlin_master', 'Master of Order and Chaos', 'master-of-order-and-chaos', 1, ['special'],
-        'Activate the Trees. THEN gain 1 Ancient Knowledge.', true),
+        'Activates the Trees: does everything his markers stand on. Then his marker moves one step.', true),
       ALC('merlin', 'merlin_dark_ritual', 'Dark Ritual', 'dark-ritual', 2, ['power', 'direct'],
-        'Take 1 Direct Damage (SELF). Gain 1 Power.'),
+        'He loses 1 health and gets 1 Power.'),
       ALC('merlin', 'merlin_student', 'Student of the Ancient Knowledge', 'student-of-the-ancient-knowledge', 3, ['special'],
-        'Lose 1 Power. Success: Gain 1 Ancient Knowledge.'),
+        'He loses 1 Power. If he could: his marker moves one step.'),
       ALC('merlin', 'merlin_standing_stones', 'The Standing Stones', 'the-standing-stones', 2, ['special'],
-        'Your Partner Loses 1 Power. Success: Activate the Trees.'),
+        'His partner loses 1 Power. If that worked: activates the Trees.'),
       ALC('merlin', 'merlin_word_tongue', 'Word in the Forgotten Tongue', 'word-in-the-forgotten-tongue', 2, ['special'],
-        'Lose 1 Power. Success: Activate the Trees.'),
+        'He loses 1 Power. If he could: activates the Trees.'),
     ],
   },
 
@@ -1151,27 +1146,27 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 15,
     startingPower: 1,
     box: 'arthurs-legacy',
-    bio: 'Morgan’s Crow’s Eye sees which card her Opponent adds every Build! step before she draws her own. Her spells mirror enemy Power, steal enemy Heals and turn Opponents on each other.',
+    plain: 'Sees which card the other team adds before you draw your own.',
     specialSummary:
-      '15 HP. Crow’s Eye: during every Build! step the other player picks and shows their card first; only then does Morgan’s player draw 3 cards.',
+      'Whenever new cards are added, the other player picks first and shows you the card. Only then do you draw your three.',
     portraitUrl: profileImg('morgan'),
     boardUrl: boardImg('morgan'),
     healthTrackIcons: {},
     cards: [
       ALC('morgan', 'morgan_eyes_see_all', 'My Eyes See All', 'my-eyes-see-all', 1, ['power'],
-        'If your Opponent plays their Starting card: Gain 1 Power.', true),
+        'If the other card is a starting card (with a star): 1 Power.', true),
       ALC('morgan', 'morgan_channel_power', 'Channel Power', 'channel-power', 2, ['block', 'power'],
-        'Block your Opponents’ Attacks. Success: Your Partner gains 1 Power.'),
+        'Blocks all attacks of this turn. If it blocks one: her partner gets 1 Power.'),
       ALC('morgan', 'morgan_crowsclaw', 'Crowsclaw Charm', 'crowsclaw-charm', 1, ['block', 'heal'],
-        'Block your Opponents’ Attacks. Success: Your Partner Heals 2 HP.'),
+        'Blocks all attacks of this turn. If it blocks one: her partner heals 2.'),
       ALC('morgan', 'morgan_deadly_diversion', 'Deadly Diversion', 'deadly-diversion', 1, ['attack', 'cancel'],
-        'Attack. Success: Cancel your Opponent’s card.'),
+        'Attack. If nobody blocks it, the other card is canceled.'),
       ALC('morgan', 'morgan_magical_mirror', 'Magical Mirror', 'magical-mirror', 2, ['power', 'attack'],
-        'If your Opponents gain Power: You also gain that much Power and Attack with your new Power.'),
+        'If the other team gets Power in this turn: she gets just as much and attacks with it.'),
       ALC('morgan', 'morgan_spiral_life', 'Spiral of Life', 'spiral-of-life', 2, ['heal'],
-        'If your Opponents Heal, you Heal yourself and your Partner for that amount instead.'),
+        'If the other team heals in this turn, she and her partner get that health instead.'),
       ALC('morgan', 'morgan_enchantress', 'The Enchantress', 'the-enchantress', 1, ['block', 'special'],
-        'Block your Opponents’ Attacks. Success: Your Opponents Attack each other. Failure: You take 3 Direct Damage.'),
+        'Blocks all attacks of this turn. If it blocks one, the two fighters of the other team attack each other. If not, she loses 3 health.'),
     ],
   },
 
@@ -1185,27 +1180,27 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 15,
     startingPower: 0,
     box: 'arthurs-legacy',
-    bio: 'The Knight Errant hits harder the more of his cards have been played this Round: his Attack Power is his Power plus the number of Perceval cards played so far this Round.',
+    plain: 'Hits harder the more of his cards you have played in this round.',
     specialSummary:
-      '15 HP. Knight Errant: Attack Power = Power + Perceval cards played this Round (including this one). Quest for the Holy Grail counts as 2.',
+      'His attacks count his Power plus the Perceval cards played in this round, this one included. Quest for the Holy Grail counts as two.',
     portraitUrl: profileImg('perceval'),
     boardUrl: boardImg('perceval'),
     healthTrackIcons: {},
     cards: [
       ALC('perceval', 'perceval_questing_knight', 'The Questing Knight', 'the-questing-knight', 1, ['attack', 'block'],
-        'Attack and Block your Opponents’ Attacks.', true),
+        'Attack, and block all attacks of this turn.', true),
       ALC('perceval', 'perceval_chivalry', 'Act of Chivalry', 'act-of-chivalry', 2, ['block', 'heal'],
-        'Block your Opponents’ Attacks. Success: You and your Partner Heal as many HP as the number of Perceval cards played so far this Round.'),
+        'Blocks all attacks of this turn. If it blocks one: he and his partner heal 1 each for every Perceval card played in this round.'),
       ALC('perceval', 'perceval_coup_de_grace', 'Coup de Grâce', 'coup-de-grace', 2, ['attack'],
-        'If the 2 previous cards were your Partner’s: Attack your Opponent with the lowest HP.'),
+        'If your last 2 cards were his partner’s: attacks the fighter of the other team with the least health.'),
       ALC('perceval', 'perceval_holy_grail', 'Quest for the Holy Grail', 'quest-for-the-holy-grail', 1, ['special'],
         'Counts as 2 Perceval cards.'),
       ALC('perceval', 'perceval_bleeding_lance', 'The Bleeding Lance', 'the-bleeding-lance', 1, ['attack'],
         'Attack.'),
       ALC('perceval', 'perceval_quest_begins', 'The Quest Begins', 'the-quest-begins', 2, ['attack', 'heal'],
-        'If this is the first Perceval card played this Round, Attack. If not, Heal 2 HP.'),
+        'First Perceval card of the round: attack. Otherwise: heal 2.'),
       ALC('perceval', 'perceval_vision_grail', 'Vision of the Grail', 'vision-of-the-grail', 1, ['power'],
-        'All Fighters gain 1 Power.'),
+        'All four fighters get 1 Power.'),
     ],
   },
 
@@ -1219,25 +1214,25 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 20,
     startingPower: 2,
     box: 'arthurs-legacy',
-    bio: 'The Dragon’s Scales (up to 5) each soak 1 HP of Attack damage, then fall off. Dragonfire burns all of them for a huge Attack.',
+    plain: 'Grows scales that soften attacks, or burns them all in one big attack.',
     specialSummary:
-      '20 HP, up to 5 Scales. Each Scale at the start of the turn reduces Attack HP loss by 1 and is discarded when used. Scales are not a Block and never stop Direct Damage.',
+      'It can have 5 scales. Each scale takes 1 health of an attack for the Dragon and is gone then. Scales do not help against direct damage.',
     portraitUrl: profileImg('the-dragon'),
     boardUrl: boardImg('the-dragon'),
     healthTrackIcons: {},
     cards: [
       ALC('the-dragon', 'dragon_hide_iron', 'Hide of Iron', 'hide-of-iron', 1, ['special'],
-        'Gain 1 Scale.', true),
+        '1 scale.', true),
       ALC('the-dragon', 'dragon_dragonfire', 'Dragonfire', 'dragonfire', 2, ['attack'],
-        'Attack. Your Attack’s Power is increased by 1 per Scale. THEN Discard All Scales.'),
+        'Attack with 1 more for each scale. Then all scales are gone.'),
       ALC('the-dragon', 'dragon_heart_mountain', 'In the Heart of the Mountain', 'in-the-heart-of-the-mountain', 2, ['block', 'special'],
-        'Block your Opponents’ Attacks. Success: Gain 1 Scale.'),
+        'Blocks all attacks of this turn. If it blocks one: 1 scale.'),
       ALC('the-dragon', 'dragon_soul_wyrm', 'Soul of the Wyrm', 'soul-of-the-wyrm', 2, ['power'],
-        'If you have 0 Scales: You gain 1 Power. If you have 1–5 Scales: Your Partner gains 1 Power.'),
+        'Without scales: 1 Power. With scales: its partner gets 1 Power.'),
       ALC('the-dragon', 'dragon_tail_slash', 'Tail Slash', 'tail-slash', 2, ['attack', 'special'],
-        'Attack. Success: Gain 1 Scale.'),
+        'Attack. If nobody blocks it: 1 scale.'),
       ALC('the-dragon', 'dragon_under_wing', 'Under my Wing', 'under-my-wing', 1, ['heal'],
-        'Heal your Partner the amount of Scales you had at the beginning of the Turn.'),
+        'Its partner heals as much as the Dragon had scales at the start of the turn.'),
     ],
   },
 
@@ -1251,26 +1246,26 @@ export const ARTHURS_LEGACY_FIGHTERS: Record<
     maxHp: 14,
     startingPower: 1,
     box: 'arthurs-legacy',
-    bio: 'The lower his Health, the harder he hits: his Attacks add the Temporary Power printed beside his Health marker. The Greenwood Mask marks his Max HP and creeps down the track.',
+    plain: 'The less health he has, the harder he hits.',
     specialSummary:
-      '14 HP, STOP at 1. Temporary Power by Health: 12–10 +1, 9–7 +2, 6–4 +3, 3–2 +4, 1 +8. The Greenwood Mask sets his Max HP and only moves down.',
+      'The lower his health, the more Power his attacks get: 1 more from 12 health down, 8 more at 1 health. The Greenwood Mask marks the most health he can have, and it only moves down. At 1 health there is a Stop.',
     portraitUrl: profileImg('the-green-knight'),
     boardUrl: boardImg('the-green-knight'),
     healthTrackIcons: { 1: 'stop' },
     tempPowerTrack: GREEN_KNIGHT_TEMP_POWER,
     cards: [
       ALC('the-green-knight', 'gk_greenwood_sap', 'The Greenwood Sap', 'the-greenwood-sap', 1, ['heal', 'special'],
-        'Ignore ALL HP loss to you this Turn. Move the Greenwood Mask down one space. THEN move your Health marker to your new Max HP.', true),
+        'He loses no health in this turn. The Mask moves down one space, then he heals up to it.', true),
       ALC('the-green-knight', 'gk_blow_for_blow', 'A Blow For a Blow', 'a-blow-for-a-blow', 2, ['attack'],
-        'If your Opponent Attacked: Resolve their card, lose the HP and Attack with your Health marker in its new space.'),
+        'If the other fighter attacks: he takes the hit first, then attacks with the Power of his new health.'),
       ALC('the-green-knight', 'gk_donning_mask', 'Donning the Greenwood Mask', 'donning-the-greenwood-mask', 2, ['power'],
-        'Move the Greenwood Mask down one space. You and your Partner gain 1 Power.'),
+        'The Mask moves down one space. He and his partner get 1 Power each.'),
       ALC('the-green-knight', 'gk_green_chapel', 'The Green Chapel', 'the-green-chapel', 2, ['heal'],
-        'If none of your Opponents Attack: Your Partner Heals 4 HP.'),
+        'If nobody of the other team attacks in this turn: his partner heals 4.'),
       ALC('the-green-knight', 'gk_might_greenwood', 'The Might of the Greenwood', 'the-might-of-the-greenwood', 1, ['attack'],
-        'Attack. Success: Move the Greenwood Mask down one space.'),
+        'Attack. If nobody blocks it, the Mask moves down one space.'),
       ALC('the-green-knight', 'gk_mighty_battleaxe', 'The Mighty Battleaxe', 'the-mighty-battleaxe', 2, ['attack', 'direct'],
-        'You take 2 Direct Damage plus any other HP lost this Turn. Attack with your Health marker in its new space.'),
+        'He loses 2 health first, then attacks with the Power of his new health.'),
     ],
   },
 };

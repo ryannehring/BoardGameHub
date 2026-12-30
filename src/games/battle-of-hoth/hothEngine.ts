@@ -39,9 +39,15 @@ export type HothPhase =
   | 'order'
   | 'move'
   | 'battle'
+  /** The dice lie on the table and some may be rolled again (Let's Finish This). */
+  | 'reroll'
+  /** The owner of a unit that is pushed back picks its hex. */
+  | 'retreat'
   | 'relocate'
   | 'strike'
   | 'fleet'
+  /** The turn ended by itself: draw, or use Special Orders. */
+  | 'draw'
   | 'pick-discard'
   | 'pick-recon'
   | 'deploy'
@@ -251,7 +257,7 @@ const SECTION_CARDS: CardDef[] = SECTIONS.flatMap((section) => {
     {
       id: `recon-${section}`,
       name: `Recon ${title}`,
-      text: `Order 1 unit in the ${section} section. When drawing a new command card, draw 2, choose 1, and discard the other.`,
+      text: `Order 1 unit in the ${section} section. At the end of your turn, draw 2 cards and keep 1 of them.`,
       group: 'section',
       copies: 1,
       factions: BOTH,
@@ -324,7 +330,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'speeder-assault',
     name: 'Speeder Assault',
-    text: 'Order up to 2 vehicle units. These units may move 1 hex after attacking. If none remain, order 1 unit of your choice.',
+    text: 'Order up to 2 vehicles. Each may move 1 hex after its attack. If you have none, order any 1 unit.',
     group: 'tactic',
     copies: 1,
     factions: ['rebel'],
@@ -348,7 +354,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'artillery-barrage',
     name: 'Artillery Barrage',
-    text: 'Order 1 artillery unit. It stays put, rolls 1 extra die, and may attack twice. If none remain, order 1 unit with no bonus.',
+    text: 'Order 1 artillery unit. It may attack twice, and rolls 1 extra die. If you have none, order any 1 unit, without the bonus.',
     group: 'tactic',
     copies: 1,
     factions: ['rebel'],
@@ -362,7 +368,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'precision-fire',
     name: 'Precision Fire',
-    text: 'Order 1 vehicle. It may move 1 extra hex and rolls 1 extra die. If none remain, order 1 unit with no bonus.',
+    text: 'Order 1 vehicle. It may move 1 extra hex and rolls 1 extra die. If you have none, order any 1 unit, without the bonus.',
     group: 'tactic',
     copies: 1,
     factions: ['empire'],
@@ -376,7 +382,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'defensive-position',
     name: 'Defensive Position',
-    text: 'Order up to 3 units. They cannot move and each roll 1 extra die.',
+    text: 'Order up to 3 units. They cannot move, but each rolls 1 extra die.',
     group: 'tactic',
     copies: 1,
     factions: ['rebel'],
@@ -387,7 +393,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'search-and-destroy',
     name: 'Search and Destroy',
-    text: 'Order up to 2 units of your choice. These units ignore all terrain protections for their close combat attacks.',
+    text: 'Order up to 2 units. When they fire at an enemy next to them, its ground does not protect it.',
     group: 'tactic',
     copies: 1,
     factions: ['empire'],
@@ -397,7 +403,7 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'rebel-spearhead',
     name: 'Rebel Spearhead',
-    text: 'Order up to 2 units. They ignore terrain for movement and line of sight. Units still block.',
+    text: 'Order up to 2 units. No ground stops them, blocks their view or keeps them from firing.',
     group: 'tactic',
     copies: 1,
     factions: ['rebel'],
@@ -421,7 +427,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'assistance',
     name: 'Assistance',
-    text: 'Add 1 infantry miniature to each infantry unit that has suffered losses. Then order one of these units. If you do not command any infantry units, order 1 unit of your choice.',
+    text: 'Each of your infantry units with losses gets 1 figure back. Then order one of them. If you have no infantry, order any 1 unit.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
@@ -434,7 +440,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'reinforcements',
     name: 'Reinforcements',
-    text: 'Order 1 infantry unit. Restore it to full strength. It rolls 1 extra die.',
+    text: 'Order 1 infantry unit. It gets all its lost figures back, and rolls 1 extra die.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -459,7 +465,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'deploy-the-fleet',
     name: 'Deploy The Fleet',
-    text: 'Discard up to 3 orders, draw that many plus one, then play another order.',
+    text: 'Discard up to 3 of your cards and draw as many plus 1. Then play another card.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -485,7 +491,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'orbital-strike',
     name: 'Orbital Strike',
-    text: 'Roll 1 die against each of 3 enemy units. A matching symbol, a blast, or a retreat is a hit. This replaces your order.',
+    text: 'Instead of orders, roll 1 die against each of 3 enemy units. Its symbol, a blast or a purple arrow is a hit. No ground protects it.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -508,7 +514,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'force-powers',
     name: 'Force Powers',
-    text: 'Order up to 2 units. Retreat flags they roll count as blasts.',
+    text: 'Order up to 2 units. The purple arrows they roll count as blasts.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -519,7 +525,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'tactical-assault',
     name: 'Tactical Assault',
-    text: 'Order 1 vehicle. It may move 1 extra hex and rolls 1 extra die. If none remain, order 1 unit with no bonus.',
+    text: 'Order 1 vehicle. It may move 1 extra hex and rolls 1 extra die. If you have none, order any 1 unit, without the bonus.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
@@ -545,7 +551,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'ready-for-battle',
     name: 'Ready For Battle',
-    text: 'Order every unit. They attack and cannot move.',
+    text: 'Order every unit. They cannot move, but they can attack.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
@@ -556,7 +562,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'imperial-discipline',
     name: 'Imperial Discipline',
-    text: 'Order every unit. Each rolls 1 fewer die.',
+    text: 'Order every unit. Each rolls 1 die less.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -579,7 +585,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'walker-attack',
     name: 'Walker Attack',
-    text: 'Order up to 3 vehicles. Each rolls 1 extra die in close combat. If none remain, order 1 unit with no bonus.',
+    text: 'Order up to 3 vehicles. Each rolls 1 extra die against an enemy next to it. If you have none, order any 1 unit, without the bonus.',
     group: 'general',
     copies: 1,
     factions: ['empire'],
@@ -592,7 +598,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'here-they-come',
     name: 'Here They Come',
-    text: 'Order 1 infantry unit. It may move 2 extra hexes, rolls 1 extra die, and ignores terrain. Units still block.',
+    text: 'Order 1 infantry unit. It may move 2 extra hexes and rolls 1 extra die. No ground stops it, blocks its view or keeps it from firing.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
@@ -619,7 +625,7 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'scoundrels-support',
     name: "Scoundrel's Support",
-    text: 'Order 1 infantry unit. It rolls 1 extra die for each friendly unit on an adjacent hex.',
+    text: 'Order 1 infantry unit. It rolls 1 extra die for each of your units next to it.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
@@ -646,7 +652,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'combat-experience',
     name: 'Combat Expertise',
-    text: 'Before rolling your dice: your units roll 1 additional die for their close combat attacks this turn.',
+    text: 'Before you roll: your units roll 1 more die against enemies next to them. Lasts for this turn.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -656,7 +662,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'air-support',
     name: 'Air Support',
-    text: 'At any time during your turn: select any enemy unit and roll 2 dice against it. This attack ignores terrain protections.',
+    text: 'At any time in your turn: choose any enemy unit and roll 2 dice against it. Its ground does not protect it.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -666,8 +672,8 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   },
   {
     id: 'lets-finish-this',
-    name: "Let's Finish This",
-    text: 'The next attack rolls its dice twice and keeps the roll with more hits.',
+    name: 'Let’s Finish This!',
+    text: 'After one of your units rolled against an enemy unit: roll any of the dice again. Not for the second roll against an AT-AT.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -677,7 +683,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'reserve-forces',
     name: 'Reserve Forces',
-    text: 'Restore one friendly unit to full strength. Then play an order.',
+    text: 'Before you play a command card: one of your units gets all its lost figures back.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -687,7 +693,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'desperate-stand',
     name: 'Desperate Stand',
-    text: 'One friendly infantry unit with 1 figure left rolls 2 extra dice when it attacks this turn.',
+    text: 'After you gave your orders: an ordered infantry unit with only 1 figure left attacks with 2 more dice.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -697,7 +703,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'special-orders',
     name: 'Special Orders',
-    text: 'This turn, draw one order of your choice from the discard pile instead of from the deck.',
+    text: 'At the end of your turn: do not draw. Take any card from your discard pile instead.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -707,7 +713,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'incursion',
     name: 'Incursion',
-    text: 'After your attacks, one infantry unit takes another activation with no order bonus.',
+    text: 'After one of your infantry units attacked: it may move and attack again.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -717,7 +723,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'field-scout',
     name: 'Scout',
-    text: 'While ordering, add one extra infantry unit. That unit gains no bonus from the order.',
+    text: 'After you chose your units: order 1 more infantry unit, anywhere. It gets no bonus from the command card.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -727,7 +733,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'final-assault',
     name: 'Final Assault',
-    text: 'If an enemy is forced to retreat, roll 2 dice against this unit. Score hits on matching symbols or blasts. Terrain protections are ignored.',
+    text: 'After an enemy unit had to go back: roll 2 dice against it. Its own symbol or a blast is a hit. Its ground does not protect it.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -737,7 +743,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'rout',
     name: 'Rout',
-    text: 'Before rolling your dice: when attacking, one unit ignores terrain protections.',
+    text: 'Before you roll: for one of your units, the ground does not protect its target.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -820,6 +826,10 @@ export interface HothPlayer {
   medals: number;
   medalGoal: number;
   handSize: number;
+  /** The computer plays this seat while its player is away. */
+  standIn?: boolean;
+  /** The cards that came with the last draw. */
+  fresh?: string[];
 }
 
 export interface RollRecord {
@@ -830,24 +840,81 @@ export interface RollRecord {
   targetName: string;
   faces: DieFace[];
   hits: number;
+  /** Hexes the target goes back. */
   retreats: number;
   eliminated: boolean;
+  /** Who rolled, and in which turn. */
+  side?: Side;
+  turn?: number;
+  attackerKind?: UnitKind;
+  targetKind?: UnitKind | FieldStructure['kind'];
+  /** Figures of the target before and after the roll. */
+  before?: number;
+  after?: number;
+  /** Figures lost because there was no way back. */
+  lostToRetreat?: number;
+  /** AT-AT: the dice from here on are the second roll. */
+  confirmFrom?: number;
+  medals?: number;
+  /** The card that strikes by itself, such as Air Support. */
+  card?: string;
+  /** For this roll a retreat arrow is a hit. */
+  arrowsHit?: boolean;
+  /** For this roll a retreat arrow does nothing (Final Assault). */
+  arrowsOff?: boolean;
+  /** Let's Finish This: the dice may still be rolled again. */
+  open?: boolean;
+  /** Let's Finish This: these dice were rolled again. An empty list means that the roll was kept. */
+  again?: number[];
 }
 
 export interface LogLine {
   id: string;
   text: string;
+  /** The same line for `tell`, which writes "You" for the reader's own side. */
+  told?: string;
+  turn?: number;
 }
 
-export type CampaignAim = 'reserve' | 'desperate';
+/** A medal won, or lost again when a hex is given up. */
+export interface MedalLine {
+  side: Side;
+  amount: number;
+  why: string;
+}
+
+/** A card somebody plays, or another big moment without dice. The screens show it large for a moment. */
+export interface TableNews {
+  id: number;
+  side: Side;
+  kind: 'card' | 'support' | 'swap' | 'pass' | 'ion' | 'air';
+  card?: string;
+  told: string;
+}
+
+/** A shot that is not over yet: its dice may be rolled again, or the target is on its way back. */
+export interface OpenShot {
+  targetId: string;
+  attackerId: string;
+  /** The hex the target stood on. */
+  start: { col: number; row: number };
+  /** The hex to get away from, in missions where units retreat from the attacker. */
+  from: { col: number; row: number } | null;
+  /** Hexes the target still has to go back. */
+  steps: number;
+  resume: 'battle' | 'strike';
+}
+
+export type CampaignAim = 'reserve' | 'desperate' | 'scout' | 'incursion';
 
 export interface StrikeState {
   dice: number;
   targetsLeft: number;
   retreatHits: boolean;
   ignoreTerrain: boolean;
-  then: 'play' | 'move' | 'battle' | 'end';
+  then: 'play' | 'choose-section' | 'order' | 'move' | 'battle' | 'relocate' | 'draw' | 'fleet' | 'end';
   struck: string[];
+  card?: string;
 }
 
 export interface HothSetup {
@@ -900,22 +967,29 @@ export interface HothState {
   reconChoices: string[];
   desperateId: string | null;
   combatExpertiseArmed: boolean;
-  rerollArmed: boolean;
   routArmed: boolean;
-  scoutArmed: boolean;
   specialOrders: boolean;
-  bareOrder: boolean;
   fallbackOrder: boolean;
+  /** The infantry unit that moves and attacks again with Incursion. */
+  incursionId?: string | null;
+  /** The player does not want to be asked about Let's Finish This again in this turn. */
+  keepRolls?: boolean;
+  shot?: OpenShot | null;
   strike: StrikeState | null;
   aim: CampaignAim | null;
   aimCard: string | null;
   log: LogLine[];
+  logCount?: number;
+  news?: TableNews | null;
+  medalLog?: MedalLine[];
   lastRoll: RollRecord | null;
   diceQueue: DieFace[];
   seed?: number;
   rngSeed: number;
   winner: 0 | 1 | null;
   winReason: string | null;
+  /** The reason for `tell`. */
+  winTold?: string;
   /** Next unit id suffix. Unit ids stay `uN` and never use the card colon scheme. */
   nextUnit: number;
   airTokens: number;
@@ -938,6 +1012,8 @@ export interface ReachHex {
   row: number;
   steps: number;
   rushed: boolean;
+  /** Hexes on the way. A steep ridge costs more steps than hexes. */
+  hexes: number;
 }
 
 export type StepResult = { ok: true; state: HothState } | { ok: false; error: string };
@@ -948,15 +1024,67 @@ interface OrderSlot {
   all?: boolean;
 }
 
-export const RULE_LINES = [
-  'The snowfield is 10 hexes wide and 7 deep. Two cuts divide it into left, center, and right. A hex a cut passes through belongs to both sections. The wide mission keeps those cuts and adds hexes on the wings.',
-  'Play one order from your hand. The deck is 16 section and tactic orders plus the 3 orders of the chosen leader. Five campaign cards sit beside the deck. Each is played once.',
-  '+1 hex on an order adds movement and still allows an attack unless the order forbids it. +1 die adds an attack die. When the deck is empty, shuffle the discard pile.',
-  'Echo troopers and snowtroopers move 1 hex and attack, or 2 and skip the attack. An elite infantry badge may move 2 and still attack. Snowspeeders move up to 3 and may cross crevasses. The AT-AT moves 1 and cannot enter a ridge. Artillery cannot move.',
-  'A unit attacks one enemy in range and line of sight. Infantry and vehicles are hit by their own symbol or a blast. Probe droids, artillery, and structures are destroyed only by a blast. Crevasses do not block sight. Rocks, ridges, seracs, buildings, and wreckage do.',
-  'A unit on a ridge is harder to hit unless the attacker is also on a ridge. Rocks, buildings, and wreckage protect the target. A vehicle standing on a building or wreckage rolls fewer dice. Infantry in a trench ignore one retreat. Entering rocks, a building, or wreckage ends the move and the attack.',
-  'Each hit removes one figure. Retreat flags then push the target one hex toward its baseline, or away from the attacker when the mission says so. A retreat that cannot be taken removes another figure. AT-ATs and artillery ignore retreats. An AT-AT falls only when a hit is confirmed by a blast.',
-  'Eliminating a unit scores its medals unless the mission says that side scores none. Probe droids and artillery are worth no medal unless the mission says otherwise. Some hexes grant medals while held, once entered, or when a unit leaves the map. Draw one order at the end of the turn.',
+/** The rules in full, but short. The how-to cards are the quick version. */
+export const RULES: readonly { title: string; lines: readonly string[] }[] = [
+  {
+    title: 'Your turn',
+    lines: [
+      '1. Play one command card. It says how many units may act, and where: on the left, in the center or on the right.',
+      '2. Choose the units. Only they move and fire in this turn.',
+      '3. Move them, one after the other.',
+      '4. Fire with them, one after the other.',
+      '5. Draw a new card. Then the other side has its turn.',
+      'None of your units stands where the card says? You may still play it. It brings you a new card, and your turn is over.',
+    ],
+  },
+  {
+    title: 'Moving',
+    lines: [
+      'Troopers walk 1 hex and can still fire, or 2 hexes without firing. Probe Droids move up to 2 hexes and Snowspeeders up to 3, and both can still fire. An AT-AT walks 1 hex. Rebel Artillery stays where it is.',
+      'Two units never share a hex, and no unit moves through another one.',
+      'Rocks, buildings and wreckage: the unit stops there and does not fire in this turn. Ice towers: nobody can enter. Crevasses: only Snowspeeders can cross. Ridges: too steep for an AT-AT.',
+      'A dotted line cuts through some hexes. They belong to both parts of the map.',
+    ],
+  },
+  {
+    title: 'Firing',
+    lines: [
+      'A unit fires at one enemy that is close enough and in sight. Other units, ridges, rocks, buildings, wreckage and ice towers in between block the view. Trenches and crevasses do not.',
+      'The closer the target, the more dice. A unit that has lost figures still rolls all its dice.',
+      'The symbol of the target is a hit: a trooper for infantry, a gear for AT-ATs and Snowspeeders. A blast hits everything. Each hit takes away 1 figure.',
+      'Probe Droids, Rebel Artillery, shield generators and the ion cannon are hit only by a blast.',
+      'AT-AT: the dice that hit are rolled a second time, and only a blast in this second roll brings it down.',
+      'Cover: a target on a ridge, in rocks, in a building or in wreckage, or infantry in a trench, costs the attacker dice.',
+    ],
+  },
+  {
+    title: 'Going back',
+    lines: [
+      'For each purple arrow the target goes back 1 hex toward its own side. Its owner chooses the hex.',
+      'Is no hex free behind it? Then it loses 1 figure for each hex that it cannot go.',
+      'AT-ATs and Rebel Artillery ignore the arrows. Infantry in a trench ignores 1 arrow.',
+    ],
+  },
+  {
+    title: 'Medals',
+    lines: [
+      'A destroyed unit is worth 1 medal. Probe Droids and Rebel Artillery are worth none, unless the mission says so.',
+      'Many missions have goals of their own. A gold ring marks them on the map. Tap it to read what it is worth.',
+    ],
+  },
+  {
+    title: 'Badges',
+    lines: [
+      'Assault: when it fires at a unit next to it and that unit is destroyed or goes back, it may move into the free hex and fire once more. Once per turn.',
+      'E-Web: if it did not move, dice that missed are rolled a second time.',
+      'Scout: stands on a ridge and sees the target? Then your other units roll 1 more die against it.',
+      'Elite Troopers walk 2 hexes and still fire. An Elite Snowspeeder unit starts with 4 figures.',
+    ],
+  },
+  {
+    title: 'Support cards',
+    lines: ['They lie beside your hand. Each one works once, and the card says when.'],
+  },
 ];
 
 /** Primary label for a column. Border hexes also match the neighboring section. */
@@ -1116,6 +1244,7 @@ function cloneState(state: HothState): HothState {
       discard: [...player.discard],
       campaign: [...player.campaign],
     })) as [HothPlayer, HothPlayer],
+    shot: state.shot ? { ...state.shot } : null,
     units: state.units.map((unit) => ({ ...unit })),
     terrain: state.terrain,
     orderedIds: [...state.orderedIds],
@@ -1179,6 +1308,59 @@ function missionOf(state: HothState): MissionRule {
   return MISSIONS[state.setup.scenarioId] ?? {};
 }
 
+/** A hex that counts for the mission. The map marks it, and a tap tells what it is worth. */
+export interface GoalHex {
+  col: number;
+  row: number;
+  kind: 'medal' | 'exit' | 'card';
+  medals: number;
+  text: string;
+}
+
+export function goalHexes(scenarioId: ScenarioId): GoalHex[] {
+  const { hold, exits, minCol, maxCol, minRow, maxRow } = SCENARIO_BY_ID[scenarioId];
+  const mission = MISSIONS[scenarioId] ?? {};
+  const people = (side: Side) => (side === 'rebel' ? 'Rebel' : 'Imperial');
+  const team = (side: Side) => (side === 'rebel' ? 'Rebellion' : 'Empire');
+  const found: GoalHex[] = [];
+  if (hold) {
+    const medals = plural(hold.medals, 'medal');
+    const unit = `${people(hold.side)} ${hold.infantryOnly ? 'infantry unit' : 'unit'}`;
+    const text = hold.suddenAll
+      ? `Do ${people(hold.side)} units stand on all ${hold.hexes.length} marked hexes at the same time? Then the ${team(hold.side)} wins at once.`
+      : hold.permanent
+        ? `The first ${unit} that enters this hex wins ${medals}, for good.`
+        : hold.cap !== null
+          ? `The ${team(hold.side)} has ${medals} as long as one ${unit} stands on any of the marked hexes. More units there do not bring more.`
+          : `The ${team(hold.side)} has ${medals} as long as one of its units stands here.`;
+    for (const hex of hold.hexes) found.push({ ...hex, kind: 'medal', medals: hold.medals, text });
+  }
+  if (mission.dataHex) {
+    const text = 'Does Rebel infantry stand here when a Rebel turn begins? Then the Rebellion wins 1 medal, every time.';
+    found.push({ ...mission.dataHex, kind: 'medal', medals: 1, text });
+  }
+  if (exits) {
+    const unit = `${people(exits.side)} ${exits.infantryOnly ? 'infantry unit' : 'unit'}`;
+    const worth = exits.sudden !== null ? `${exits.sudden} units off the map win the battle.` : `That wins ${plural(exits.medals, 'medal')}.`;
+    const text = `Way out: a ${unit} that starts its move here can leave the map. ${worth}`.replace('a Imperial', 'an Imperial');
+    const row = exits.side === 'rebel' ? minRow : maxRow;
+    const hexes =
+      exits.hexes === 'enemy-baseline'
+        ? Array.from({ length: maxCol - minCol + 1 }, (_, i) => ({ col: minCol + i, row }))
+        : exits.hexes;
+    for (const hex of hexes) found.push({ ...hex, kind: 'exit', medals: exits.medals, text });
+  }
+  for (const hex of mission.officerExits ?? []) {
+    const text = 'Way out: a Rebel unit with the officer that starts its move here can bring him to safety. Then the Rebellion wins at once.';
+    found.push({ ...hex, kind: 'exit', medals: 0, text });
+  }
+  if (mission.ridge) {
+    const text = 'The side that stands on this ridge draws 1 more card at the end of its turn. If it loses the ridge, it gives 1 card away.';
+    found.push({ ...mission.ridge, kind: 'card', medals: 0, text });
+  }
+  return found;
+}
+
 function occupantSide(state: HothState, col: number, row: number): Side | null {
   return living(state).find((unit) => unit.col === col && unit.row === row)?.side ?? null;
 }
@@ -1192,11 +1374,45 @@ function shuffle(items: string[], rng: { next: () => number }): string[] {
   return arr;
 }
 
-function pushLog(state: HothState, text: string): void {
-  state.log = [...state.log, { id: `h${state.turn}_${state.log.length}_${text.length}`, text }].slice(
-    -60
-  );
+const tag = (side: Side) => (side === 'rebel' ? 'r' : 'e');
+/** Words about a player in a line for `tell`: "Max" or "You", "Max’s" or "your", "plays" or "play". */
+const who = (side: Side) => `{${tag(side)}}`;
+const whose = (side: Side) => `{${tag(side)}’s}`;
+const does = (side: Side, verb: string) =>
+  `{${tag(side)}:${verb === 'are' ? 'is' : verb === 'have' ? 'has' : /(s|sh|ch|x|o)$/.test(verb) ? `${verb}es` : `${verb}s`}|${verb}}`;
+
+/** A line as this player reads it: "You play Raid Left", and for everybody else "Max plays Raid Left". */
+export function tell(line: string, players: HothState['players'], me: Side | null): string {
+  return line.replace(/\{([re])(’s)?(?::([^|}]*)\|([^}]*))?\}/g, (_, t: string, owns, others, own, at: number) => {
+    const side: Side = t === 'r' ? 'rebel' : 'empire';
+    const mine = side === me;
+    if (others !== undefined) return mine ? own : others;
+    if (!mine) return `${players[sideIndex(side)].name}${owns ? '’s' : ''}`;
+    const word = owns ? 'your' : 'you';
+    return at === 0 || /[.!?] $/.test(line.slice(0, at)) ? word[0]!.toUpperCase() + word.slice(1) : word;
+  });
 }
+
+/** What a log line says to this player. */
+export const logText = (state: HothState, line: LogLine, me: Side | null): string =>
+  line.told ? tell(line.told, state.players, me) : line.text;
+
+function pushLog(state: HothState, told: string): void {
+  const n = state.logCount ?? state.log.length;
+  const text = tell(told, state.players, null);
+  state.logCount = n + 1;
+  state.log = [...state.log, { id: `h${n}`, text, turn: state.turn, ...(text === told ? {} : { told }) }].slice(-80);
+}
+
+/** A big moment: a line in the log, and the screens show it large for a moment. */
+function announce(state: HothState, side: Side, kind: TableNews['kind'], told: string, card?: string): void {
+  pushLog(state, told);
+  state.news = { id: (state.news?.id ?? 0) + 1, side, kind, told, ...(card ? { card } : {}) };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "Snowtroopers fire", "The AT-AT fires". */
+const isMany = (name: string) => name.endsWith('s');
 
 export function activePlayer(state: HothState): HothPlayer {
   return state.players[state.active];
@@ -1204,6 +1420,25 @@ export function activePlayer(state: HothState): HothPlayer {
 
 export function sideIndex(side: Side): 0 | 1 {
   return side === 'rebel' ? 0 : 1;
+}
+
+/** The seat that has to decide now. A retreat and a lost ridge belong to the side they happened to. */
+export function seatToAct(state: HothState): 0 | 1 {
+  if (state.phase === 'ridge-discard' && state.ridgeDiscardSide) return sideIndex(state.ridgeDiscardSide);
+  if (state.phase === 'retreat') {
+    const unit = state.shot && unitById(state, state.shot.targetId);
+    if (unit) return sideIndex(unit.side);
+  }
+  return state.active;
+}
+
+/** Whether the table waits for a computer player. */
+export const computerActs = (state: HothState): boolean =>
+  state.winner === null && state.phase !== 'over' && state.players[seatToAct(state)].isAi;
+
+/** How many figures the unit started with. An elite snowspeeder unit has 4. */
+export function fullFigures(unit: Pick<FieldUnit, 'kind' | 'badge'>): number {
+  return unit.kind === 'speeder' && unit.badge === 'elite' ? 4 : UNIT_STATS[unit.kind].figures;
 }
 
 function living(state: HothState, side?: Side): FieldUnit[] {
@@ -1262,7 +1497,7 @@ function matchesRestriction(unit: FieldUnit, card: CardDef): boolean {
   const stats = UNIT_STATS[unit.kind];
   if (card.unitClass && stats.unitClass !== card.unitClass) return false;
   if (card.unitKind && unit.kind !== card.unitKind) return false;
-  if (card.reducedOnly && unit.figures >= stats.figures) return false;
+  if (card.reducedOnly && unit.figures >= fullFigures(unit)) return false;
   return true;
 }
 
@@ -1272,13 +1507,13 @@ function needsFallback(state: HothState, card: CardDef): boolean {
 }
 
 function bonusCard(state: HothState, unitId?: string): CardDef | null {
-  if (state.bareOrder || state.fallbackOrder) return null;
+  if (state.fallbackOrder) return null;
   if (unitId && state.unbuffedIds.includes(unitId)) return null;
   return pendingDef(state);
 }
 
 function effectiveSlots(state: HothState, card: CardDef): OrderSlot[] {
-  if (state.bareOrder || state.fallbackOrder) return [{ section: 'any', count: 1 }];
+  if (state.fallbackOrder) return [{ section: 'any', count: 1 }];
   if (card.pickSection) {
     const slot = card.slots[0] ?? { section: 'any' as const, count: 1 };
     return [{ section: 'any', count: slot.count, all: slot.all }];
@@ -1287,9 +1522,7 @@ function effectiveSlots(state: HothState, card: CardDef): OrderSlot[] {
 }
 
 function slotMatches(state: HothState, unit: FieldUnit, slot: OrderSlot, card: CardDef): boolean {
-  if (state.bareOrder) {
-    if (UNIT_STATS[unit.kind].unitClass !== 'infantry') return false;
-  } else if (!state.fallbackOrder) {
+  if (!state.fallbackOrder) {
     if (card.heal === 'all-infantry' && state.assistedUnitIds.length > 0) {
       if (!state.assistedUnitIds.includes(unit.id)) return false;
     } else if (!matchesRestriction(unit, card)) {
@@ -1307,7 +1540,7 @@ function matchingUnits(state: HothState, card: CardDef, slot: OrderSlot): FieldU
 
 function assignmentWorks(state: HothState, ids: string[]): boolean {
   const card = pendingDef(state);
-  if (!card && !state.bareOrder) return false;
+  if (!card) return false;
   const extras = ids.filter((id) => state.unbuffedIds.includes(id));
   if (extras.length > 1) return false;
   for (const id of extras) {
@@ -1315,22 +1548,22 @@ function assignmentWorks(state: HothState, ids: string[]): boolean {
     if (!unit || UNIT_STATS[unit.kind].unitClass !== 'infantry') return false;
   }
   const core = ids.filter((id) => !state.unbuffedIds.includes(id));
-  const slots = effectiveSlots(state, card ?? CAMPAIGN_CARDS[0]);
-  const left = slots.map((slot) => (slot.all ? matchingUnits(state, card ?? CAMPAIGN_CARDS[0], slot).length : slot.count));
+  const slots = effectiveSlots(state, card);
+  const left = slots.map((slot) => (slot.all ? matchingUnits(state, card, slot).length : slot.count));
   const picked: FieldUnit[] = [];
   for (const id of core) {
     const unit = unitById(state, id);
-    if (!unit || !card) return false;
+    if (!unit) return false;
     const index = slots.findIndex((slot, slotIndex) => (left[slotIndex] ?? 0) > 0 && slotMatches(state, unit, slot, card));
     if (index < 0) return false;
     left[index] = (left[index] ?? 0) - 1;
     picked.push(unit);
   }
-  if (card && !state.fallbackOrder && !state.bareOrder && card.sameType && picked.length > 1) {
+  if (!state.fallbackOrder && card.sameType && picked.length > 1) {
     const typed = UNIT_STATS[picked[0].kind].unitClass;
     if (picked.some((unit) => UNIT_STATS[unit.kind].unitClass !== typed)) return false;
   }
-  if (card && !state.fallbackOrder && !state.bareOrder && card.differentSections) {
+  if (!state.fallbackOrder && card.differentSections) {
     if (!differentOk(picked)) return false;
   }
   return true;
@@ -1340,13 +1573,7 @@ export function canOrderUnit(state: HothState, unitId: string): boolean {
   if (state.phase !== 'order' || state.winner !== null) return false;
   const unit = unitById(state, unitId);
   if (!unit || unit.figures <= 0 || unit.side !== activePlayer(state).side) return false;
-  if (state.orderedIds.includes(unitId)) return false;
-  if (assignmentWorks(state, [...state.orderedIds, unitId])) return true;
-  return Boolean(
-    state.scoutArmed &&
-      UNIT_STATS[unit.kind].unitClass === 'infantry' &&
-      !state.unbuffedIds.includes(unitId)
-  );
+  return !state.orderedIds.includes(unitId) && assignmentWorks(state, [...state.orderedIds, unitId]);
 }
 
 function differentOk(units: FieldUnit[]): boolean {
@@ -1365,7 +1592,6 @@ function differentOk(units: FieldUnit[]): boolean {
 }
 
 export function orderLimit(state: HothState): number {
-  if (state.bareOrder) return 1;
   if (state.phase === 'play' || state.phase === 'choose-section' || state.phase === 'over') return 0;
   const card = pendingDef(state);
   if (!card) return 0;
@@ -1375,7 +1601,8 @@ export function orderLimit(state: HothState): number {
   }, 0);
 }
 
-function cardPlayable(state: HothState, uid: string): boolean {
+/** Whether the card would give an order to somebody. Without that it can still be swapped for a new one. */
+export function cardPlayable(state: HothState, uid: string): boolean {
   const card = cardDef(uid);
   const units = living(state, activePlayer(state).side);
   if (units.length === 0) return false;
@@ -1439,8 +1666,8 @@ export function reachableHexes(state: HothState, unitId: string): ReachHex[] {
   const steep = scenarioOf(state).steepRidges;
   const start = hexKey(unit.col, unit.row);
   const best = new Map<string, number>([[start, 0]]);
-  const queue: { col: number; row: number; steps: number }[] = [
-    { col: unit.col, row: unit.row, steps: 0 },
+  const queue: { col: number; row: number; steps: number; hexes: number }[] = [
+    { col: unit.col, row: unit.row, steps: 0, hexes: 0 },
   ];
   const found = new Map<string, ReachHex>();
   while (queue.length > 0) {
@@ -1466,8 +1693,9 @@ export function reachableHexes(state: HothState, unitId: string): ReachHex[] {
         row: next.row,
         steps,
         rushed: steps > battleSteps || (steps > 0 && stop),
+        hexes: current.hexes + 1,
       });
-      if (!stop) queue.push({ col: next.col, row: next.row, steps });
+      if (!stop) queue.push({ col: next.col, row: next.row, steps, hexes: current.hexes + 1 });
     }
   }
   return [...found.values()];
@@ -1597,7 +1825,8 @@ export function canShootFrom(
 }
 
 function canShootStructure(state: HothState, attacker: FieldUnit, structure: FieldStructure): boolean {
-  if (attacker.pinned) return false;
+  // The shield generators and the ion cannon belong to the Rebellion.
+  if (attacker.pinned || attacker.side === 'rebel') return false;
   const card = bonusCard(state, attacker.id);
   if (card?.noAttack) return false;
   const dist = hexDistance(attacker, structure);
@@ -1610,7 +1839,7 @@ function canShootStructure(state: HothState, attacker: FieldUnit, structure: Fie
 export function attacksRemaining(state: HothState, attackerId: string): number {
   if (state.breakthrough) return 0;
   const card = bonusCard(state, attackerId);
-  const bonus = state.bonusShotId === attackerId ? 1 : 0;
+  const bonus = (state.bonusShotId === attackerId ? 1 : 0) + (state.incursionId === attackerId ? 1 : 0);
   const allowed = 1 + (card?.extraAttacks ?? 0) + (card?.doubleOrder ? 1 : 0) + bonus;
   const taken = state.attacked.filter((id) => id === attackerId).length;
   return Math.max(0, allowed - taken);
@@ -1653,44 +1882,68 @@ function faceHits(face: DieFace, unitClass: UnitClass): boolean {
   return false;
 }
 
-function retreatStep(
-  state: HothState,
-  unit: FieldUnit,
-  from: { col: number; row: number } | null
-): { col: number; row: number } | null {
-  const away = Boolean(from) && scenarioOf(state).retreatFromAttacker;
+type Hex = { col: number; row: number };
+
+/** The hexes one step back from `at`: toward the unit's own side, or away from the attacker if the mission says so. */
+function stepsBack(state: HothState, unit: FieldUnit, at: Hex, from: Hex | null): Hex[] {
   const toward = unit.side === 'empire' ? -1 : 1;
-  const options = hexNeighbors(unit.col, unit.row, boundsOf(state)).filter((hex) => {
+  return hexNeighbors(at.col, at.row, boundsOf(state)).filter((hex) => {
     if (!canRetreatInto(state, unit.kind, hex.col, hex.row)) return false;
     if (occupied(state, hex.col, hex.row, unit.id)) return false;
-    if (away && from) return hexDistance(hex, from) > hexDistance(unit, from);
-    return Math.sign(hex.row - unit.row) === toward;
+    return from ? hexDistance(hex, from) > hexDistance(at, from) : Math.sign(hex.row - at.row) === toward;
   });
-  options.sort((a, b) => {
-    if (away && from) {
-      const gap = hexDistance(b, from) - hexDistance(a, from);
-      if (gap !== 0) return gap;
-    }
-    return Math.abs(a.col - unit.col) - Math.abs(b.col - unit.col);
-  });
-  return options[0] ?? null;
+}
+
+function canGoBack(state: HothState, unit: FieldUnit, at: Hex, steps: number, from: Hex | null): boolean {
+  return steps <= 0 || stepsBack(state, unit, at, from).some((hex) => canGoBack(state, unit, hex, steps - 1, from));
+}
+
+/**
+ * Where the unit may go with its next step back. While a way for all steps is open, a way that ends too early
+ * is not allowed (rulebook p. 7). The first one is what the computer takes.
+ */
+export function retreatHexes(state: HothState): Hex[] {
+  const shot = state.shot;
+  const unit = shot && unitById(state, shot.targetId);
+  if (!shot || !unit || shot.steps <= 0) return [];
+  const { from, steps } = shot;
+  return stepsBack(state, unit, unit, from)
+    .filter((hex) => canGoBack(state, unit, hex, steps - 1, from))
+    .sort((a, b) => {
+      const gap = from ? hexDistance(b, from) - hexDistance(a, from) : 0;
+      return gap || Math.abs(a.col - unit.col) - Math.abs(b.col - unit.col);
+    });
 }
 
 function declareWin(state: HothState, side: Side, reason: string): void {
   if (state.winner !== null) return;
   state.winner = sideIndex(side);
   state.phase = 'over';
-  state.winReason = reason;
+  state.winTold = reason;
+  state.winReason = tell(reason, state.players, null);
 }
 
-function grantMedals(state: HothState, side: Side, amount: number, reason: string): void {
-  if (amount <= 0 || state.winner !== null) return;
+/** Counts medals won, or lost again (`amount` below 0), and ends the battle when there are enough. */
+function countMedals(state: HothState, side: Side, amount: number, why: string): void {
   const player = state.players[sideIndex(side)];
   player.medals += amount;
-  pushLog(state, `${player.name} gains ${amount} medal${amount === 1 ? '' : 's'} (${reason}).`);
-  if (player.medals >= player.medalGoal) {
-    declareWin(state, side, `${player.name} reached ${player.medalGoal} victory medals.`);
+  state.medalLog = [...(state.medalLog ?? []), { side, amount, why }];
+  if (amount > 0) {
+    const goal = player.medalGoal < 99 ? ` of ${player.medalGoal}` : '';
+    pushLog(
+      state,
+      `${who(side)} ${does(side, 'take')} ${amount === 1 ? 'a medal' : `${amount} medals`} (${why}): ${player.medals}${goal}.`
+    );
+    if (player.medals >= player.medalGoal) {
+      declareWin(state, side, `${who(side)} ${does(side, 'have')} ${plural(player.medals, 'medal')}.`);
+    }
+  } else {
+    pushLog(state, `${who(side)} ${does(side, 'lose')} ${amount === -1 ? 'a medal' : `${-amount} medals`} (marked hex left).`);
   }
+}
+
+function grantMedals(state: HothState, side: Side, amount: number, why: string): void {
+  if (amount > 0 && state.winner === null) countMedals(state, side, amount, why);
 }
 
 function holdOccupants(state: HothState): number {
@@ -1712,29 +1965,17 @@ function syncHolds(state: HothState): void {
   if (hold.permanent) {
     if (occupied > 0 && !state.holdClaimed) {
       state.holdClaimed = true;
-      grantMedals(state, hold.side, hold.medals, 'the objective');
+      grantMedals(state, hold.side, hold.medals, 'mission goal reached');
     }
   } else {
     let raw = hold.perHex ? occupied * hold.medals : occupied > 0 ? hold.medals : 0;
     if (hold.cap !== null) raw = Math.min(hold.cap, raw);
     const delta = raw - state.holdCurrent;
     state.holdCurrent = raw;
-    if (delta !== 0) {
-      const player = state.players[sideIndex(hold.side)];
-      player.medals += delta;
-      if (delta > 0) {
-        pushLog(state, `${player.name} holds the objective for ${raw} medal${raw === 1 ? '' : 's'}.`);
-        if (player.medals >= player.medalGoal) {
-          declareWin(state, hold.side, `${player.name} reached ${player.medalGoal} victory medals.`);
-        }
-      } else {
-        pushLog(state, `${player.name} no longer holds every objective medal.`);
-      }
-    }
+    if (delta !== 0) countMedals(state, hold.side, delta, 'marked hex held');
   }
   if (hold.suddenAll && occupied === hold.hexes.length) {
-    const player = state.players[sideIndex(hold.side)];
-    declareWin(state, hold.side, `${player.name} holds every objective hex.`);
+    declareWin(state, hold.side, `${who(hold.side)} ${does(hold.side, 'hold')} all ${hold.hexes.length} marked hexes.`);
   }
 }
 
@@ -1743,79 +1984,143 @@ function checkWipe(state: HothState): void {
   const rebels = living(state, 'rebel').length;
   const empire = living(state, 'empire').length;
   if (rebels === 0 || empire === 0) {
-    const winner = rebels === 0 ? 1 : 0;
-    state.winner = winner;
-    state.phase = 'over';
-    state.winReason = `${state.players[winner].name} cleared the field.`;
+    const side: Side = rebels === 0 ? 'empire' : 'rebel';
+    declareWin(state, side, `No ${side === 'empire' ? 'Rebel' : 'Imperial'} unit is left on the map.`);
   }
 }
 
-function applyDamage(
-  state: HothState,
-  victim: FieldUnit,
-  hits: number,
-  retreatFlags: number,
-  victor: Side,
-  from: { col: number; row: number } | null
-): { eliminated: boolean; retreated: number } {
-  victim.figures -= hits;
-  let flags = retreatFlags;
-  if (
-    victim.figures > 0 &&
-    terrainAt(state, victim.col, victim.row) === 'trench' &&
-    UNIT_STATS[victim.kind].unitClass === 'infantry'
-  ) {
-    flags = Math.max(0, flags - 1);
-  }
-  let retreated = 0;
-  const willRetreat = victim.figures > 0 && flags > 0 && !UNIT_STATS[victim.kind].ignoreRetreat;
-  if (willRetreat && state.officerCarrier === victim.id) {
+function removeUnit(state: HothState, victim: FieldUnit, victor: Side): number {
+  const scenario = scenarioOf(state);
+  const medals = scenario.noKill.includes(victor) ? 0 : victim.medalValue;
+  const kind = victim.kind;
+  const name = UNIT_STATS[kind].name;
+  if (state.officerCarrier === victim.id) {
     state.officerCarrier = null;
     state.officerLeave = false;
   }
-  if (victim.figures > 0 && !UNIT_STATS[victim.kind].ignoreRetreat) {
-    for (let flag = 0; flag < flags && victim.figures > 0; flag += 1) {
-      const step = retreatStep(state, victim, from);
-      if (!step) victim.figures -= 1;
-      else {
-        victim.col = step.col;
-        victim.row = step.row;
-        retreated += 1;
-      }
+  state.units = state.units.filter((unit) => unit.id !== victim.id);
+  grantMedals(state, victor, medals, `${name} destroyed`);
+  if (missionOf(state).respawn && victim.side === 'empire' && kind === 'snowtrooper') {
+    // A loss on the Empire's own turn waits one extra Empire turn.
+    if (activePlayer(state).side === 'empire') state.respawnNext += 1;
+    else state.respawnNow += 1;
+    pushLog(state, 'New Snowtroopers are on their way to the Imperial edge of the map.');
+  }
+  const sudden = scenario.killSudden;
+  if (sudden && sudden.side === victor && sudden.kind === kind) {
+    const bag = state.kills[victor];
+    bag[kind] = (bag[kind] ?? 0) + 1;
+    if ((bag[kind] ?? 0) >= sudden.count) {
+      const what = kind === 'atat' ? 'AT-ATs' : `units of ${name}`;
+      declareWin(state, victor, `${who(victor)} ${does(victor, 'have')} destroyed ${sudden.count} ${what}.`);
     }
   }
+  checkWipe(state);
+  return medals;
+}
+
+/** Turns the dice into losses, and sends the target back as far as nobody has to choose a hex. */
+function settleRoll(
+  state: HothState,
+  shot: OpenShot,
+  hits: number,
+  arrows: number,
+  victor: Side
+): Required<Pick<RollRecord, 'before' | 'after' | 'retreats' | 'lostToRetreat' | 'eliminated' | 'medals'>> {
+  const victim = unitById(state, shot.targetId);
+  if (!victim) throw new Error('The target is gone.');
+  const stats = UNIT_STATS[victim.kind];
+  const before = victim.figures;
+  victim.figures = Math.max(0, before - hits);
+  let flags = victim.figures > 0 && !stats.ignoreRetreat ? arrows : 0;
+  if (stats.unitClass === 'infantry' && terrainAt(state, victim.col, victim.row) === 'trench') flags = Math.max(0, flags - 1);
+  let steps = flags;
+  while (steps > 0 && !canGoBack(state, victim, victim, steps, shot.from)) steps -= 1;
+  const lostToRetreat = Math.min(victim.figures, flags - steps);
+  victim.figures -= lostToRetreat;
   const eliminated = victim.figures <= 0;
-  if (eliminated) {
-    const scenario = scenarioOf(state);
-    const medal = scenario.noKill.includes(victor) ? 0 : victim.medalValue;
-    const name = UNIT_STATS[victim.kind].name;
-    const kind = victim.kind;
-    if (state.officerCarrier === victim.id) {
-      state.officerCarrier = null;
-      state.officerLeave = false;
-    }
-    state.units = state.units.filter((unit) => unit.id !== victim.id);
-    grantMedals(state, victor, medal, name);
-    if (missionOf(state).respawn && victim.side === 'empire' && kind === 'snowtrooper') {
-      // A loss on the Empire's own turn waits one extra Empire turn.
-      if (activePlayer(state).side === 'empire') state.respawnNext += 1;
-      else state.respawnNow += 1;
-      pushLog(state, 'A replacement snowtrooper is marked for the Empire baseline.');
-    }
-    const sudden = scenario.killSudden;
-    if (sudden && sudden.side === victor && sudden.kind === kind) {
-      const bag = state.kills[victor];
-      bag[kind] = (bag[kind] ?? 0) + 1;
-      if ((bag[kind] ?? 0) >= sudden.count) {
-        declareWin(state, victor, `${state.players[sideIndex(victor)].name} destroyed enough ${name}.`);
-      }
-    }
-    checkWipe(state);
+  if (eliminated) steps = 0;
+  if (steps > 0 && state.officerCarrier === victim.id) {
+    state.officerCarrier = null;
+    state.officerLeave = false;
   }
+  state.shot = { ...shot, steps };
+  return { before, after: victim.figures, retreats: steps, lostToRetreat, eliminated, medals: 0 };
+}
+
+/** Everything after the dice: the unit is taken off the map or goes back, and the shot is closed. */
+function finishShot(state: HothState, victor: Side): void {
+  const shot = state.shot;
+  const victim = shot && unitById(state, shot.targetId);
+  if (shot && victim && victim.figures <= 0) {
+    const medals = removeUnit(state, victim, victor);
+    if (state.lastRoll) state.lastRoll.medals = medals;
+  }
+  walkBack(state);
+}
+
+function walkBack(state: HothState): void {
+  const shot = state.shot;
+  if (!shot) return;
+  for (;;) {
+    const unit = unitById(state, shot.targetId);
+    const ways = retreatHexes(state);
+    if (!unit || shot.steps <= 0 || !ways[0]) break;
+    if (ways.length > 1 && !state.players[sideIndex(unit.side)].isAi) {
+      state.phase = 'retreat';
+      return;
+    }
+    unit.col = ways[0].col;
+    unit.row = ways[0].row;
+    shot.steps -= 1;
+  }
+  closeShot(state, shot);
+}
+
+function closeShot(state: HothState, shot: OpenShot): void {
+  state.shot = null;
+  if (state.winner !== null) {
+    state.phase = 'over';
+    state.strike = null;
+    return;
+  }
+  state.phase = shot.resume;
   syncHolds(state);
   checkOfficer(state);
+  if (state.winner !== null) return;
+  if (shot.resume === 'strike') {
+    const plan = state.strike;
+    const side = activePlayer(state).side;
+    if (!plan || plan.targetsLeft <= 0 || !living(state).some((unit) => unit.side !== side && !plan.struck.includes(unit.id))) {
+      finishStrike(state);
+    }
+  } else {
+    const shooter = unitById(state, shot.attackerId);
+    if (
+      shooter?.badge === 'shock' &&
+      !state.breakthroughUsed &&
+      hexDistance(shooter, shot.start) <= 1 &&
+      canEnter(state, shooter.kind, shot.start.col, shot.start.row, false) &&
+      !occupied(state, shot.start.col, shot.start.row, shooter.id)
+    ) {
+      state.breakthrough = { unitId: shooter.id, col: shot.start.col, row: shot.start.row };
+    }
+  }
   syncRidge(state);
-  return { eliminated, retreated };
+}
+
+/** The owner of a unit that is pushed back picks the hex (rulebook p. 7). */
+export function retreatUnit(state: HothState, col: number, row: number): StepResult {
+  if (state.phase !== 'retreat' || !state.shot) return fail('No unit has to go back.');
+  if (!retreatHexes(state).some((hex) => hex.col === col && hex.row === row)) return fail('The unit cannot go back there.');
+  const next = cloneState(state);
+  const unit = unitById(next, state.shot.targetId);
+  if (!unit || !next.shot) return fail('That unit is gone.');
+  unit.col = col;
+  unit.row = row;
+  next.shot.steps -= 1;
+  walkBack(next);
+  return ok(next);
 }
 
 function leaderFor(side: Side, requested: LeaderId | undefined, fallback: LeaderId): LeaderId {
@@ -1964,11 +2269,8 @@ export function createHothGame(options: CreateHothOptions): HothState {
     reconChoices: [],
     desperateId: null,
     combatExpertiseArmed: false,
-    rerollArmed: false,
     routArmed: false,
-    scoutArmed: false,
     specialOrders: false,
-    bareOrder: false,
     fallbackOrder: false,
     strike: null,
     aim: null,
@@ -2005,27 +2307,34 @@ export function createHothGame(options: CreateHothOptions): HothState {
   return state;
 }
 
+/** "Snowtroopers", "the AT-AT". */
+const nameOf = (unit: Pick<FieldUnit, 'kind'>) =>
+  `${isMany(UNIT_STATS[unit.kind].name) ? '' : 'the '}${UNIT_STATS[unit.kind].name}`;
+
+/** "2 × Snowtroopers and the AT-AT". */
 function describeOrders(state: HothState): string {
-  return state.orderedIds
-    .map((id) => unitById(state, id))
-    .filter((unit): unit is FieldUnit => Boolean(unit))
-    .map((unit) => (unit.kind === 'atat' ? 'the AT-AT' : UNIT_STATS[unit.kind].name))
-    .join(', ');
+  const count = new Map<UnitKind, number>();
+  for (const id of state.orderedIds) {
+    const unit = unitById(state, id);
+    if (unit) count.set(unit.kind, (count.get(unit.kind) ?? 0) + 1);
+  }
+  const parts = [...count].map(([kind, n]) => (n > 1 ? `${n} × ${UNIT_STATS[kind].name}` : nameOf({ kind })));
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 function applyHeal(state: HothState): void {
   const card = pendingDef(state);
-  if (!card?.heal || card.heal === 'all-infantry' || state.fallbackOrder || state.bareOrder) return;
+  if (!card?.heal || card.heal === 'all-infantry' || state.fallbackOrder) return;
   for (const id of state.orderedIds) {
     if (state.unbuffedIds.includes(id)) continue;
     const unit = unitById(state, id);
     if (!unit) continue;
-    const max = UNIT_STATS[unit.kind].figures;
+    const max = fullFigures(unit);
     if (card.reducedOnly && unit.figures >= max) continue;
     const before = unit.figures;
     unit.figures = card.heal === 'full' ? max : Math.min(max, unit.figures + 1);
     if (unit.figures !== before) {
-      pushLog(state, `${UNIT_STATS[unit.kind].name} recovers to ${unit.figures} figure${unit.figures === 1 ? '' : 's'}.`);
+      pushLog(state, `${whose(unit.side)} ${UNIT_STATS[unit.kind].name} are back to ${plural(unit.figures, 'figure')}.`);
     }
   }
 }
@@ -2040,19 +2349,41 @@ function fillOrders(state: HothState, card: CardDef): void {
   state.orderedIds = [...new Set(ids)];
   applyHeal(state);
   state.phase = card.noMove ? 'battle' : 'move';
-  pushLog(state, state.orderedIds.length ? `Orders go to ${describeOrders(state)}.` : 'No unit takes the order.');
+  pushLog(state, state.orderedIds.length ? `Orders for ${describeOrders(state)}.` : 'No unit gets an order.');
+}
+
+/**
+ * A card that fits none of the player's units still counts as played (rulebook p. 5): it is discarded, a new one
+ * is drawn, and the turn is over.
+ */
+function swapCard(state: HothState, cardUid: string): StepResult {
+  const next = cloneState(state);
+  const actor = activePlayer(next);
+  actor.hand = actor.hand.filter((uid) => uid !== cardUid);
+  actor.fresh = [];
+  next.pendingCardId = cardUid;
+  announce(
+    next,
+    actor.side,
+    'swap',
+    `${who(actor.side)} ${does(actor.side, 'have')} no unit there and ${does(actor.side, 'swap')} ${cardDef(cardUid).name} for a new card.`,
+    cardUid
+  );
+  endByItself(next);
+  return ok(next);
 }
 
 export function playCommand(state: HothState, cardUid: string): StepResult {
   if (state.winner !== null) return fail('The battle is over.');
-  if (state.phase !== 'play') return fail('Finish the current order before playing another.');
+  if (state.phase !== 'play') return fail('Finish the card you played first.');
   const player = activePlayer(state);
-  if (!player.hand.includes(cardUid)) return fail('That order is not in your hand.');
-  if (!cardPlayable(state, cardUid)) return fail('No unit can carry out that order.');
+  if (!player.hand.includes(cardUid)) return fail('That card is not in your hand.');
+  if (!cardPlayable(state, cardUid)) return swapCard(state, cardUid);
   const def = cardDef(cardUid);
   const next = cloneState(state);
   const actor = next.players[next.active];
   actor.hand = actor.hand.filter((uid) => uid !== cardUid);
+  actor.fresh = [];
   next.pendingCardId = cardUid;
   next.chosenSection = null;
   next.orderedIds = [];
@@ -2062,11 +2393,10 @@ export function playCommand(state: HothState, cardUid: string): StepResult {
   next.relocatedIds = [];
   next.assistedUnitIds = [];
   next.reconChoices = [];
-  next.bareOrder = false;
   next.fallbackOrder = needsFallback(next, def);
   next.aim = null;
   next.aimCard = null;
-  pushLog(next, `${actor.name} plays ${def.name}.`);
+  announce(next, actor.side, 'card', `${who(actor.side)} ${does(actor.side, 'play')} ${def.name}.`, cardUid);
   if (def.fleet) {
     next.phase = 'fleet';
     return ok(next);
@@ -2080,12 +2410,13 @@ export function playCommand(state: HothState, cardUid: string): StepResult {
       ignoreTerrain: def.strike.ignoreTerrain,
       then: def.strike.then,
       struck: [],
+      card: cardUid,
     };
     return ok(next);
   }
   if (next.fallbackOrder) {
     next.phase = 'order';
-    pushLog(next, 'The required unit type is gone. Order 1 unit. The order bonus is skipped.');
+    pushLog(next, 'The card finds none of its units. Any 1 unit may act, without the bonus of the card.');
     return ok(next);
   }
   if (def.heal === 'all-infantry') {
@@ -2099,14 +2430,12 @@ export function playCommand(state: HothState, cardUid: string): StepResult {
       }
     }
     next.assistedUnitIds = healedIds;
-    if (healedIds.length > 0) {
-      pushLog(
-        next,
-        `Assistance adds 1 infantry miniature to ${healedIds.length} damaged infantry unit${healedIds.length === 1 ? '' : 's'}. Order one of them.`
-      );
-    } else {
-      pushLog(next, 'No infantry unit has suffered losses. Order 1 infantry unit.');
-    }
+    pushLog(
+      next,
+      healedIds.length > 0
+        ? `Assistance brings 1 figure back to ${plural(healedIds.length, 'infantry unit')}. One of them may act.`
+        : 'No infantry unit has lost a figure. Any 1 infantry unit may act.'
+    );
     next.phase = 'order';
     return ok(next);
   }
@@ -2133,7 +2462,8 @@ export function chooseSection(state: HothState, section: Section): StepResult {
     slots.some((slot) => slotMatches(next, unit, slot, card))
   );
   if (!match) return fail('No unit of yours matches that section.');
-  pushLog(next, `${activePlayer(next).name} chooses the ${section} section.`);
+  const { side } = activePlayer(next);
+  pushLog(next, `${who(side)} ${does(side, 'choose')} the ${section === 'center' ? 'center' : `${section} side`}.`);
   if (card.slots.every((slot) => slot.all)) fillOrders(next, card);
   else next.phase = 'order';
   return ok(next);
@@ -2156,20 +2486,19 @@ export function toggleOrder(state: HothState, unitId: string): StepResult {
     next.orderedIds = nextIds;
     return ok(next);
   }
-  if (state.scoutArmed && UNIT_STATS[unit.kind].unitClass === 'infantry' && !state.unbuffedIds.includes(unitId)) {
-    const next = cloneState(state);
-    next.orderedIds = nextIds;
-    next.unbuffedIds = [...next.unbuffedIds, unitId];
-    next.scoutArmed = false;
-    pushLog(next, `${UNIT_STATS[unit.kind].name} scouts ahead with no order bonus.`);
-    return ok(next);
-  }
-  return fail('That unit is outside this order.');
+  return fail('This card does not reach that unit.');
 }
+
+/** A support card that strikes can be taken back until its first dice. */
+const supportStrike = (state: HothState): StrikeState | null =>
+  state.phase === 'strike' && state.strike?.card && state.strike.struck.length === 0 && cardDef(state.strike.card).campaign
+    ? state.strike
+    : null;
 
 export function canUndoCommand(state: HothState): boolean {
   if (state.winner !== null) return false;
-  if (!state.pendingCardId || state.bareOrder) return false;
+  if (supportStrike(state)) return true;
+  if (!state.pendingCardId || state.incursionId) return false;
   if (state.phase === 'order' || state.phase === 'choose-section' || state.phase === 'fleet') {
     return true;
   }
@@ -2187,7 +2516,7 @@ export function canUndoCommand(state: HothState): boolean {
     state.attacked.length === 0 &&
     state.shotTargets.length === 0 &&
     state.relocatedIds.length === 0 &&
-    !state.rerollArmed &&
+    !state.desperateId &&
     !state.routArmed &&
     !state.breakthrough &&
     !state.officerLeave
@@ -2195,19 +2524,22 @@ export function canUndoCommand(state: HothState): boolean {
 }
 
 export function undoCommand(state: HothState): StepResult {
-  if (!canUndoCommand(state) || !state.pendingCardId) {
-    return fail('Orders are already locked in.');
-  }
+  if (!canUndoCommand(state)) return fail('This card can no longer be taken back.');
   const next = cloneState(state);
   const actor = next.players[next.active];
-  const uid = next.pendingCardId!;
-  const def = cardDef(uid);
-  if (def.group === 'campaign') {
-    if (!actor.campaign.includes(uid)) actor.campaign.push(uid);
-  } else if (!actor.hand.includes(uid)) {
-    actor.hand.push(uid);
+  const strike = supportStrike(state);
+  if (strike) {
+    actor.campaign.push(strike.card!);
+    next.strike = null;
+    next.phase = strike.then as HothPhase;
+    pushLog(next, `${who(actor.side)} ${does(actor.side, 'take')} ${cardDef(strike.card!).name} back.`);
+    return ok(next);
   }
-  if (actor.side === 'empire' && (next.scoutArmed || next.unbuffedIds.length > 0)) {
+  const uid = next.pendingCardId;
+  if (!uid) return fail('This card can no longer be taken back.');
+  const def = cardDef(uid);
+  if (!actor.hand.includes(uid)) actor.hand.push(uid);
+  if (next.unbuffedIds.length > 0) {
     const scoutUid = 'empire:field-scout:0';
     if (!actor.campaign.includes(scoutUid)) actor.campaign.push(scoutUid);
   }
@@ -2223,38 +2555,40 @@ export function undoCommand(state: HothState): StepResult {
   next.chosenSection = null;
   next.orderedIds = [];
   next.unbuffedIds = [];
-  next.scoutArmed = false;
   next.fallbackOrder = false;
-  next.bareOrder = false;
   next.strike = null;
   next.moved = {};
   next.attacked = [];
   next.shotTargets = [];
   next.relocatedIds = [];
-  pushLog(next, `${actor.name} takes back ${def.name}.`);
+  next.aim = null;
+  next.aimCard = null;
+  pushLog(next, `${who(actor.side)} ${does(actor.side, 'take')} ${def.name} back into the hand.`);
   return ok(next);
 }
 
 export function lockOrders(state: HothState): StepResult {
-  if (state.phase !== 'order') return fail('You are not giving orders.');
-  if (state.orderedIds.length === 0) return fail('Order at least one unit.');
-  if (!assignmentWorks(state, state.orderedIds)) return fail('Those units do not match the order.');
+  if (state.phase !== 'order') return fail('You are not choosing units.');
+  if (state.orderedIds.length === 0) return fail('Choose at least one unit.');
+  if (!assignmentWorks(state, state.orderedIds)) return fail('The card does not reach those units.');
   const next = cloneState(state);
+  next.aim = null;
+  next.aimCard = null;
   applyHeal(next);
   const card = pendingDef(next);
-  const skipMove = Boolean(card?.noMove) && !next.bareOrder && !next.fallbackOrder;
+  const skipMove = Boolean(card?.noMove) && !next.fallbackOrder;
   next.phase = skipMove ? 'battle' : 'move';
-  pushLog(next, `Orders go to ${describeOrders(next)}.`);
+  pushLog(next, `Orders for ${describeOrders(next)}.`);
   return ok(next);
 }
 
 export function moveUnit(state: HothState, unitId: string, col: number, row: number): StepResult {
-  if (state.phase !== 'move' && state.phase !== 'relocate') return fail('Movement is closed.');
-  if (!state.orderedIds.includes(unitId)) return fail('That unit was not ordered.');
+  if (state.phase !== 'move' && state.phase !== 'relocate') return fail('No unit can move now.');
+  if (!state.orderedIds.includes(unitId)) return fail('That unit has no order.');
   if (state.phase === 'relocate') {
-    if (!state.attacked.includes(unitId)) return fail('Only units that attacked may relocate.');
-    if (state.relocatedIds.includes(unitId)) return fail('That unit already shifted.');
-  } else if (state.moved[unitId]) return fail('That unit already moved.');
+    if (!state.attacked.includes(unitId)) return fail('Only units that fired may move now.');
+    if (state.relocatedIds.includes(unitId)) return fail('That unit has moved already.');
+  } else if (!mayMove(state, unitId)) return fail('That unit has moved already.');
   const dest = reachableHexes(state, unitId).find((hex) => hex.col === col && hex.row === row);
   if (!dest) return fail('That hex is out of reach.');
   const next = cloneState(state);
@@ -2266,10 +2600,15 @@ export function moveUnit(state: HothState, unitId: string, col: number, row: num
   if (unit.pinned && terrainAt(next, col, row) !== 'building') unit.pinned = false;
   if (next.phase === 'relocate') next.relocatedIds = [...next.relocatedIds, unitId];
   else next.moved = { ...next.moved, [unitId]: { steps: dest.steps, rushed: dest.rushed } };
+  pushLog(next, `${who(unit.side)} ${does(unit.side, 'move')} ${nameOf(unit)} ${plural(dest.hexes, 'hex', 'hexes')}.`);
   syncHolds(next);
   carryOfficer(next, unit, from);
   return ok(next);
 }
+
+/** Whether the unit has not used its move of the phase `move` yet. With Incursion only that one unit moves again. */
+export const mayMove = (state: HothState, unitId: string): boolean =>
+  state.orderedIds.includes(unitId) && !state.moved[unitId] && (!state.incursionId || state.incursionId === unitId);
 
 function exitHexes(state: HothState): { col: number; row: number }[] {
   const rule = scenarioOf(state).exits;
@@ -2286,7 +2625,7 @@ export function canExit(state: HothState, unitId: string): boolean {
   const rule = scenarioOf(state).exits;
   const unit = unitById(state, unitId);
   if (!rule || !unit || unit.side !== rule.side) return false;
-  if (!state.orderedIds.includes(unitId) || state.moved[unitId]) return false;
+  if (!mayMove(state, unitId)) return false;
   if (moveProfile(state, unit).maxSteps < 1) return false;
   if (rule.infantryOnly && UNIT_STATS[unit.kind].unitClass !== 'infantry') return false;
   return exitHexes(state).some((hex) => hex.col === unit.col && hex.row === unit.row);
@@ -2307,20 +2646,20 @@ export function exitUnit(state: HothState, unitId: string): StepResult {
   next.units = next.units.filter((item) => item.id !== unitId);
   next.exitCount += 1;
   next.orderedIds = next.orderedIds.filter((id) => id !== unitId);
-  grantMedals(next, rule.side, rule.medals, `${name} leaving the map`);
+  pushLog(next, `${who(unit.side)} ${does(unit.side, 'lead')} ${nameOf(unit)} off the map.`);
+  grantMedals(next, rule.side, rule.medals, `${name} off the map`);
   if (rule.sudden !== null && next.exitCount >= rule.sudden) {
-    declareWin(next, rule.side, `${next.players[sideIndex(rule.side)].name} moved enough units off the map.`);
+    declareWin(next, rule.side, `${who(rule.side)} ${does(rule.side, 'have')} led ${rule.sudden} units off the map.`);
   }
   syncHolds(next);
   checkOfficer(next);
   syncRidge(next);
-  pushLog(next, `${name} leaves the map.`);
   return ok(next);
 }
 
 export function takeBreakthrough(state: HothState): StepResult {
   const offer = state.breakthrough;
-  if (!offer || state.phase !== 'battle') return fail('No assault advance is open.');
+  if (!offer || state.phase !== 'battle') return fail('No unit can advance now.');
   const next = cloneState(state);
   const unit = unitById(next, offer.unitId);
   if (!unit) return fail('That unit is gone.');
@@ -2342,12 +2681,12 @@ export function takeBreakthrough(state: HothState): StepResult {
   }
   syncHolds(next);
   carryOfficer(next, unit, from);
-  pushLog(next, `${UNIT_STATS[unit.kind].name} advances into the vacated hex.`);
+  pushLog(next, `${who(unit.side)} ${does(unit.side, 'advance')} ${nameOf(unit)} into the free hex.`);
   return ok(next);
 }
 
 export function skipBreakthrough(state: HothState): StepResult {
-  if (!state.breakthrough) return fail('No assault advance is open.');
+  if (!state.breakthrough) return fail('No unit can advance now.');
   const next = cloneState(state);
   next.breakthrough = null;
   next.breakthroughUsed = true;
@@ -2355,7 +2694,7 @@ export function skipBreakthrough(state: HothState): StepResult {
 }
 
 export function fireIonCannon(state: HothState): StepResult {
-  if (state.phase !== 'play') return fail('Fire the ion cannon before playing an order.');
+  if (state.phase !== 'play') return fail('Fire the ion cannon instead of playing a card.');
   if (state.winner !== null) return fail('The battle is over.');
   const ion = scenarioOf(state).ion;
   if (!ion) return fail('This mission has no ion cannon.');
@@ -2364,8 +2703,8 @@ export function fireIonCannon(state: HothState): StepResult {
   const next = cloneState(state);
   next.ionCharge = 0;
   next.ionFired = true;
-  grantMedals(next, 'rebel', ion.medals, 'the ion cannon');
-  pushLog(next, 'The ion cannon fires.');
+  announce(next, 'rebel', 'ion', `${who('rebel')} ${does('rebel', 'fire')} the ion cannon. A transport gets away.`);
+  grantMedals(next, 'rebel', ion.medals, 'ion cannon fired');
   if (next.winner === null) passTurn(next, false);
   return ok(next);
 }
@@ -2373,209 +2712,257 @@ export function fireIonCannon(state: HothState): StepResult {
 export function lockMovement(state: HothState): StepResult {
   if (state.phase !== 'move') return fail('You are not moving.');
   const next = cloneState(state);
-  const card = pendingDef(next);
   next.phase = 'battle';
-  pushLog(next, card?.noAttack ? 'These units do not attack.' : 'Movement ends. Ordered units may attack.');
+  next.aim = null;
+  next.aimCard = null;
   return ok(next);
 }
 
-function rolledAttack(
-  state: HothState,
-  count: number,
-  retreatsAsBlasts: boolean,
-  unitClass: UnitClass
-): { faces: DieFace[]; hits: number; retreatFlags: number } {
-  const raw = rollFaces(state, count);
-  const faces = retreatsAsBlasts ? raw.map((face) => (face === 'retreat' ? 'blast' : face)) : raw;
-  const hits = faces.filter((face) => faceHits(face, unitClass)).length;
-  const retreatFlags = retreatsAsBlasts ? 0 : faces.filter((face) => face === 'retreat').length;
-  return { faces, hits, retreatFlags };
+/** The faces as they count: with Force Powers a retreat arrow is a blast. */
+const asCounted = (faces: DieFace[], arrowsAreBlasts: boolean): DieFace[] =>
+  arrowsAreBlasts ? faces.map((face) => (face === 'retreat' ? 'blast' : face)) : faces;
+
+/** An E-Web that has not moved rolls the dice that missed once more. */
+function rollMissesAgain(state: HothState, faces: DieFace[], useful: (face: DieFace) => boolean): DieFace[] {
+  const kept = faces.filter(useful);
+  const misses = faces.length - kept.length;
+  if (misses === 0) return faces;
+  pushLog(state, `The E-Web rolls ${misses === 1 ? '1 die' : `${misses} dice`} again.`);
+  return [...kept, ...rollFaces(state, misses)];
 }
 
-function faceIsUseful(face: DieFace, unitClass: UnitClass, retreatsAsBlasts: boolean, structure: boolean): boolean {
-  if (retreatsAsBlasts && face === 'retreat') return true;
-  if (structure) return face === 'blast';
-  if (faceHits(face, unitClass)) return true;
-  return face === 'retreat';
-}
-
-function rerollMisses(
-  state: HothState,
-  rolled: { faces: DieFace[]; hits: number; retreatFlags: number },
-  unitClass: UnitClass,
-  retreatsAsBlasts: boolean,
-  structure: boolean
-): void {
-  let junk = 0;
-  const keep: DieFace[] = [];
-  for (const face of rolled.faces) {
-    if (faceIsUseful(face, unitClass, retreatsAsBlasts, structure)) keep.push(face);
-    else junk += 1;
-  }
-  if (junk === 0) return;
-  const fresh = rollFaces(state, junk);
-  const combined = retreatsAsBlasts ? [...keep, ...fresh].map((face) => (face === 'retreat' ? 'blast' : face)) : [...keep, ...fresh];
-  rolled.faces = combined;
-  rolled.hits = structure
-    ? combined.filter((face) => face === 'blast').length
-    : combined.filter((face) => faceHits(face, unitClass)).length;
-  rolled.retreatFlags = retreatsAsBlasts || structure ? 0 : combined.filter((face) => face === 'retreat').length;
-}
-
-function confirmWalker(
-  state: HothState,
-  rolled: { faces: DieFace[]; hits: number; retreatFlags: number },
-  figures: number
-): void {
-  if (rolled.hits <= 0) return;
-  const confirm = rollFaces(state, rolled.hits);
-  rolled.faces = [...rolled.faces, ...confirm];
-  if (confirm.some((face) => face === 'blast')) {
-    rolled.hits = figures;
-    rolled.retreatFlags = 0;
-    return;
-  }
-  rolled.hits = 0;
-  rolled.retreatFlags = 0;
-}
-
-function scoreStructure(state: HothState, shooter: FieldUnit, structure: FieldStructure): void {
+function scoreStructure(state: HothState, shooter: FieldUnit, structure: FieldStructure): number {
   structure.alive = false;
   const score = scenarioOf(state).structuresScore;
-  if (!score || score.side !== shooter.side) return;
-  const label = structure.kind === 'ion' ? 'the ion cannon' : 'a shield generator';
-  if (score.medals > 0) grantMedals(state, shooter.side, score.medals, label);
+  if (!score || score.side !== shooter.side) return 0;
+  const { side } = shooter;
+  const name = structureName(structure);
+  if (score.medals > 0) grantMedals(state, side, score.medals, `${name} destroyed`);
   if (score.suddenEach) {
-    declareWin(state, shooter.side, `${state.players[sideIndex(shooter.side)].name} destroyed ${label}.`);
+    declareWin(state, side, `${who(side)} ${does(side, 'have')} destroyed the ${name}.`);
   }
   if (score.suddenAll && state.structures.every((item) => !item.alive)) {
-    declareWin(state, shooter.side, `${state.players[sideIndex(shooter.side)].name} destroyed every structure.`);
+    declareWin(state, side, `${who(side)} ${does(side, 'have')} destroyed every ${name}.`);
   }
+  return score.medals;
 }
+
+const structureName = (structure: Pick<FieldStructure, 'kind'>) =>
+  structure.kind === 'ion' ? 'ion cannon' : 'shield generator';
 
 function attackStructure(state: HothState, attackerId: string, structure: FieldStructure): StepResult {
   const next = cloneState(state);
   const shooter = unitById(next, attackerId);
   const target = structureById(next, structure.id);
-  if (!shooter || !target) return fail('That structure is gone.');
-  const card = bonusCard(next, attackerId);
-  const retreatsAsBlasts = Boolean(card?.retreatsAsBlasts);
-  const dist = hexDistance(shooter, target);
-  const count = attackDice(next, shooter, null, dist, terrainAt(next, target.col, target.row));
-  let rolled = rolledAttack(next, count, retreatsAsBlasts, 'special');
-  if (next.rerollArmed) {
-    const second = rolledAttack(next, count, retreatsAsBlasts, 'special');
-    next.rerollArmed = false;
-    if (second.hits > rolled.hits) rolled = second;
-    pushLog(next, 'The attack is rolled twice. The stronger hit count stands.');
-  }
+  if (!shooter || !target) return fail('It is gone already.');
+  const arrowsAreBlasts = Boolean(bonusCard(next, attackerId)?.retreatsAsBlasts);
+  const count = diceFor(next, shooter, target.id);
+  useRout(next, shooter, target.id, count);
+  let faces = asCounted(rollFaces(next, count), arrowsAreBlasts);
   if (shooter.badge === 'eweb' && !next.moved[attackerId]) {
-    rerollMisses(next, rolled, 'special', retreatsAsBlasts, true);
+    faces = asCounted(rollMissesAgain(next, faces, (face) => face === 'blast'), arrowsAreBlasts);
   }
-  if (next.routArmed) next.routArmed = false;
-  const label = target.kind === 'ion' ? 'the ion cannon' : 'a shield generator';
-  const destroyed = rolled.hits > 0;
-  if (destroyed) scoreStructure(next, shooter, target);
-  if (next.bonusShotId === attackerId) next.bonusShotId = null;
-  next.attacked = [...next.attacked, attackerId];
-  next.shotTargets = [...next.shotTargets, target.id];
+  const destroyed = faces.includes('blast');
+  const name = structureName(target);
+  spendAttack(next, attackerId, target.id);
   next.lastRoll = {
     rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId,
     targetId: target.id,
     attackerName: UNIT_STATS[shooter.kind].name,
-    targetName: label,
-    faces: rolled.faces,
+    targetName: `the ${name}`,
+    faces,
     hits: destroyed ? 1 : 0,
     retreats: 0,
     eliminated: destroyed,
+    side: shooter.side,
+    turn: next.turn,
+    attackerKind: shooter.kind,
+    targetKind: target.kind,
+    before: 1,
+    after: destroyed ? 0 : 1,
+    lostToRetreat: 0,
+    medals: 0,
   };
-  pushLog(
-    next,
-    destroyed
-      ? `${UNIT_STATS[shooter.kind].name} rolls ${rolled.faces.join(', ')} and destroys ${label}.`
-      : `${UNIT_STATS[shooter.kind].name} rolls ${rolled.faces.join(', ')} and ${label} still stands.`
-  );
+  pushLog(next, `${firesOn(shooter)} the ${name}: ${destroyed ? 'it is destroyed' : 'it still stands'}.`);
+  if (destroyed) next.lastRoll.medals = scoreStructure(next, shooter, target);
   return ok(next);
 }
 
+/** "Max’s Snowspeeders fire on". */
+const firesOn = (unit: FieldUnit) => {
+  const { name } = UNIT_STATS[unit.kind];
+  return `${whose(unit.side)} ${name} ${isMany(name) ? 'fire' : 'fires'} on`;
+};
+
+function diceFor(state: HothState, shooter: FieldUnit, targetId: string): number {
+  const unit = unitById(state, targetId) ?? null;
+  const target = unit ?? structureById(state, targetId);
+  if (!target) return 0;
+  return attackDice(state, shooter, unit, hexDistance(shooter, target), terrainAt(state, target.col, target.row));
+}
+
+/** Rout is spent by the first attack that it helps. */
+function useRout(state: HothState, shooter: FieldUnit, targetId: string, count: number): void {
+  if (state.routArmed && diceFor({ ...state, routArmed: false }, shooter, targetId) < count) state.routArmed = false;
+}
+
+function spendAttack(state: HothState, attackerId: string, targetId: string): void {
+  if (state.bonusShotId === attackerId) state.bonusShotId = null;
+  state.attacked = [...state.attacked, attackerId];
+  state.shotTargets = [...state.shotTargets, targetId];
+}
+
 export function attackUnit(state: HothState, attackerId: string, targetId: string): StepResult {
-  if (state.phase !== 'battle') return fail('Finish movement before attacking.');
+  if (state.phase !== 'battle') return fail('Units fire after everybody has moved.');
   if (state.winner !== null) return fail('The battle is over.');
-  if (state.breakthrough) return fail('Resolve the close-assault advance first.');
+  if (state.breakthrough) return fail('First decide whether your unit advances.');
   const attacker = unitById(state, attackerId);
-  if (!attacker) return fail('That unit is not on the field.');
+  if (!attacker) return fail('That unit is not on the map.');
   if (!legalTargets(state, attackerId).includes(targetId)) {
-    return fail('That shot is out of range, blocked, or already taken.');
+    return fail('That target is too far away or out of sight, or the unit has fired already.');
   }
   const structure = structureById(state, targetId);
   if (structure) return attackStructure(state, attackerId, structure);
-  const target = unitById(state, targetId);
-  if (!target) return fail('That unit is not on the field.');
   const next = cloneState(state);
   const shooter = unitById(next, attackerId);
   const victim = unitById(next, targetId);
-  if (!shooter || !victim) return fail('That unit is not on the field.');
+  if (!shooter || !victim) return fail('That unit is not on the map.');
   const card = bonusCard(next, attackerId);
-  const retreatsAsBlasts = Boolean(card?.retreatsAsBlasts);
-  const start = { col: victim.col, row: victim.row };
-  const dist = hexDistance(shooter, victim);
-  const count = attackDice(next, shooter, victim, dist, terrainAt(next, victim.col, victim.row));
-  const unitClass = UNIT_STATS[victim.kind].unitClass;
-  let rolled = rolledAttack(next, count, retreatsAsBlasts, unitClass);
-  if (next.rerollArmed) {
-    const second = rolledAttack(next, count, retreatsAsBlasts, unitClass);
-    next.rerollArmed = false;
-    if (second.hits > rolled.hits) rolled = second;
-    pushLog(next, 'The attack is rolled twice. The stronger hit count stands.');
-  }
+  const arrowsAreBlasts = Boolean(card?.retreatsAsBlasts);
+  const { unitClass } = UNIT_STATS[victim.kind];
+  const count = diceFor(next, shooter, targetId);
+  useRout(next, shooter, targetId, count);
+  let faces = asCounted(rollFaces(next, count), arrowsAreBlasts);
   if (shooter.badge === 'eweb' && !next.moved[attackerId]) {
-    rerollMisses(next, rolled, unitClass, retreatsAsBlasts, false);
+    faces = asCounted(
+      rollMissesAgain(next, faces, (face) => faceHits(face, unitClass) || face === 'retreat'),
+      arrowsAreBlasts
+    );
   }
-  if (victim.kind === 'atat') confirmWalker(next, rolled, victim.figures);
-  if (next.routArmed) next.routArmed = false;
-  const damage = applyDamage(next, victim, rolled.hits, rolled.retreatFlags, shooter.side, shooter);
-  const attackerName = UNIT_STATS[shooter.kind].name;
-  const targetName = UNIT_STATS[victim.kind].name;
-  if (next.bonusShotId === attackerId) next.bonusShotId = null;
-  next.attacked = [...next.attacked, attackerId];
-  next.shotTargets = [...next.shotTargets, targetId];
+  spendAttack(next, attackerId, targetId);
+  next.shot = {
+    targetId,
+    attackerId,
+    start: { col: victim.col, row: victim.row },
+    from: scenarioOf(next).retreatFromAttacker ? { col: shooter.col, row: shooter.row } : null,
+    steps: 0,
+    resume: 'battle',
+  };
   next.lastRoll = {
     rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId,
     targetId,
-    attackerName,
-    targetName,
-    faces: rolled.faces,
-    hits: rolled.hits,
-    retreats: damage.retreated,
-    eliminated: damage.eliminated,
+    attackerName: UNIT_STATS[shooter.kind].name,
+    targetName: UNIT_STATS[victim.kind].name,
+    faces,
+    hits: 0,
+    retreats: 0,
+    eliminated: false,
+    side: shooter.side,
+    turn: next.turn,
+    attackerKind: shooter.kind,
+    targetKind: victim.kind,
+    before: victim.figures,
+    after: victim.figures,
   };
-  const faceText = rolled.faces.join(', ');
-  const rollVerb = attackerName.endsWith('s') ? 'roll' : 'rolls';
-  const elimVerb = attackerName.endsWith('s') ? 'eliminate' : 'eliminates';
-  if (damage.eliminated) {
-    pushLog(next, `${attackerName} ${rollVerb} ${faceText} and ${elimVerb} ${targetName}.`);
-  } else {
-    const left = unitById(next, victim.id);
-    const remain = left?.figures ?? 0;
-    pushLog(
-      next,
-      `${attackerName} ${rollVerb} ${faceText} against ${targetName}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}${
-        damage.retreated ? `, retreats ${damage.retreated}` : ''
-      }. ${remain} ${remain === 1 ? 'figure remains' : 'figures remain'}.`
-    );
+  if (mayRollAgain(next) && (!activePlayer(next).isAi || aiRollsAgain(next).length > 0)) {
+    next.lastRoll.open = true;
+    next.phase = 'reroll';
+    return ok(next);
   }
-  if (
-    shooter.badge === 'shock' &&
-    !next.breakthroughUsed &&
-    dist <= 1 &&
-    (damage.eliminated || damage.retreated > 0) &&
-    canEnter(next, shooter.kind, start.col, start.row, false) &&
-    !occupied(next, start.col, start.row, shooter.id)
-  ) {
-    next.breakthrough = { unitId: shooter.id, col: start.col, row: start.row };
+  resolveRoll(next, `${firesOn(shooter)} ${whose(victim.side)} ${UNIT_STATS[victim.kind].name}`);
+  return ok(next);
+}
+
+/** Counts the dice that lie on the table: hits, the second roll against an AT-AT, retreats. */
+function resolveRoll(state: HothState, told: string): void {
+  const roll = state.lastRoll;
+  const shot = state.shot;
+  const victim = shot && unitById(state, shot.targetId);
+  if (!roll || !shot || !victim) return;
+  const side = roll.side ?? activePlayer(state).side;
+  const { unitClass } = UNIT_STATS[victim.kind];
+  const isHit = (face: DieFace) => faceHits(face, unitClass) || (face === 'retreat' && Boolean(roll.arrowsHit));
+  let hits = roll.faces.filter(isHit).length;
+  const arrows = roll.arrowsHit || roll.arrowsOff ? 0 : roll.faces.filter((face) => face === 'retreat').length;
+  let armorHolds = false;
+  if (victim.kind === 'atat' && hits > 0) {
+    // Each hit is rolled once more, and only a blast counts (rulebook p. 8).
+    const second = rollFaces(state, hits);
+    roll.confirmFrom = roll.faces.length;
+    roll.faces = [...roll.faces, ...second];
+    armorHolds = !second.includes('blast');
+    hits = armorHolds ? 0 : victim.figures;
   }
+  const settled = settleRoll(state, shot, hits, arrows, side);
+  Object.assign(roll, settled, { hits, open: undefined });
+  const { after, retreats, lostToRetreat, eliminated } = settled;
+  const parts: string[] = [];
+  if (armorHolds) parts.push('its armor holds');
+  if (hits > 0) parts.push(plural(hits, 'hit'));
+  if (retreats > 0) parts.push(`${plural(retreats, 'hex', 'hexes')} back`);
+  if (lostToRetreat > 0) parts.push(`no way back, ${plural(lostToRetreat, 'figure')} lost`);
+  if (parts.length === 0) parts.push('no hit');
+  const end = eliminated ? ' The unit is destroyed.' : hits > 0 || lostToRetreat > 0 ? ` ${plural(after, 'figure')} left.` : '';
+  pushLog(state, `${told}: ${parts.join(', ')}.${end}`);
+  finishShot(state, side);
+}
+
+/** The printed moment of Let's Finish This: the dice of an attack on a unit are rolled, and one of them could do better. */
+function mayRollAgain(state: HothState): boolean {
+  const roll = state.lastRoll;
+  const victim = state.shot && unitById(state, state.shot.targetId);
+  if (!roll || !victim || state.keepRolls) return false;
+  if (!activePlayer(state).campaign.some((uid) => cardDef(uid).campaign === 'reroll')) return false;
+  const { unitClass } = UNIT_STATS[victim.kind];
+  const hits = roll.faces.filter((face) => faceHits(face, unitClass)).length;
+  return hits < roll.faces.length && (victim.kind === 'atat' || hits < victim.figures);
+}
+
+function rollIsOpen(state: HothState): boolean {
+  return state.phase === 'reroll' && Boolean(state.shot && state.lastRoll?.open);
+}
+
+const openShotTold = (state: HothState): string => {
+  const shooter = unitById(state, state.shot?.attackerId ?? '');
+  const victim = unitById(state, state.shot?.targetId ?? '');
+  return shooter && victim ? `${firesOn(shooter)} ${whose(victim.side)} ${UNIT_STATS[victim.kind].name}` : 'The attack';
+};
+
+/** Let's Finish This: the dice at these places are rolled again. */
+export function rollAgain(state: HothState, dice: number[]): StepResult {
+  if (!rollIsOpen(state) || !state.lastRoll) return fail('There are no dice to roll again.');
+  const count = state.lastRoll.faces.length;
+  const picked = [...new Set(dice)].filter((i) => Number.isInteger(i) && i >= 0 && i < count);
+  if (picked.length === 0) return fail('Tap the dice that you want to roll again.');
+  const uid = activePlayer(state).campaign.find((id) => cardDef(id).campaign === 'reroll');
+  if (!uid) return fail('That support card is used up.');
+  const next = cloneState(state);
+  const { side } = activePlayer(next);
+  spendCampaign(next, uid);
+  const fresh = rollFaces(next, picked.length);
+  const roll = next.lastRoll!;
+  announce(
+    next,
+    side,
+    'support',
+    `${who(side)} ${does(side, 'play')} ${cardDef(uid).name} and ${does(side, 'roll')} ${picked.length === 1 ? '1 die' : `${picked.length} dice`} again.`,
+    uid
+  );
+  const faces = roll.faces.map((face, i) => (picked.includes(i) ? fresh[picked.indexOf(i)]! : face));
+  next.lastRoll = { ...roll, rollId: (roll.rollId ?? 0) + 1, faces, again: picked };
+  resolveRoll(next, openShotTold(state));
+  return ok(next);
+}
+
+/** The roll counts as it is. `restOfTurn`: and nobody asks again in this turn. */
+export function keepRoll(state: HothState, restOfTurn = false): StepResult {
+  if (!rollIsOpen(state) || !state.lastRoll) return fail('There are no dice to keep.');
+  const next = cloneState(state);
+  next.lastRoll = { ...next.lastRoll!, rollId: (state.lastRoll.rollId ?? 0) + 1, again: [] };
+  if (restOfTurn) next.keepRolls = true;
+  resolveRoll(next, openShotTold(state));
   return ok(next);
 }
 
@@ -2590,12 +2977,20 @@ function popDeckCard(state: HothState, player: HothPlayer): string | null {
   return player.deck.pop() ?? null;
 }
 
+/** The card goes to the hand and is marked as new there. */
+function takeCard(player: HothPlayer, uid: string): void {
+  player.hand.push(uid);
+  player.fresh = [...(player.fresh ?? []), uid];
+}
+
 function drawOne(state: HothState, player: HothPlayer): void {
   const drawn = popDeckCard(state, player);
-  if (drawn) player.hand.push(drawn);
+  if (drawn) takeCard(player, drawn);
 }
 
 function clearTurn(state: HothState): void {
+  // A Rout that helped no attack is not used up.
+  if (state.routArmed) activePlayer(state).campaign.push('empire:rout:0');
   state.pendingCardId = null;
   state.chosenSection = null;
   state.orderedIds = [];
@@ -2608,11 +3003,11 @@ function clearTurn(state: HothState): void {
   state.reconChoices = [];
   state.desperateId = null;
   state.combatExpertiseArmed = false;
-  state.rerollArmed = false;
   state.routArmed = false;
-  state.scoutArmed = false;
   state.specialOrders = false;
-  state.bareOrder = false;
+  state.keepRolls = false;
+  state.incursionId = null;
+  state.shot = null;
   state.fallbackOrder = false;
   state.strike = null;
   state.aim = null;
@@ -2633,7 +3028,7 @@ function scoreData(state: HothState): void {
       unit.row === hex.row &&
       UNIT_STATS[unit.kind].unitClass === 'infantry'
   );
-  if (held) grantMedals(state, 'rebel', 1, 'the shuttle wreck');
+  if (held) grantMedals(state, 'rebel', 1, 'data from the shuttle wreck');
 }
 
 function checkOfficer(state: HothState): void {
@@ -2642,7 +3037,7 @@ function checkOfficer(state: HothState): void {
   const rebelThere = living(state, 'rebel').some((unit) => unit.col === hex.col && unit.row === hex.row);
   if (rebelThere) return;
   const empireThere = living(state, 'empire').some((unit) => unit.col === hex.col && unit.row === hex.row);
-  if (empireThere) declareWin(state, 'empire', `${state.players[1].name} takes the officer.`);
+  if (empireThere) declareWin(state, 'empire', `${who('empire')} ${does('empire', 'have')} caught the Rebel officer.`);
 }
 
 function carryOfficer(state: HothState, unit: FieldUnit, from: { col: number; row: number }): void {
@@ -2677,23 +3072,19 @@ function syncRidge(state: HothState): void {
   state.ridgeSide = now;
   if (previous === null) return;
   const player = state.players[sideIndex(previous)];
-  pushLog(state, `${player.name} loses the ridge.`);
-  if (player.hand.length === 0) {
-    pushLog(state, `${player.name} has no order to discard.`);
-    return;
-  }
+  pushLog(state, `${who(previous)} ${does(previous, 'lose')} the ridge.`);
+  if (player.hand.length === 0) return;
   if (player.isAi) {
     const uid = player.hand[player.hand.length - 1];
     if (!uid) return;
     player.hand = player.hand.slice(0, -1);
     player.discard = [...player.discard, uid];
-    pushLog(state, `${player.name} discards ${cardDef(uid).name}.`);
+    pushLog(state, `${who(previous)} ${does(previous, 'discard')} ${cardDef(uid).name}.`);
     return;
   }
   state.ridgeDiscardSide = previous;
   state.resumePhase = state.phase;
   state.phase = 'ridge-discard';
-  pushLog(state, `${player.name} must discard one order.`);
 }
 
 function handoff(state: HothState): void {
@@ -2704,7 +3095,7 @@ function handoff(state: HothState): void {
   state.active = state.active === 0 ? 1 : 0;
   state.turn += 1;
   state.phase = 'play';
-  pushLog(state, `${state.players[state.active].name}'s turn.`);
+  pushLog(state, `${whose(activePlayer(state).side)} turn.`);
   checkWipe(state);
   scoreData(state);
 }
@@ -2765,12 +3156,7 @@ function finishDeploy(state: HothState): void {
   if (!plan || plan.then === 'move') {
     state.phase = 'move';
     state.airUsed = true;
-    pushLog(
-      state,
-      state.orderedIds.length
-        ? 'The snowspeeders are ordered and may move and attack.'
-        : 'No open baseline hex for the snowspeeders.'
-    );
+    if (state.orderedIds.length === 0) pushLog(state, 'There is no free hex for the Snowspeeders.');
     return;
   }
   if (plan.kind === 'respawn') rotateRespawn(state);
@@ -2795,13 +3181,13 @@ export function deployUnit(state: HothState, col: number, row: number): StepResu
   const unit = spawnUnit(next, plan, col, row);
   if (plan.kind === 'air') next.orderedIds = [...next.orderedIds, unit.id];
   plan.remaining -= 1;
-  pushLog(next, `${UNIT_STATS[unit.kind].name} deploys.`);
+  pushLog(next, `${who(unit.side)} ${does(unit.side, 'bring')} in ${nameOf(unit)}.`);
   syncHolds(next);
   syncRidge(next);
   if (next.phase === 'ridge-discard') return ok(next);
   if (plan.remaining <= 0 || legalDeployHexes(next).length === 0) {
     if (plan.remaining > 0) {
-      pushLog(next, `${plan.remaining} unit${plan.remaining === 1 ? '' : 's'} cannot be placed.`);
+      pushLog(next, `There is no free hex for ${plural(plan.remaining, 'more unit')}.`);
       plan.remaining = 0;
     }
     finishDeploy(next);
@@ -2816,9 +3202,9 @@ export function skipDeploy(state: HothState): StepResult {
   const plan = next.deploy;
   if (!plan) return fail('No deployment is open.');
   if (plan.kind === 'atat' && legalDeployHexes(next).length > 0) {
-    pushLog(next, 'The Empire holds the infantry back.');
+    pushLog(next, `${who('empire')} ${does('empire', 'bring')} in no new unit.`);
   } else if (plan.remaining > 0) {
-    pushLog(next, `${plan.remaining} reinforcement${plan.remaining === 1 ? '' : 's'} cannot be placed.`);
+    pushLog(next, `There is no free hex for ${plural(plan.remaining, 'unit')}.`);
   }
   plan.remaining = 0;
   finishDeploy(next);
@@ -2837,8 +3223,9 @@ export function airReady(state: HothState): boolean {
 }
 
 export function callAirSupport(state: HothState): StepResult {
-  if (!airReady(state)) return fail('The air reserve is not ready.');
+  if (!airReady(state)) return fail('The Snowspeeders in reserve are not here yet.');
   const next = cloneState(state);
+  announce(next, 'rebel', 'air', `${who('rebel')} ${does('rebel', 'call')} in the Snowspeeders from the reserve.`);
   next.airUsed = true;
   next.orderedIds = [];
   next.pendingCardId = null;
@@ -2861,7 +3248,6 @@ export function callAirSupport(state: HothState): StepResult {
     return ok(next);
   }
   if (next.deploy) next.deploy.remaining = Math.min(2, room);
-  pushLog(next, 'Snowspeeders deploy on the Rebel baseline.');
   return ok(next);
 }
 
@@ -2870,22 +3256,41 @@ export function canPassForAttrition(state: HothState): boolean {
     state.phase === 'play' &&
     state.winner === null &&
     Boolean(missionOf(state).attrition) &&
-    activePlayer(state).hand.length > 0
+    // With the last card gone there would be nothing to play next time.
+    activePlayer(state).hand.length > 1
   );
 }
 
 export function passForAttrition(state: HothState): StepResult {
-  if (state.phase !== 'play' || state.winner !== null) return fail('Finish the current order first.');
-  if (!missionOf(state).attrition) return fail('This mission has no attrition pass.');
-  if (activePlayer(state).hand.length === 0) return fail('No orders to discard.');
+  if (state.phase !== 'play' || state.winner !== null) return fail('Finish the card you played first.');
+  if (!missionOf(state).attrition) return fail('In this mission nobody can pass.');
+  if (activePlayer(state).hand.length === 0) return fail('There are no cards to discard.');
   const next = cloneState(state);
   const actor = next.players[next.active];
   const count = actor.hand.length;
   actor.discard = [...actor.discard, ...actor.hand];
   actor.hand = [];
+  actor.fresh = [];
   for (let drawn = 0; drawn < count - 1; drawn += 1) drawOne(next, actor);
-  pushLog(next, `${actor.name} discards ${count} orders and draws ${count - 1}.`);
+  const { side } = actor;
+  announce(
+    next,
+    side,
+    'pass',
+    `${who(side)} ${does(side, 'pass')}: ${plural(count, 'card')} out, ${count === 1 ? 'no new one' : `${count - 1} new`} in.`
+  );
   beginPass(next, false);
+  return ok(next);
+}
+
+/** Somebody without a card draws one instead of playing. Losing the ridge again and again can lead there. */
+export function drawInstead(state: HothState): StepResult {
+  if (state.phase !== 'play' || state.winner !== null) return fail('You cannot draw now.');
+  if (activePlayer(state).hand.length > 0) return fail('Play one of your cards.');
+  const next = cloneState(state);
+  const { side } = activePlayer(next);
+  pushLog(next, `${who(side)} ${does(side, 'have')} no card and ${does(side, 'draw')} one.`);
+  beginPass(next, true);
   return ok(next);
 }
 
@@ -2907,7 +3312,7 @@ export function canLeaveOfficer(state: HothState): boolean {
 }
 
 export function leaveOfficer(state: HothState): StepResult {
-  if (!canLeaveOfficer(state)) return fail('No ordered unit is with the officer.');
+  if (!canLeaveOfficer(state)) return fail('None of your units with an order carries the officer.');
   const next = cloneState(state);
   next.officerLeave = true;
   pushLog(next, 'The officer stays on this hex.');
@@ -2934,20 +3339,20 @@ export function evacuateOfficer(state: HothState, unitId: string): StepResult {
   next.officer = null;
   next.officerCarrier = null;
   next.officerLeave = false;
-  pushLog(next, `${UNIT_STATS[unit.kind].name} carries the officer off the map.`);
-  declareWin(next, 'rebel', `${next.players[0].name} carries the officer off the map.`);
+  declareWin(next, 'rebel', `${who('rebel')} ${does('rebel', 'have')} brought the officer to safety.`);
+  pushLog(next, next.winTold!);
   return ok(next);
 }
 
 export function discardRidgeCard(state: HothState, cardUid: string): StepResult {
-  if (state.phase !== 'ridge-discard' || !state.ridgeDiscardSide) return fail('No ridge loss to answer.');
+  if (state.phase !== 'ridge-discard' || !state.ridgeDiscardSide) return fail('Nobody has to give away a card.');
   const index = sideIndex(state.ridgeDiscardSide);
-  if (!state.players[index].hand.includes(cardUid)) return fail('That order is not in the hand that lost the ridge.');
+  if (!state.players[index].hand.includes(cardUid)) return fail('That card is not in the hand of the side that lost the ridge.');
   const next = cloneState(state);
   const actor = next.players[index];
   actor.hand = actor.hand.filter((uid) => uid !== cardUid);
   actor.discard = [...actor.discard, cardUid];
-  pushLog(next, `${actor.name} discards ${cardDef(cardUid).name}.`);
+  pushLog(next, `${who(actor.side)} ${does(actor.side, 'discard')} ${cardDef(cardUid).name}.`);
   next.ridgeDiscardSide = null;
   const resume = next.resumePhase ?? 'play';
   next.resumePhase = null;
@@ -2955,16 +3360,14 @@ export function discardRidgeCard(state: HothState, cardUid: string): StepResult 
   return ok(next);
 }
 
-function openDeploy(state: HothState, plan: DeployPlan, emptyNote: string, readyNote: string): void {
+function openDeploy(state: HothState, plan: DeployPlan, emptyNote: string): void {
   state.deploy = plan;
   state.phase = 'deploy';
   if (legalDeployHexes(state).length === 0) {
     if (emptyNote) pushLog(state, emptyNote);
     if (state.deploy) state.deploy.remaining = 0;
     finishDeploy(state);
-    return;
   }
-  pushLog(state, readyNote);
 }
 
 function beginPass(state: HothState, draw: boolean): void {
@@ -2985,11 +3388,16 @@ function beginPass(state: HothState, draw: boolean): void {
   if (draw) drawOne(state, player);
   if (mission.ridge && state.ridgeSide === player.side) {
     drawOne(state, player);
-    pushLog(state, `${player.name} draws an extra order from the ridge.`);
+    pushLog(state, `${who(player.side)} ${does(player.side, 'draw')} 1 more card for the ridge.`);
   }
   if (player.side === 'rebel' && state.airTokens > 0) {
     state.airTokens -= 1;
-    pushLog(state, `Air reserve: ${state.airTokens} token${state.airTokens === 1 ? '' : 's'} left.`);
+    pushLog(
+      state,
+      state.airTokens === 0
+        ? 'The Snowspeeders of the reserve are ready.'
+        : `The Snowspeeders of the reserve need ${plural(state.airTokens, 'more Rebel turn')}.`
+    );
   }
   clearTurn(state);
   if (player.side === 'empire' && state.respawnNow > 0) {
@@ -3004,8 +3412,7 @@ function beginPass(state: HothState, draw: boolean): void {
         figures: 4,
         medalValue: 1,
       },
-      'No open baseline hex for the replacement infantry.',
-      `Place ${state.respawnNow} replacement snowtrooper${state.respawnNow === 1 ? '' : 's'} on the Empire baseline.`
+      'There is no free hex for the new Snowtroopers.'
     );
     return;
   }
@@ -3021,8 +3428,7 @@ function beginPass(state: HothState, draw: boolean): void {
         figures: 4,
         medalValue: 1,
       },
-      '',
-      'The Empire may deploy one snowtrooper beside an AT-AT.'
+      ''
     );
     return;
   }
@@ -3034,8 +3440,22 @@ function passTurn(state: HothState, draw: boolean): void {
   beginPass(state, draw);
 }
 
+/** The played card goes to the discard pile. Then the player draws, or takes a card back with Special Orders. */
+function closeTurn(state: HothState): void {
+  const recon = Boolean(pendingDef(state)?.reconDraw);
+  if (offerDiscardPick(state) || offerReconDraw(state, recon)) return;
+  passTurn(state, true);
+}
+
+/** The turn is over without another step of the player. This is the moment for Special Orders, so ask for it. */
+function endByItself(state: HothState): void {
+  const player = activePlayer(state);
+  if (!player.isAi && player.campaign.some((uid) => cardDef(uid).campaign === 'special-orders')) state.phase = 'draw';
+  else closeTurn(state);
+}
+
 function offerDiscardPick(state: HothState): boolean {
-  const player = state.players[state.active];
+  const player = activePlayer(state);
   if (state.pendingCardId) {
     const def = cardDef(state.pendingCardId);
     if (def.group !== 'campaign') player.discard.push(state.pendingCardId);
@@ -3043,13 +3463,12 @@ function offerDiscardPick(state: HothState): boolean {
   }
   if (!state.specialOrders || player.discard.length === 0) return false;
   state.phase = 'pick-discard';
-  pushLog(state, `${player.name} chooses one order from the discard pile.`);
   return true;
 }
 
 function offerReconDraw(state: HothState, wasRecon: boolean): boolean {
   if (!wasRecon || state.specialOrders) return false;
-  const player = state.players[state.active];
+  const player = activePlayer(state);
   const drawn: string[] = [];
   const first = popDeckCard(state, player);
   if (first) drawn.push(first);
@@ -3057,84 +3476,72 @@ function offerReconDraw(state: HothState, wasRecon: boolean): boolean {
   if (second) drawn.push(second);
   if (drawn.length === 0) return false;
   if (drawn.length === 1) {
-    player.hand.push(drawn[0]!);
-    passTurn(state, false);
-    return true;
-  }
-  if (player.isAi) {
-    const ranked = [...drawn].sort((a, b) => scoreCard(state, b) - scoreCard(state, a));
-    const keep = ranked[0]!;
-    const drop = ranked[1]!;
-    player.hand.push(keep);
-    player.discard.push(drop);
-    pushLog(state, `${player.name} draws 2 for Recon, keeps ${cardDef(keep).name}, and discards ${cardDef(drop).name}.`);
+    takeCard(player, drawn[0]!);
     passTurn(state, false);
     return true;
   }
   state.reconChoices = drawn;
+  if (player.isAi) {
+    keepReconCard(state, [...drawn].sort((a, b) => scoreCard(state, b) - scoreCard(state, a))[0]!);
+    return true;
+  }
   state.phase = 'pick-recon';
-  pushLog(state, `${player.name} draws 2 Command Cards for Recon.`);
+  pushLog(state, `${who(player.side)} ${does(player.side, 'draw')} 2 cards and ${does(player.side, 'keep')} 1.`);
   return true;
 }
 
+/** Only the player reads which card stays in the hand. */
+function keepReconCard(state: HothState, uid: string): void {
+  const player = activePlayer(state);
+  const dropped = state.reconChoices.filter((other) => other !== uid);
+  takeCard(player, uid);
+  player.discard.push(...dropped);
+  state.reconChoices = [];
+  const t = tag(player.side);
+  const rest = dropped[0] ? ` and ${does(player.side, 'discard')} ${cardDef(dropped[0]).name}` : '';
+  pushLog(state, `${who(player.side)} {${t}:keeps 1 card|keep ${cardDef(uid).name}}${rest}.`);
+  passTurn(state, false);
+}
+
 export function chooseReconCard(state: HothState, cardUid: string): StepResult {
-  if (state.phase !== 'pick-recon') return fail('No Recon draw is pending.');
-  if (!state.reconChoices.includes(cardUid)) return fail('Choose one of the 2 drawn orders.');
+  if (state.phase !== 'pick-recon') return fail('There are no cards to choose from.');
+  if (!state.reconChoices.includes(cardUid)) return fail('Choose one of the 2 new cards.');
   const next = cloneState(state);
-  const actor = next.players[next.active];
-  const dropped = next.reconChoices.filter((uid) => uid !== cardUid);
-  actor.hand.push(cardUid);
-  actor.discard.push(...dropped);
-  next.reconChoices = [];
-  pushLog(
-    next,
-    `${actor.name} keeps ${cardDef(cardUid).name}${dropped[0] ? ` and discards ${cardDef(dropped[0]).name}` : ''}.`
-  );
-  passTurn(next, false);
+  keepReconCard(next, cardUid);
   return ok(next);
 }
 
 export function endTurn(state: HothState): StepResult {
-  if (state.phase !== 'battle' && state.phase !== 'relocate') {
-    return fail('Resolve attacks, or pass, before ending the turn.');
+  if (state.phase !== 'battle' && state.phase !== 'relocate' && state.phase !== 'draw') {
+    return fail('Finish your moves and your attacks first.');
   }
   if (state.winner !== null) return ok(state);
   const next = cloneState(state);
-  if (next.breakthrough) {
-    next.breakthrough = null;
-    next.breakthroughUsed = true;
-  }
+  next.breakthrough = null;
+  next.aim = null;
+  next.aimCard = null;
   const card = pendingDef(next);
-  if (
-    next.phase === 'battle' &&
-    card?.moveAfterAttack &&
-    !next.bareOrder &&
-    !next.fallbackOrder &&
-    next.attacked.length > 0
-  ) {
+  if (next.phase === 'battle' && card?.moveAfterAttack && !next.fallbackOrder && next.attacked.length > 0) {
     next.phase = 'relocate';
-    pushLog(next, 'Ordered units that attacked may each move 1 hex.');
     return ok(next);
   }
-  const wasRecon = Boolean(card?.reconDraw && !next.bareOrder);
-  if (offerDiscardPick(next)) return ok(next);
-  if (offerReconDraw(next, wasRecon)) return ok(next);
-  passTurn(next, true);
+  closeTurn(next);
   return ok(next);
 }
 
 export function confirmFleet(state: HothState, discardUids: string[]): StepResult {
-  if (state.phase !== 'fleet') return fail('No fleet order is in play.');
-  if (discardUids.length > 3) return fail('Discard at most three orders.');
-  if (new Set(discardUids).size !== discardUids.length) return fail('Choose each order once.');
+  if (state.phase !== 'fleet') return fail('You cannot swap cards now.');
+  if (discardUids.length > 3) return fail('Choose at most 3 cards.');
+  if (new Set(discardUids).size !== discardUids.length) return fail('Choose each card once.');
   const next = cloneState(state);
   const player = next.players[next.active];
   for (const uid of discardUids) {
-    if (!player.hand.includes(uid)) return fail('That order is not in your hand.');
+    if (!player.hand.includes(uid)) return fail('That card is not in your hand.');
   }
   const dropping = new Set(discardUids);
   player.hand = player.hand.filter((uid) => !dropping.has(uid));
   player.discard.push(...discardUids);
+  player.fresh = [];
   const drawCount = discardUids.length + 1;
   for (let i = 0; i < drawCount; i += 1) drawOne(next, player);
   if (next.pendingCardId && cardDef(next.pendingCardId).group !== 'campaign') {
@@ -3143,95 +3550,88 @@ export function confirmFleet(state: HothState, discardUids: string[]): StepResul
   next.pendingCardId = null;
   next.fallbackOrder = false;
   next.phase = 'play';
-  pushLog(next, `${player.name} discards ${discardUids.length} and draws ${drawCount}. Play another order.`);
+  const { side } = player;
+  pushLog(
+    next,
+    `${who(side)} ${does(side, 'discard')} ${plural(discardUids.length, 'card')}, ${does(side, 'draw')} ${drawCount} and ${does(side, 'play')} another card.`
+  );
   return ok(next);
 }
 
 function finishStrike(state: HothState): void {
   const then = state.strike?.then ?? 'end';
   state.strike = null;
-  if (state.winner !== null) {
-    state.phase = 'over';
-    return;
-  }
-  if (then === 'play' || then === 'move' || then === 'battle') {
-    if (then === 'play') state.pendingCardId = null;
-    state.phase = then;
-    pushLog(
-      state,
-      then === 'play' ? 'The strike is over. Play an order.' : 'Air Support complete. Continue your turn.'
-    );
-    return;
-  }
-  if (offerDiscardPick(state)) return;
-  passTurn(state, true);
+  if (state.winner !== null) state.phase = 'over';
+  else if (then === 'end') endByItself(state);
+  else state.phase = then;
+}
+
+/** A card that rolls dice by itself: Air Support, Orbital Strike, Final Assault. */
+function rollForCard(
+  state: HothState,
+  uid: string,
+  dice: number,
+  victim: FieldUnit,
+  resume: OpenShot['resume'],
+  arrows: Pick<RollRecord, 'arrowsHit' | 'arrowsOff'>
+): void {
+  const { side } = activePlayer(state);
+  const { name } = cardDef(uid);
+  state.shot = {
+    targetId: victim.id,
+    attackerId: 'card',
+    start: { col: victim.col, row: victim.row },
+    from: null,
+    steps: 0,
+    resume,
+  };
+  state.lastRoll = {
+    rollId: (state.lastRoll?.rollId ?? 0) + 1,
+    attackerId: 'card',
+    targetId: victim.id,
+    attackerName: name,
+    targetName: UNIT_STATS[victim.kind].name,
+    faces: rollFaces(state, dice),
+    hits: 0,
+    retreats: 0,
+    eliminated: false,
+    side,
+    turn: state.turn,
+    targetKind: victim.kind,
+    before: victim.figures,
+    after: victim.figures,
+    card: uid,
+    ...arrows,
+  };
+  resolveRoll(state, `${whose(side)} ${name} ${name.endsWith('s') ? 'strike' : 'strikes'} ${whose(victim.side)} ${UNIT_STATS[victim.kind].name}`);
 }
 
 export function resolveStrike(state: HothState, targetId: string): StepResult {
-  if (state.phase !== 'strike' || !state.strike) return fail('No strike is pending.');
+  if (state.phase !== 'strike' || !state.strike) return fail('There is nothing to aim now.');
   if (state.winner !== null) return fail('The battle is over.');
   const target = unitById(state, targetId);
   if (!target || target.side === activePlayer(state).side) return fail('Choose an enemy unit.');
-  if (state.strike.struck.includes(targetId)) return fail('That unit was already struck.');
+  if (state.strike.struck.includes(targetId)) return fail('This card has fired on that unit already.');
   const next = cloneState(state);
   const victim = unitById(next, targetId);
   const plan = next.strike;
-  if (!victim || !plan) return fail('That unit is not on the field.');
-  const faces = rollFaces(next, plan.dice);
-  const unitClass = UNIT_STATS[victim.kind].unitClass;
-  const rolled = { faces: [...faces], hits: 0, retreatFlags: 0 };
-  for (const face of faces) {
-    if (plan.retreatHits && face === 'retreat') rolled.hits += 1;
-    else if (faceHits(face, unitClass)) rolled.hits += 1;
-    else if (face === 'retreat') rolled.retreatFlags += 1;
-  }
-  if (victim.kind === 'atat') confirmWalker(next, rolled, victim.figures);
-  const damage = applyDamage(
-    next,
-    victim,
-    rolled.hits,
-    plan.retreatHits ? 0 : rolled.retreatFlags,
-    activePlayer(next).side,
-    null
-  );
-  const targetName = UNIT_STATS[victim.kind].name;
+  const uid = plan?.card ?? next.pendingCardId;
+  if (!victim || !plan || !uid) return fail('That unit is not on the map.');
   plan.struck = [...plan.struck, targetId];
   plan.targetsLeft -= 1;
-  next.lastRoll = {
-    rollId: (next.lastRoll?.rollId ?? 0) + 1,
-    attackerId: 'strike',
-    targetId,
-    attackerName: next.pendingCardId ? cardDef(next.pendingCardId).name : 'Air Support',
-    targetName,
-    faces: rolled.faces,
-    hits: rolled.hits,
-    retreats: damage.retreated,
-    eliminated: damage.eliminated,
-  };
-  pushLog(
-    next,
-    `${next.lastRoll.attackerName} rolls ${rolled.faces.join(', ')} against ${targetName}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}.`
-  );
-  if (next.winner !== null) {
-    next.phase = 'over';
-    next.strike = null;
-    return ok(next);
-  }
-  const enemies = living(next).filter((unit) => unit.side !== activePlayer(next).side);
-  const unfinished = enemies.filter((unit) => !plan.struck.includes(unit.id));
-  if (plan.targetsLeft <= 0 || unfinished.length === 0) finishStrike(next);
+  rollForCard(next, uid, plan.dice, victim, 'strike', { arrowsHit: plan.retreatHits });
   return ok(next);
 }
 
 export function takeDiscard(state: HothState, cardUid: string): StepResult {
-  if (state.phase !== 'pick-discard') return fail('You are not taking from the discard pile.');
+  if (state.phase !== 'pick-discard') return fail('You cannot take a card back now.');
   const player = activePlayer(state);
-  if (!player.discard.includes(cardUid)) return fail('That order is not in the discard pile.');
+  if (!player.discard.includes(cardUid)) return fail('That card is not in your discard pile.');
   const next = cloneState(state);
   const actor = next.players[next.active];
   actor.discard = actor.discard.filter((uid) => uid !== cardUid);
-  actor.hand.push(cardUid);
-  pushLog(next, `${actor.name} takes ${cardDef(cardUid).name} from the discard pile.`);
+  takeCard(actor, cardUid);
+  pushLog(next, `${who(actor.side)} ${does(actor.side, 'take')} ${cardDef(cardUid).name} from the discard pile.`);
   passTurn(next, false);
   return ok(next);
 }
@@ -3241,8 +3641,109 @@ function spendCampaign(state: HothState, uid: string): void {
   player.campaign = player.campaign.filter((id) => id !== uid);
 }
 
+const isInfantry = (unit: FieldUnit) => UNIT_STATS[unit.kind].unitClass === 'infantry';
+
+/** The units that a support card can be used for right now. */
+export function supportUnits(state: HothState, aim: CampaignAim): string[] {
+  const own = living(state, activePlayer(state).side);
+  const ordered = own.filter((unit) => state.orderedIds.includes(unit.id));
+  const { phase } = state;
+  const pick = (units: FieldUnit[]) => units.map((unit) => unit.id);
+  switch (aim) {
+    case 'reserve':
+      return phase === 'play' ? pick(own.filter((unit) => unit.figures < fullFigures(unit))) : [];
+    case 'desperate':
+      if (phase !== 'battle' && (phase !== 'move' || pendingDef(state)?.noAttack)) return [];
+      return pick(
+        ordered.filter(
+          (unit) =>
+            isInfantry(unit) &&
+            unit.figures === 1 &&
+            (phase === 'battle' ? legalTargets(state, unit.id).length > 0 : !state.moved[unit.id]?.rushed)
+        )
+      );
+    case 'scout':
+      if (state.unbuffedIds.length > 0 || state.orderedIds.length === 0 || state.incursionId) return [];
+      if (phase !== 'order' && (phase !== 'move' || Object.keys(state.moved).length > 0)) return [];
+      return pick(own.filter((unit) => isInfantry(unit) && !state.orderedIds.includes(unit.id)));
+    case 'incursion':
+      if (phase !== 'battle' || state.breakthrough) return [];
+      return pick(ordered.filter((unit) => isInfantry(unit) && state.attacked.includes(unit.id)));
+  }
+}
+
+/** An enemy that had to go back in this turn, for Final Assault. */
+function chased(state: HothState): FieldUnit | undefined {
+  const roll = state.lastRoll;
+  const { side } = activePlayer(state);
+  if (!roll || roll.retreats <= 0 || roll.side !== side || roll.turn !== state.turn) return undefined;
+  const unit = unitById(state, roll.targetId);
+  return unit && unit.side !== side ? unit : undefined;
+}
+
+/** Why a support card cannot be played right now, in plain words. Null if it can. */
+export function supportBlock(state: HothState, uid: string): string | null {
+  if (state.winner !== null) return 'The battle is over.';
+  const player = activePlayer(state);
+  const kind = cardDef(uid).campaign;
+  if (!kind || !player.campaign.includes(uid)) return 'This support card is used up.';
+  if (state.aim) return 'First choose the unit for the support card you have just played.';
+  const { phase } = state;
+  const ordered = state.orderedIds.flatMap((id) => unitById(state, id) ?? []);
+  switch (kind) {
+    case 'reserve':
+      if (phase !== 'play') return 'Only before you play a command card.';
+      return supportUnits(state, 'reserve').length > 0 ? null : 'None of your units has lost a figure.';
+    case 'air-support':
+      return phase === 'play' ||
+        phase === 'choose-section' ||
+        phase === 'order' ||
+        phase === 'move' ||
+        (phase === 'battle' && !state.breakthrough) ||
+        phase === 'relocate' ||
+        phase === 'draw' ||
+        phase === 'fleet'
+        ? null
+        : 'Finish the step you are in first.';
+    case 'combat-experience': {
+      const near = ordered.some((unit) =>
+        legalTargets(state, unit.id).some((id) => {
+          const target = unitById(state, id) ?? structureById(state, id);
+          return target && hexDistance(unit, target) <= 1;
+        })
+      );
+      return near ? null : 'Only while you attack, with a target right next to one of your units.';
+    }
+    case 'rout': {
+      const armed = { ...state, routArmed: true };
+      const helps = ordered.some((unit) =>
+        legalTargets(armed, unit.id).some((id) => diceFor(armed, unit, id) > diceFor(state, unit, id))
+      );
+      return helps && !state.routArmed ? null : 'Only while you attack, with a target that its ground protects.';
+    }
+    case 'reroll':
+      return 'You are asked after each attack of one of your units.';
+    case 'desperate':
+      return supportUnits(state, 'desperate').length > 0
+        ? null
+        : 'Only after your orders, for infantry with 1 figure left that can still fire.';
+    case 'scout':
+      return supportUnits(state, 'scout').length > 0
+        ? null
+        : 'Only right after you chose your units, for an infantry unit without an order.';
+    case 'incursion':
+      return supportUnits(state, 'incursion').length > 0 ? null : 'Only after one of your infantry units has fired.';
+    case 'final-assault':
+      return phase === 'battle' && chased(state) ? null : 'Only right after an enemy unit had to go back.';
+    case 'special-orders':
+      return phase === 'relocate' || phase === 'draw' || (phase === 'battle' && !state.breakthrough)
+        ? null
+        : 'Only at the end of your turn, instead of drawing a card.';
+  }
+}
+
 export function cancelAim(state: HothState): StepResult {
-  if (!state.aim) return fail('No campaign choice is pending.');
+  if (!state.aim) return fail('There is no unit to choose.');
   const next = cloneState(state);
   next.aim = null;
   next.aimCard = null;
@@ -3250,162 +3751,92 @@ export function cancelAim(state: HothState): StepResult {
 }
 
 export function chooseAimTarget(state: HothState, unitId: string): StepResult {
-  if (!state.aim || !state.aimCard) return fail('No campaign choice is pending.');
-  const unit = unitById(state, unitId);
-  if (!unit || unit.side !== activePlayer(state).side) return fail('Choose one of your units.');
-  if (!activePlayer(state).campaign.includes(state.aimCard)) return fail('That campaign card is spent.');
-  if (state.aim === 'desperate') {
-    if (UNIT_STATS[unit.kind].unitClass !== 'infantry' || unit.figures !== 1) {
-      return fail('Choose an infantry unit with 1 figure left.');
-    }
-    if ((state.phase === 'move' || state.phase === 'battle') && !state.orderedIds.includes(unitId)) {
-      return fail('Choose an ordered infantry unit with 1 figure left.');
-    }
-  }
+  if (!state.aim || !state.aimCard) return fail('There is no unit to choose.');
+  if (!activePlayer(state).campaign.includes(state.aimCard)) return fail('This support card is used up.');
+  if (!supportUnits(state, state.aim).includes(unitId)) return fail('The support card does not work for that unit.');
   const next = cloneState(state);
   const chosen = unitById(next, unitId);
+  const uid = state.aimCard;
   if (!chosen) return fail('That unit is gone.');
-  spendCampaign(next, state.aimCard);
-  if (next.aim === 'reserve') {
-    chosen.figures = UNIT_STATS[chosen.kind].figures;
-    pushLog(next, `${UNIT_STATS[chosen.kind].name} is restored to ${chosen.figures} figures.`);
-  } else {
+  spendCampaign(next, uid);
+  const name = UNIT_STATS[chosen.kind].name;
+  let what: string;
+  if (state.aim === 'reserve') {
+    chosen.figures = fullFigures(chosen);
+    what = `${name} are back to ${plural(chosen.figures, 'figure')}`;
+  } else if (state.aim === 'desperate') {
     next.desperateId = unitId;
-    pushLog(next, `${UNIT_STATS[chosen.kind].name} stands with 2 extra dice this turn.`);
+    what = `${name} with 1 figure attack with 2 more dice`;
+  } else if (state.aim === 'scout') {
+    next.orderedIds = [...next.orderedIds, unitId];
+    next.unbuffedIds = [...next.unbuffedIds, unitId];
+    what = `1 more ${name} unit gets an order`;
+  } else {
+    const { [unitId]: _before, ...moved } = next.moved;
+    next.moved = moved;
+    next.incursionId = unitId;
+    next.phase = 'move';
+    what = `${name} move and attack again`;
   }
   next.aim = null;
   next.aimCard = null;
+  sayPlayed(next, uid, what);
   return ok(next);
 }
 
-export function playCampaign(state: HothState, cardUid: string): StepResult {
-  if (state.winner !== null) return fail('The battle is over.');
-  const player = activePlayer(state);
-  if (!player.campaign.includes(cardUid)) return fail('That campaign card is spent.');
-  const def = cardDef(cardUid);
-  if (def.group !== 'campaign' || !def.campaign) return fail('That is not a campaign card.');
-  if (state.aim) return fail('Choose the unit for the campaign card already in play.');
-  const kind = def.campaign;
+function sayPlayed(state: HothState, uid: string, what: string): void {
+  const { side } = activePlayer(state);
+  const name = cardDef(uid).name.replace(/!$/, '');
+  announce(state, side, 'support', `${who(side)} ${does(side, 'play')} ${name}: ${what}.`, uid);
+}
 
-  if (kind === 'combat-experience') {
-    if (state.phase !== 'move' && state.phase !== 'battle') {
-      return fail('Play Combat Expertise before rolling your dice.');
-    }
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.combatExpertiseArmed = true;
-    pushLog(next, `${player.name} plays ${def.name}: +1 die on close combat attacks this turn.`);
-    return ok(next);
-  }
-  if (kind === 'air-support') {
-    if (state.phase !== 'play' && state.phase !== 'move' && state.phase !== 'battle') {
-      return fail('Play Air Support during your turn.');
-    }
-    if (!living(state).some((unit) => unit.side !== player.side)) return fail('No enemy is left to strike.');
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    if (state.phase === 'play') next.pendingCardId = cardUid;
-    next.phase = 'strike';
-    next.strike = { dice: 2, targetsLeft: 1, retreatHits: false, ignoreTerrain: true, then: state.phase, struck: [] };
-    pushLog(next, `${player.name} calls air support.`);
-    return ok(next);
-  }
-  if (kind === 'reroll') {
-    if (state.phase !== 'battle' && state.phase !== 'move') return fail('Arm this before an attack.');
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.rerollArmed = true;
-    pushLog(next, "The next attack will be rolled twice.");
-    return ok(next);
-  }
-  if (kind === 'reserve') {
-    if (state.phase !== 'play') return fail('Play this before your order.');
-    const next = cloneState(state);
-    next.aim = 'reserve';
-    next.aimCard = cardUid;
-    return ok(next);
-  }
-  if (kind === 'desperate') {
-    if (state.phase !== 'play' && state.phase !== 'move' && state.phase !== 'battle') {
-      return fail('Play Desperate Stand during your turn.');
-    }
-    const next = cloneState(state);
-    next.aim = 'desperate';
-    next.aimCard = cardUid;
-    return ok(next);
-  }
-  if (kind === 'special-orders') {
-    if (state.phase !== 'play') return fail('Play this before your order.');
-    if (player.discard.length === 0) return fail('The discard pile is empty.');
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.specialOrders = true;
-    pushLog(next, `${player.name} will draw from the discard pile this turn.`);
-    return ok(next);
-  }
-  if (kind === 'incursion') {
-    if (state.phase !== 'battle') return fail('Use this after your attacks, before the turn ends.');
-    if (!living(state, player.side).some((unit) => UNIT_STATS[unit.kind].unitClass === 'infantry')) {
-      return fail('No infantry unit can take the extra activation.');
-    }
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.bareOrder = true;
-    next.orderedIds = [];
-    next.moved = {};
-    next.attacked = [];
-    next.shotTargets = [];
-    next.relocatedIds = [];
-    next.breakthrough = null;
-    next.phase = 'order';
-    pushLog(next, 'One infantry unit takes another activation with no order bonus.');
-    return ok(next);
-  }
-  if (kind === 'scout') {
-    if (state.phase !== 'order') return fail('Use this while choosing units.');
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.scoutArmed = true;
-    pushLog(next, 'One extra infantry unit may be ordered with no bonus.');
-    return ok(next);
-  }
-  if (kind === 'rout') {
-    if (state.phase !== 'battle') return fail('Arm this before an attack.');
-    const next = cloneState(state);
-    spendCampaign(next, cardUid);
-    next.routArmed = true;
-    pushLog(next, 'The next attack ignores terrain.');
-    return ok(next);
-  }
-  if (state.phase !== 'battle') return fail('Use this when an enemy has just retreated.');
-  if (!state.lastRoll || state.lastRoll.retreats <= 0) return fail('No enemy retreated.');
-  const victim = unitById(state, state.lastRoll.targetId);
-  if (!victim || victim.figures <= 0) return fail('That unit is gone.');
+const AIMS: Partial<Record<NonNullable<CardDef['campaign']>, CampaignAim>> = {
+  reserve: 'reserve',
+  desperate: 'desperate',
+  scout: 'scout',
+  incursion: 'incursion',
+};
+
+export function playCampaign(state: HothState, cardUid: string): StepResult {
+  const blocked = supportBlock(state, cardUid);
+  if (blocked) return fail(blocked);
+  const kind = cardDef(cardUid).campaign!;
   const next = cloneState(state);
-  const target = unitById(next, victim.id);
-  if (!target) return fail('That unit is gone.');
+  const aim = AIMS[kind];
+  if (aim) {
+    next.aim = aim;
+    next.aimCard = cardUid;
+    return ok(next);
+  }
   spendCampaign(next, cardUid);
-  const faces = rollFaces(next, 2);
-  const unitClass = UNIT_STATS[target.kind].unitClass;
-  const rolled = {
-    faces: [...faces],
-    hits: faces.filter((face) => faceHits(face, unitClass)).length,
-    retreatFlags: 0,
-  };
-  if (target.kind === 'atat') confirmWalker(next, rolled, target.figures);
-  const damage = applyDamage(next, target, rolled.hits, 0, player.side, null);
-  next.lastRoll = {
-    rollId: (next.lastRoll?.rollId ?? 0) + 1,
-    attackerId: 'final-assault',
-    targetId: victim.id,
-    attackerName: 'Final Assault',
-    targetName: UNIT_STATS[target.kind].name,
-    faces: rolled.faces,
-    hits: rolled.hits,
-    retreats: damage.retreated,
-    eliminated: damage.eliminated,
-  };
-  pushLog(next, `Final Assault rolls ${rolled.faces.join(', ')}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}.`);
+  if (kind === 'combat-experience') {
+    next.combatExpertiseArmed = true;
+    sayPlayed(next, cardUid, '1 more die in every close attack of this turn');
+  } else if (kind === 'rout') {
+    next.routArmed = true;
+    sayPlayed(next, cardUid, 'the ground does not protect the next target');
+  } else if (kind === 'air-support') {
+    next.strike = {
+      dice: 2,
+      targetsLeft: 1,
+      retreatHits: false,
+      ignoreTerrain: true,
+      then: state.phase as StrikeState['then'],
+      struck: [],
+      card: cardUid,
+    };
+    next.phase = 'strike';
+    sayPlayed(next, cardUid, '2 dice against any enemy unit');
+  } else if (kind === 'special-orders') {
+    next.specialOrders = true;
+    sayPlayed(next, cardUid, 'a card from the discard pile instead of a new one');
+    return endTurn(next);
+  } else if (kind === 'final-assault') {
+    const target = chased(next);
+    if (!target) return fail('That unit is gone.');
+    sayPlayed(next, cardUid, `2 more dice against ${whose(target.side)} ${UNIT_STATS[target.kind].name}`);
+    rollForCard(next, cardUid, 2, target, 'battle', { arrowsOff: true });
+  }
   return ok(next);
 }
 
@@ -3416,12 +3847,17 @@ function nearestEnemy(state: HothState, unit: FieldUnit, col: number, row: numbe
 }
 
 function positionScore(state: HothState, unit: FieldUnit, col: number, row: number, rushed: boolean): number {
-  if (!rushed) {
-    const shots = living(state).filter((enemy) => canShootFrom(state, unit, col, row, enemy));
-    if (shots.length > 0) {
-      const best = Math.min(...shots.map((enemy) => enemy.figures * 8 - enemy.medalValue * 6));
-      return 180 - best;
-    }
+  const goals = unit.side === 'empire' ? state.structures.filter((item) => item.alive) : [];
+  if (!rushed && goals.some((goal) => canShootStructure(state, { ...unit, col, row }, goal))) return 190;
+  const shots = rushed ? [] : living(state).filter((enemy) => canShootFrom(state, unit, col, row, enemy));
+  if (goals.length > 0 && scenarioOf(state).noKill.includes(unit.side)) {
+    // Only the structures count here, so get closer to them, and fire on the way.
+    const way = Math.min(...goals.map((goal) => hexDistance({ col, row }, goal)));
+    return 100 - 10 * way + (shots.length > 0 ? 9 : 0);
+  }
+  if (shots.length > 0) {
+    const best = Math.min(...shots.map((enemy) => enemy.figures * 8 - enemy.medalValue * 6));
+    return 180 - best;
   }
   return 30 - nearestEnemy(state, unit, col, row);
 }
@@ -3452,7 +3888,7 @@ function scoreCard(state: HothState, uid: string): number {
       return Math.max(best, count);
     }, 0);
   }
-  const view = { ...state, fallbackOrder: false, bareOrder: false };
+  const view = { ...state, fallbackOrder: false };
   const slots = effectiveSlots(view, card);
   const count = units.filter((unit) => slots.some((slot) => slotMatches(view, unit, slot, card))).length;
   return count + (card.extraDie ?? 0) + (card.closeCombatDie ?? 0);
@@ -3468,15 +3904,6 @@ function bestSection(state: HothState): Section {
   }
   if (counts.center >= counts.left && counts.center >= counts.right) return 'center';
   return counts.left >= counts.right ? 'left' : 'right';
-}
-
-function noOrdersLeft(state: HothState): HothState {
-  const next = cloneState(state);
-  const other: 0 | 1 = next.active === 0 ? 1 : 0;
-  next.winner = other;
-  next.phase = 'over';
-  next.winReason = `${next.players[next.active].name} cannot issue an order.`;
-  return next;
 }
 
 function aiStrikeTarget(state: HothState): string | null {
@@ -3497,206 +3924,240 @@ function targetRank(state: HothState, id: string): number {
   return 9;
 }
 
-export function takeAiTurn(state: HothState): HothState {
+/** The computer's best shot: the weakest target that is worth the most. */
+function bestShot(state: HothState): { unitId: string; targetId: string } | null {
+  let best: { unitId: string; targetId: string; rank: number } | null = null;
+  for (const unitId of state.orderedIds) {
+    for (const targetId of legalTargets(state, unitId)) {
+      const rank = targetRank(state, targetId);
+      if (!best || rank < best.rank) best = { unitId, targetId, rank };
+    }
+  }
+  return best;
+}
+
+/** Let's Finish This: the dice that the computer would roll again, if that is worth the card. */
+function aiRollsAgain(state: HothState): number[] {
+  const roll = state.lastRoll;
+  const victim = state.shot && unitById(state, state.shot.targetId);
+  if (!roll || !victim) return [];
+  const { unitClass } = UNIT_STATS[victim.kind];
+  const misses = roll.faces.flatMap((face, i) => (faceHits(face, unitClass) ? [] : [i]));
+  const need = victim.kind === 'atat' ? 1 : victim.figures - (roll.faces.length - misses.length);
+  return victim.medalValue > 0 && misses.length >= 2 && need <= misses.length ? misses : [];
+}
+
+const done = (result: StepResult): HothState | null => (result.ok ? result.state : null);
+
+/** A support card, if it clearly helps the computer right now. */
+function aiSupport(state: HothState): HothState | null {
+  const use = (kind: NonNullable<CardDef['campaign']>, unitId?: string): HothState | null => {
+    const uid = activePlayer(state).campaign.find((id) => cardDef(id).campaign === kind);
+    const played = uid ? done(playCampaign(state, uid)) : null;
+    return played && unitId ? done(chooseAimTarget(played, unitId)) : played;
+  };
+  const unitsFor = (aim: CampaignAim) => supportUnits(state, aim).flatMap((id) => unitById(state, id) ?? []);
+  if (state.phase === 'play') {
+    const hurt = unitsFor('reserve').find((unit) => unit.medalValue > 0 && fullFigures(unit) - unit.figures >= 2);
+    return hurt ? use('reserve', hurt.id) : null;
+  }
+  if (state.phase === 'move') {
+    const extra = unitsFor('scout').find((unit) => {
+      const moved = bestDestination(state, unit.id);
+      return living(state).some((enemy) => canShootFrom(state, unit, moved?.col ?? unit.col, moved?.row ?? unit.row, enemy));
+    });
+    return extra ? use('scout', extra.id) : null;
+  }
+  if (state.phase !== 'battle') return null;
+  const chasedUnit = chased(state);
+  if (chasedUnit && chasedUnit.figures <= 2 && chasedUnit.medalValue > 0) {
+    const shot = use('final-assault');
+    if (shot) return shot;
+  }
+  const last = living(state).find(
+    (unit) => unit.side !== activePlayer(state).side && unit.figures === 1 && unit.kind !== 'atat' && unit.medalValue > 0
+  );
+  const shot = bestShot(state);
+  if (!shot) {
+    const strike = last ? use('air-support') : null;
+    if (strike) return strike;
+    const again = unitsFor('incursion').find((unit) =>
+      living(state).some((enemy) => canShootFrom(state, unit, unit.col, unit.row, enemy))
+    );
+    if (again) return use('incursion', again.id);
+    const pile = [...activePlayer(state).discard, ...(state.pendingCardId ? [state.pendingCardId] : [])];
+    return pile.some((uid) => scoreCard(state, uid) >= 5) ? use('special-orders') : null;
+  }
+  const desperate = supportUnits(state, 'desperate')[0];
+  if (desperate) return use('desperate', desperate);
+  const shooter = unitById(state, shot.unitId);
+  const target = unitById(state, shot.targetId) ?? structureById(state, shot.targetId);
+  if (!shooter || !target) return null;
+  if (diceFor({ ...state, routArmed: true }, shooter, target.id) >= diceFor(state, shooter, target.id) + 2) return use('rout');
+  return hexDistance(shooter, target) <= 1 ? use('combat-experience') : null;
+}
+
+/** What the computer does next with the phase it is in. Null if a rule stood in the way. */
+function aiChoice(state: HothState): HothState | null {
+  const actor = activePlayer(state);
+  if (state.aim) return done(cancelAim(state));
+  switch (state.phase) {
+    case 'play': {
+      const ion = scenarioOf(state).ion;
+      if (ion && actor.side === 'rebel' && state.ionCharge >= ion.need) return done(fireIonCannon(state));
+      if (airReady(state)) return done(callAirSupport(state));
+      const support = aiSupport(state);
+      if (support) return support;
+      const best = playableCardIds(state).sort((a, b) => scoreCard(state, b) - scoreCard(state, a))[0];
+      if (best) return done(playCommand(state, best));
+      if (canPassForAttrition(state) && actor.hand.length > 3) return done(passForAttrition(state));
+      return done(actor.hand[0] ? playCommand(state, actor.hand[0]) : drawInstead(state));
+    }
+    case 'choose-section':
+      return done(chooseSection(state, bestSection(state)));
+    case 'order': {
+      let next = state;
+      const near = (unit: FieldUnit) => nearestEnemy(state, unit, unit.col, unit.row);
+      for (const unit of living(state, actor.side).sort((a, b) => near(a) - near(b))) {
+        if (canOrderUnit(next, unit.id)) next = done(toggleOrder(next, unit.id)) ?? next;
+      }
+      return done(lockOrders(next));
+    }
+    case 'move': {
+      const support = Object.keys(state.moved).length === 0 ? aiSupport(state) : null;
+      if (support) return support;
+      for (const id of state.orderedIds) {
+        if (canEvacuate(state, id)) return done(evacuateOfficer(state, id));
+        if (canExit(state, id)) return done(exitUnit(state, id));
+        const dest = mayMove(state, id) ? bestDestination(state, id) : null;
+        const moved = dest && done(moveUnit(state, id, dest.col, dest.row));
+        if (moved) return moved;
+      }
+      // Nobody is left to move, so the first attack belongs to the same step.
+      const ready = done(lockMovement(state));
+      return ready && aiChoice(ready);
+    }
+    case 'battle': {
+      if (state.breakthrough) return done(takeBreakthrough(state)) ?? done(skipBreakthrough(state));
+      const support = aiSupport(state);
+      if (support) return support;
+      const shot = bestShot(state);
+      return done(shot ? attackUnit(state, shot.unitId, shot.targetId) : endTurn(state));
+    }
+    case 'reroll': {
+      const dice = aiRollsAgain(state);
+      return done(dice.length > 0 ? rollAgain(state, dice) : keepRoll(state));
+    }
+    case 'retreat': {
+      const hex = retreatHexes(state)[0];
+      return hex ? done(retreatUnit(state, hex.col, hex.row)) : null;
+    }
+    case 'relocate':
+      for (const id of state.orderedIds) {
+        if (!state.attacked.includes(id) || state.relocatedIds.includes(id)) continue;
+        const dest = bestDestination(state, id);
+        const moved = dest && done(moveUnit(state, id, dest.col, dest.row));
+        if (moved) return moved;
+      }
+      return done(endTurn(state));
+    case 'draw':
+      return done(endTurn(state));
+    case 'strike': {
+      const target = aiStrikeTarget(state);
+      return target ? done(resolveStrike(state, target)) : null;
+    }
+    case 'fleet':
+      return done(confirmFleet(state, []));
+    case 'deploy': {
+      const hex = legalDeployHexes(state)[0];
+      return done(hex ? deployUnit(state, hex.col, hex.row) : skipDeploy(state));
+    }
+    case 'ridge-discard': {
+      const hand = state.players[seatToAct(state)].hand;
+      return done(discardRidgeCard(state, hand[hand.length - 1] ?? ''));
+    }
+    case 'pick-recon':
+      return done(
+        chooseReconCard(state, [...state.reconChoices].sort((a, b) => scoreCard(state, b) - scoreCard(state, a))[0] ?? '')
+      );
+    case 'pick-discard':
+      return done(takeDiscard(state, [...actor.discard].sort((a, b) => scoreCard(state, b) - scoreCard(state, a))[0] ?? ''));
+    default:
+      return null;
+  }
+}
+
+/**
+ * One step that the table can see, for the seat that has to decide now: a card, the orders, one move, one attack,
+ * the end of the turn. It also answers what comes up in the other player's turn.
+ */
+export function takeAiStep(state: HothState): HothState {
   if (state.phase === 'over' || state.winner !== null) return state;
+  const next = aiChoice(state);
+  if (next) return next;
+  // A rule stood in the way. End the turn instead of standing still.
+  const forced = cloneState(state);
+  forced.strike = null;
+  forced.breakthrough = null;
+  forced.ridgeDiscardSide = null;
+  forced.resumePhase = null;
+  forced.deploy = null;
+  beginPass(forced, true);
+  return forced;
+}
+
+/** A whole turn at once, for tests and simulations. It stops where a person has to decide. */
+export function takeAiTurn(state: HothState): HothState {
   const seat = state.active;
   let next = state;
-  for (let guard = 0; guard < 16; guard += 1) {
-    if (next.winner !== null || next.phase === 'over' || next.active !== seat) return next;
-    if (next.phase === 'play') {
-      const ion = scenarioOf(next).ion;
-      const actor = activePlayer(next);
-      if (ion && actor.side === 'rebel' && next.ionCharge >= ion.need && actor.medals + ion.medals >= actor.medalGoal) {
-        const fired = fireIonCannon(next);
-        if (fired.ok) {
-          next = fired.state;
-          continue;
-        }
-      }
-      if (airReady(next)) {
-        const called = callAirSupport(next);
-        if (!called.ok) return next;
-        next = called.state;
-        continue;
-      }
-      const cards = playableCardIds(next).sort((a, b) => scoreCard(next, b) - scoreCard(next, a));
-      if (!cards[0]) {
-        if (missionOf(next).attrition && activePlayer(next).hand.length > 1) {
-          const passed = passForAttrition(next);
-          if (!passed.ok) return noOrdersLeft(next);
-          next = passed.state;
-          continue;
-        }
-        return noOrdersLeft(next);
-      }
-      const played = playCommand(next, cards[0]);
-      if (!played.ok) return noOrdersLeft(next);
-      next = played.state;
-      continue;
-    }
-    if (next.phase === 'deploy') {
-      const hexes = legalDeployHexes(next);
-      if (hexes.length === 0) {
-        const skipped = skipDeploy(next);
-        if (!skipped.ok) return next;
-        next = skipped.state;
-        continue;
-      }
-      const placed = deployUnit(next, hexes[0].col, hexes[0].row);
-      if (!placed.ok) {
-        const skipped = skipDeploy(next);
-        if (!skipped.ok) return next;
-        next = skipped.state;
-        continue;
-      }
-      next = placed.state;
-      continue;
-    }
-    if (next.phase === 'ridge-discard') {
-      const side = next.ridgeDiscardSide;
-      if (!side) return next;
-      const player = next.players[sideIndex(side)];
-      if (!player.isAi) return next;
-      const uid = player.hand[player.hand.length - 1];
-      if (!uid) return next;
-      const dropped = discardRidgeCard(next, uid);
-      if (!dropped.ok) return next;
-      next = dropped.state;
-      continue;
-    }
-    if (next.phase === 'fleet') {
-      const confirmed = confirmFleet(next, []);
-      if (!confirmed.ok) return noOrdersLeft(next);
-      next = confirmed.state;
-      continue;
-    }
-    if (next.phase === 'strike') {
-      const target = aiStrikeTarget(next);
-      if (!target) {
-        const forced = cloneState(next);
-        finishStrike(forced);
-        next = forced;
-        continue;
-      }
-      const shot = resolveStrike(next, target);
-      if (!shot.ok) return next;
-      next = shot.state;
-      continue;
-    }
-    if (next.phase === 'choose-section') {
-      const chosen = chooseSection(next, bestSection(next));
-      if (!chosen.ok) return noOrdersLeft(next);
-      next = chosen.state;
-      continue;
-    }
-    if (next.phase === 'order') {
-      const ranked = living(next, activePlayer(next).side).sort(
-        (a, b) => nearestEnemy(next, a, a.col, a.row) - nearestEnemy(next, b, b.col, b.row)
-      );
-      for (const unit of ranked) {
-        const toggled = toggleOrder(next, unit.id);
-        if (toggled.ok) next = toggled.state;
-      }
-      const locked = lockOrders(next);
-      if (!locked.ok) return noOrdersLeft(next);
-      next = locked.state;
-      continue;
-    }
-    if (next.phase === 'move') {
-      for (const id of [...next.orderedIds]) {
-        if (canEvacuate(next, id)) {
-          const carried = evacuateOfficer(next, id);
-          if (carried.ok) {
-            next = carried.state;
-            if (next.winner !== null || next.phase === 'over') return next;
-            continue;
-          }
-        }
-        if (canExit(next, id)) {
-          const left = exitUnit(next, id);
-          if (left.ok) {
-            next = left.state;
-            continue;
-          }
-        }
-        const dest = bestDestination(next, id);
-        if (!dest) continue;
-        const moved = moveUnit(next, id, dest.col, dest.row);
-        if (moved.ok) next = moved.state;
-      }
-      const locked = lockMovement(next);
-      if (!locked.ok) return next;
-      next = locked.state;
-      continue;
-    }
-    if (next.phase === 'battle') {
-      let progressed = true;
-      while (progressed && next.phase === 'battle' && next.winner === null) {
-        progressed = false;
-        if (next.breakthrough) {
-          const taken = takeBreakthrough(next);
-          if (taken.ok) {
-            next = taken.state;
-            progressed = true;
-            continue;
-          }
-          const skipped = skipBreakthrough(next);
-          if (skipped.ok) next = skipped.state;
-          continue;
-        }
-        for (const id of [...next.orderedIds]) {
-          if (next.phase !== 'battle' || attacksRemaining(next, id) <= 0) continue;
-          const targets = legalTargets(next, id).sort((a, b) => targetRank(next, a) - targetRank(next, b));
-          const target = targets[0];
-          if (!target) continue;
-          const shot = attackUnit(next, id, target);
-          if (shot.ok) {
-            next = shot.state;
-            progressed = true;
-            if (next.phase === 'over' || next.winner !== null) return next;
-          }
-        }
-      }
-      if (next.winner !== null) return next;
-      const ended = endTurn(next);
-      if (!ended.ok) return next;
-      next = ended.state;
-      continue;
-    }
-    if (next.phase === 'relocate') {
-      for (const id of [...next.orderedIds]) {
-        if (!next.attacked.includes(id) || next.relocatedIds.includes(id)) continue;
-        const dest = bestDestination(next, id);
-        if (!dest) continue;
-        const moved = moveUnit(next, id, dest.col, dest.row);
-        if (moved.ok) next = moved.state;
-      }
-      const ended = endTurn(next);
-      if (!ended.ok) return next;
-      next = ended.state;
-      continue;
-    }
-    if (next.phase === 'pick-recon') {
-      const ranked = [...next.reconChoices].sort((a, b) => scoreCard(next, b) - scoreCard(next, a));
-      const choice = ranked[0];
-      if (!choice) return next;
-      const picked = chooseReconCard(next, choice);
-      if (!picked.ok) return next;
-      next = picked.state;
-      continue;
-    }
-    if (next.phase === 'pick-discard') {
-      const pile = activePlayer(next).discard;
-      const choice = pile[pile.length - 1];
-      if (!choice) return next;
-      const taken = takeDiscard(next, choice);
-      if (!taken.ok) return next;
-      next = taken.state;
-      continue;
-    }
-    return next;
+  for (let step = 0; step < 400 && next.winner === null && next.active === seat; step += 1) {
+    const decides = seatToAct(next);
+    if (decides !== seat && !next.players[decides].isAi) return next;
+    next = takeAiStep(next);
   }
   return next;
+}
+
+/**
+ * The computer plays for somebody who is gone, or gives the seat back. That works at any time, also in the middle
+ * of a decision.
+ */
+export function setStandIn(state: HothState, playerId: string, on: boolean): StepResult {
+  const seat = state.players.findIndex((player) => player.id === playerId);
+  if (seat < 0 || state.winner !== null) return fail('That seat cannot change now.');
+  const player = state.players[seat]!;
+  if (on ? player.isAi : !player.standIn) return ok(state);
+  const next = cloneState(state);
+  const actor = next.players[seat]!;
+  actor.isAi = on;
+  actor.standIn = on;
+  if (seatToAct(next) === seat) {
+    next.aim = null;
+    next.aimCard = null;
+  }
+  pushLog(next, on ? `The computer plays for ${who(player.side)} now.` : `${who(player.side)} ${does(player.side, 'are')} back.`);
+  return ok(next);
+}
+
+/** A person takes over a seat that the computer has played. */
+export function takeOverSeat(state: HothState, playerId: string, name: string): StepResult {
+  const seat = state.players.findIndex((player) => player.id === playerId);
+  if (seat < 0 || !state.players[seat]!.isAi) return fail('The computer does not play that seat.');
+  const next = cloneState(state);
+  const actor = next.players[seat]!;
+  const other = next.players[seat === 0 ? 1 : 0].name;
+  const wanted = name.trim() || (actor.side === 'rebel' ? 'Rebel Alliance' : 'Galactic Empire');
+  const before = actor.name;
+  actor.name = wanted.toLowerCase() === other.toLowerCase() ? `${wanted} 2` : wanted;
+  actor.isAi = false;
+  actor.standIn = false;
+  next.setup = {
+    ...next.setup,
+    aiSide: 'none',
+    ...(actor.side === 'rebel' ? { rebelName: actor.name } : { empireName: actor.name }),
+  };
+  pushLog(next, `${who(actor.side)} ${does(actor.side, 'play')} for ${before} now.`);
+  return ok(next);
 }
 
 export function rematch(state: HothState): HothState {

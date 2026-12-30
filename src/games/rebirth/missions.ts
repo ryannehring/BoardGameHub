@@ -1,53 +1,56 @@
 import { mapById } from './maps';
 import type {
+  HexDef,
   IrelandMissionDef,
+  MapId,
   RebirthState,
   ScotlandMissionDef,
+  SettlementSize,
   TileKind,
 } from './types';
 
 export const SCOTLAND_MISSIONS: ScotlandMissionDef[] = [
-  { id: 'sc-cath-bonus', title: 'Cathedral Bonus', points: 3, description: '3 bonus points.', copies: 7 },
-  { id: 'sc-glasgow-cath', title: 'Glasgow Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Glasgow Cathedral.', copies: 1 },
-  { id: 'sc-edinburgh-castle', title: 'Edinburgh Castle', points: 5, description: 'Occupy the most spaces adjacent to Edinburgh Castle.', copies: 1 },
-  { id: 'sc-aberdeen-castle', title: 'Aberdeen Castle', points: 5, description: 'Occupy the most spaces adjacent to Aberdeen Castle.', copies: 1 },
-  { id: 'sc-perth-cath', title: 'Perth Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Perth Cathedral.', copies: 1 },
-  { id: 'sc-eilean-donan', title: 'Eilean Donan Castle', points: 5, description: 'Occupy the most spaces adjacent to Eilean Donan Castle.', copies: 1 },
-  { id: 'sc-edinburgh-cath', title: 'Edinburgh Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Edinburgh Cathedral.', copies: 1 },
-  { id: 'sc-most-ports', title: 'Most Ports', points: 5, description: 'Occupy the most Port spaces.', copies: 1 },
-  { id: 'sc-english-border', title: 'The English Border', points: 5, description: 'Occupy the most English Border spaces.', copies: 1 },
-  { id: 'sc-most-castles', title: 'Most Castles', points: 5, description: 'Control the most Castles on the board.', copies: 1 },
-  { id: 'sc-blair-castle', title: 'Blair Castle', points: 5, description: 'Occupy the most spaces adjacent to Blair Castle.', copies: 1 },
-  { id: 'sc-dumfries-cath', title: 'Dumfries Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Dumfries Cathedral.', copies: 1 },
-  { id: 'sc-invergarry-castle', title: 'Invergarry Castle', points: 5, description: 'Occupy the most spaces adjacent to Invergarry Castle.', copies: 1 },
-  { id: 'sc-longest-coast', title: 'Longest Coastline', points: 5, description: 'Occupy the longest sequence of contiguous coastline spaces.', copies: 1 },
-  { id: 'sc-medium-presence', title: 'Medium Settlements Presence', points: 5, description: 'Have the most Medium Settlements where you occupy at least 1 space.', copies: 1 },
-  { id: 'sc-most-energy', title: 'Most Energy Farms', points: 5, description: 'Have the most Energy Farm clusters of 3 or more Tiles.', copies: 1 },
-  { id: 'sc-inveraray-castle', title: 'Inveraray Castle', points: 5, description: 'Occupy the most spaces adjacent to Inveraray Castle.', copies: 1 },
-  { id: 'sc-most-food', title: 'Most Food Farms', points: 5, description: 'Have the most Food Farm clusters of 3 or more Tiles.', copies: 1 },
-  { id: 'sc-inverness-cath', title: 'Inverness Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Inverness Cathedral.', copies: 1 },
-  { id: 'sc-small-own', title: 'Small Settlements Ownership', points: 5, description: 'Occupy the most Small Settlements.', copies: 1 },
-  { id: 'sc-largest-energy', title: 'Largest Energy Farm', points: 5, description: 'Have the largest Energy Farm cluster.', copies: 1 },
-  { id: 'sc-large-presence', title: 'Large Settlements Presence', points: 5, description: 'Have the most Large Settlements where you occupy at least 1 space.', copies: 1 },
-  { id: 'sc-most-caths', title: 'Most Cathedrals', points: 5, description: 'Have the most Cathedrals on the board.', copies: 1 },
-  { id: 'sc-oban-cath', title: 'Oban Cathedral', points: 5, description: 'Occupy the most spaces adjacent to Oban Cathedral.', copies: 1 },
-  { id: 'sc-largest-food', title: 'Largest Food Farm', points: 5, description: 'Have the largest Food Farm cluster.', copies: 1 },
-  { id: 'sc-medium-own', title: 'Medium Settlements Ownership', points: 5, description: 'Fully occupy the most Medium Settlements.', copies: 1 },
+  { id: 'sc-cath-bonus', title: 'Cathedral Bonus', points: 3, description: 'Nothing to do for it: 3 points for you.', copies: 7 },
+  { id: 'sc-glasgow-cath', title: 'Glasgow Cathedral', points: 5, description: 'Have the most tiles next to Glasgow Cathedral.', copies: 1 },
+  { id: 'sc-edinburgh-castle', title: 'Edinburgh Castle', points: 5, description: 'Have the most tiles next to Edinburgh Castle.', copies: 1 },
+  { id: 'sc-aberdeen-castle', title: 'Aberdeen Castle', points: 5, description: 'Have the most tiles next to Aberdeen Castle.', copies: 1 },
+  { id: 'sc-perth-cath', title: 'Perth Cathedral', points: 5, description: 'Have the most tiles next to Perth Cathedral.', copies: 1 },
+  { id: 'sc-eilean-donan', title: 'Eilean Donan Castle', points: 5, description: 'Have the most tiles next to Eilean Donan Castle.', copies: 1 },
+  { id: 'sc-edinburgh-cath', title: 'Edinburgh Cathedral', points: 5, description: 'Have the most tiles next to Edinburgh Cathedral.', copies: 1 },
+  { id: 'sc-most-ports', title: 'Most Ports', points: 5, description: 'Have the most tiles on ports, the spaces with +1.', copies: 1 },
+  { id: 'sc-english-border', title: 'The English Border', points: 5, description: 'Have the most tiles on the spaces along the border to England.', copies: 1 },
+  { id: 'sc-most-castles', title: 'Most Castles', points: 5, description: 'Hold the most castles.', copies: 1 },
+  { id: 'sc-blair-castle', title: 'Blair Castle', points: 5, description: 'Have the most tiles next to Blair Castle.', copies: 1 },
+  { id: 'sc-dumfries-cath', title: 'Dumfries Cathedral', points: 5, description: 'Have the most tiles next to Dumfries Cathedral.', copies: 1 },
+  { id: 'sc-invergarry-castle', title: 'Invergarry Castle', points: 5, description: 'Have the most tiles next to Invergarry Castle.', copies: 1 },
+  { id: 'sc-longest-coast', title: 'Longest Coastline', points: 5, description: 'Have the longest row of connected tiles along the coast.', copies: 1 },
+  { id: 'sc-medium-presence', title: 'Medium Settlements Presence', points: 5, description: 'Have a tile in the most settlements with two spaces.', copies: 1 },
+  { id: 'sc-most-energy', title: 'Most Energy Farms', points: 5, description: 'Have the most groups of 3 or more connected Energy tiles.', copies: 1 },
+  { id: 'sc-inveraray-castle', title: 'Inveraray Castle', points: 5, description: 'Have the most tiles next to Inveraray Castle.', copies: 1 },
+  { id: 'sc-most-food', title: 'Most Food Farms', points: 5, description: 'Have the most groups of 3 or more connected Food tiles.', copies: 1 },
+  { id: 'sc-inverness-cath', title: 'Inverness Cathedral', points: 5, description: 'Have the most tiles next to Inverness Cathedral.', copies: 1 },
+  { id: 'sc-small-own', title: 'Small Settlements Ownership', points: 5, description: 'Have the most tiles on single house spaces.', copies: 1 },
+  { id: 'sc-largest-energy', title: 'Largest Energy Farm', points: 5, description: 'Have the largest group of connected Energy tiles.', copies: 1 },
+  { id: 'sc-large-presence', title: 'Large Settlements Presence', points: 5, description: 'Have a tile in the most settlements with three spaces.', copies: 1 },
+  { id: 'sc-most-caths', title: 'Most Cathedrals', points: 5, description: 'Have been at the most cathedrals.', copies: 1 },
+  { id: 'sc-oban-cath', title: 'Oban Cathedral', points: 5, description: 'Have the most tiles next to Oban Cathedral.', copies: 1 },
+  { id: 'sc-largest-food', title: 'Largest Food Farm', points: 5, description: 'Have the largest group of connected Food tiles.', copies: 1 },
+  { id: 'sc-medium-own', title: 'Medium Settlements Ownership', points: 5, description: 'Have the most settlements with two spaces all to yourself.', copies: 1 },
 ];
 
 export const IRELAND_MISSIONS: IrelandMissionDef[] = [
-  { id: 'ir-2-energy3', title: '2 Energy Clusters (3+)', firstPoints: 8, laterPoints: 5, description: 'Have 2 clusters of Energy Farms containing 3 or more Tiles each.' },
-  { id: 'ir-2-food3', title: '2 Food Clusters (3+)', firstPoints: 8, laterPoints: 5, description: 'Have 2 clusters of Food Farms containing 3 or more Tiles each.' },
-  { id: 'ir-3-small', title: '3 Small Settlements', firstPoints: 6, laterPoints: 4, description: 'Occupy 3 Small Settlements.' },
-  { id: 'ir-2-med-full', title: '2 Full Medium Settlements', firstPoints: 8, laterPoints: 5, description: 'Occupy all spaces in 2 Medium Settlements.' },
-  { id: 'ir-4-coast', title: '4 Contiguous Coastline', firstPoints: 8, laterPoints: 5, description: 'Occupy 4 contiguous coastline spaces.' },
-  { id: 'ir-4-adj-castle', title: '4 Adjacent to 1 Castle', firstPoints: 8, laterPoints: 5, description: 'Occupy 4 spaces adjacent to 1 Castle.' },
-  { id: 'ir-3-large-pres', title: 'Presence in 3 Large Settlements', firstPoints: 8, laterPoints: 5, description: 'Occupy at least 1 space in 3 Large (or Sprawling) Settlements.' },
-  { id: 'ir-3-offshore', title: '3 Offshore Farms', firstPoints: 8, laterPoints: 5, description: 'Occupy 3 Offshore Farm (+1) spaces.' },
-  { id: 'ir-4-adj-tower', title: '4 Adjacent to 1 Tower', firstPoints: 8, laterPoints: 5, description: 'Occupy 4 spaces adjacent to 1 Round Tower.' },
-  { id: 'ir-link-4-towers', title: 'Link 4 Round Towers', firstPoints: 12, laterPoints: 8, description: 'Occupy contiguous spaces that link 4 Round Towers.' },
-  { id: 'ir-link-4-castles', title: 'Link 4 Castles', firstPoints: 12, laterPoints: 8, description: 'Occupy contiguous spaces that link 4 Castles.' },
-  { id: 'ir-4-med-pres', title: 'Presence in 4 Medium Settlements', firstPoints: 8, laterPoints: 5, description: 'Occupy at least 1 space in 4 Medium Settlements.' },
+  { id: 'ir-2-energy3', title: '2 groups of Energy', firstPoints: 8, laterPoints: 5, description: 'Have 2 groups of 3 or more connected Energy tiles.' },
+  { id: 'ir-2-food3', title: '2 groups of Food', firstPoints: 8, laterPoints: 5, description: 'Have 2 groups of 3 or more connected Food tiles.' },
+  { id: 'ir-3-small', title: '3 single houses', firstPoints: 6, laterPoints: 4, description: 'Have tiles on 3 single house spaces.' },
+  { id: 'ir-2-med-full', title: '2 medium settlements to yourself', firstPoints: 8, laterPoints: 5, description: 'Have 2 settlements with two spaces all to yourself.' },
+  { id: 'ir-4-coast', title: '4 along the coast', firstPoints: 8, laterPoints: 5, description: 'Have 4 connected tiles along the coast.' },
+  { id: 'ir-4-adj-castle', title: '4 around a castle', firstPoints: 8, laterPoints: 5, description: 'Have 4 tiles next to the same castle.' },
+  { id: 'ir-3-large-pres', title: 'In 3 large settlements', firstPoints: 8, laterPoints: 5, description: 'Have a tile in 3 settlements with three or more spaces.' },
+  { id: 'ir-3-offshore', title: '3 offshore farms', firstPoints: 8, laterPoints: 5, description: 'Have tiles on 3 offshore farms, the spaces with +1.' },
+  { id: 'ir-4-adj-tower', title: '4 around a round tower', firstPoints: 8, laterPoints: 5, description: 'Have 4 tiles next to the same round tower.' },
+  { id: 'ir-link-4-towers', title: 'Link 4 round towers', firstPoints: 12, laterPoints: 8, description: 'Connect 4 round towers with your tiles.' },
+  { id: 'ir-link-4-castles', title: 'Link 4 castles', firstPoints: 12, laterPoints: 8, description: 'Connect 4 castles with your tiles.' },
+  { id: 'ir-4-med-pres', title: 'In 4 medium settlements', firstPoints: 8, laterPoints: 5, description: 'Have a tile in 4 settlements with two spaces.' },
 ];
 
 export function scotlandMissionById(id: string): ScotlandMissionDef {
@@ -224,72 +227,100 @@ function scotlandMetric(state: RebirthState, seat: number, missionId: string): n
   }
 }
 
+/** How far everybody is with a mission of Scotland, by seat. Null if there is nothing to do for it. */
+export const missionStanding = (state: RebirthState, missionId: string): number[] | null =>
+  missionId === 'sc-cath-bonus' ? null : state.players.map((_, seat) => scotlandMetric(state, seat, missionId));
+
 export function evaluateScotlandMission(state: RebirthState, seat: number, missionId: string): boolean {
-  if (missionId === 'sc-cath-bonus') return true;
-  const myVal = scotlandMetric(state, seat, missionId);
-  if (myVal <= 0) return false;
-  const bestVal = Math.max(...state.players.map((_, s) => scotlandMetric(state, s, missionId)));
-  // Ties also satisfy the condition (official rulebook p.4)
-  return myVal === bestVal;
+  const standing = missionStanding(state, missionId);
+  // "Ties also satisfy this condition" is printed on every card.
+  return !standing || (standing[seat]! > 0 && standing[seat] === Math.max(...standing));
 }
 
-export function evaluateIrelandMission(state: RebirthState, seat: number, missionId: string): boolean {
+/** How far a player is with a mission of Ireland. */
+export function irelandProgress(state: RebirthState, seat: number, missionId: string): { have: number; need: number } {
   const map = mapById(state.mapId);
-  const hexById = new Map(map.hexes.map((h) => [h.id, h]));
+  const mine = (id: string) => state.board[id]?.owner === seat;
+  const settlements = (sizes: readonly string[], all: boolean) =>
+    map.settlements.filter((s) => sizes.includes(s.size) && (all ? s.hexIds.every(mine) : s.hexIds.some(mine))).length;
+  const around = (terrain: 'castle' | 'tower') =>
+    Math.max(...map.hexes.filter((h) => h.terrain === terrain).map((h) => map.neighbors[h.id]!.filter(mine).length));
 
   switch (missionId) {
     case 'ir-2-energy3':
-      return farmClustersOf(state, seat, 'energy').filter((sz) => sz >= 3).length >= 2;
+      return { have: farmClustersOf(state, seat, 'energy').filter((size) => size >= 3).length, need: 2 };
     case 'ir-2-food3':
-      return farmClustersOf(state, seat, 'food').filter((sz) => sz >= 3).length >= 2;
+      return { have: farmClustersOf(state, seat, 'food').filter((size) => size >= 3).length, need: 2 };
     case 'ir-3-small':
-      return (
-        map.settlements.filter(
-          (s) => s.size === 'small' && s.hexIds.every((id) => state.board[id]?.owner === seat)
-        ).length >= 3
-      );
+      return { have: settlements(['small'], true), need: 3 };
     case 'ir-2-med-full':
-      return (
-        map.settlements.filter(
-          (s) => s.size === 'medium' && s.hexIds.every((id) => state.board[id]?.owner === seat)
-        ).length >= 2
-      );
-    case 'ir-4-coast':
-      return largestContiguousOwned(state, seat, (hid) => Boolean(hexById.get(hid)?.coastline)) >= 4;
+      return { have: settlements(['medium'], true), need: 2 };
+    case 'ir-4-coast': {
+      const coast = new Set(map.hexes.filter((h) => h.coastline).map((h) => h.id));
+      return { have: largestContiguousOwned(state, seat, (id) => coast.has(id)), need: 4 };
+    }
     case 'ir-4-adj-castle':
-      return map.hexes.some(
-        (h) =>
-          h.terrain === 'castle' &&
-          (map.neighbors[h.id] ?? []).filter((n) => state.board[n]?.owner === seat).length >= 4
-      );
+      return { have: around('castle'), need: 4 };
     case 'ir-4-adj-tower':
-      return map.hexes.some(
-        (h) =>
-          h.terrain === 'tower' &&
-          (map.neighbors[h.id] ?? []).filter((n) => state.board[n]?.owner === seat).length >= 4
-      );
+      return { have: around('tower'), need: 4 };
     case 'ir-3-large-pres':
-      return (
-        map.settlements.filter(
-          (s) =>
-            (s.size === 'large' || s.size === 'sprawling') &&
-            s.hexIds.some((id) => state.board[id]?.owner === seat)
-        ).length >= 3
-      );
+      return { have: settlements(['large', 'sprawling'], false), need: 3 };
     case 'ir-4-med-pres':
-      return (
-        map.settlements.filter(
-          (s) => s.size === 'medium' && s.hexIds.some((id) => state.board[id]?.owner === seat)
-        ).length >= 4
-      );
+      return { have: settlements(['medium'], false), need: 4 };
     case 'ir-3-offshore':
-      return map.hexes.filter((h) => h.port && state.board[h.id]?.owner === seat).length >= 3;
+      return { have: map.hexes.filter((h) => h.port && mine(h.id)).length, need: 3 };
     case 'ir-link-4-towers':
-      return maxLinkedLandmarks(state, seat, 'tower') >= 4;
+      return { have: maxLinkedLandmarks(state, seat, 'tower'), need: 4 };
     case 'ir-link-4-castles':
-      return maxLinkedLandmarks(state, seat, 'castle') >= 4;
+      return { have: maxLinkedLandmarks(state, seat, 'castle'), need: 4 };
     default:
-      return false;
+      return { have: 0, need: 1 };
+  }
+}
+
+export function evaluateIrelandMission(state: RebirthState, seat: number, missionId: string): boolean {
+  const { have, need } = irelandProgress(state, seat, missionId);
+  return have >= need;
+}
+
+/** The spaces a mission is about, to show them on the map. Empty if it can be done anywhere. */
+export function missionSpots(mapId: MapId, missionId: string): string[] {
+  const map = mapById(mapId);
+  const hexes = (fits: (hex: HexDef) => unknown) => map.hexes.filter(fits).map((h) => h.id);
+  const settlements = (...sizes: SettlementSize[]) => map.settlements.filter((s) => sizes.includes(s.size)).flatMap((s) => s.hexIds);
+  const landmark = LANDMARK_MISSION_NAMES[missionId];
+  if (landmark) return hexes((h) => h.name === landmark);
+  switch (missionId) {
+    case 'sc-most-ports':
+    case 'ir-3-offshore':
+      return hexes((h) => h.port);
+    case 'sc-english-border':
+      return hexes((h) => h.englishBorder);
+    case 'sc-longest-coast':
+    case 'ir-4-coast':
+      return hexes((h) => h.coastline && ['energy', 'food', 'blank', 'settlement'].includes(h.terrain));
+    case 'sc-most-castles':
+    case 'ir-4-adj-castle':
+    case 'ir-link-4-castles':
+      return hexes((h) => h.terrain === 'castle');
+    case 'sc-most-caths':
+      return hexes((h) => h.terrain === 'cathedral');
+    case 'ir-4-adj-tower':
+    case 'ir-link-4-towers':
+      return hexes((h) => h.terrain === 'tower');
+    case 'sc-small-own':
+    case 'ir-3-small':
+      return settlements('small');
+    case 'sc-medium-own':
+    case 'sc-medium-presence':
+    case 'ir-2-med-full':
+    case 'ir-4-med-pres':
+      return settlements('medium');
+    case 'sc-large-presence':
+    case 'ir-3-large-pres':
+      return settlements('large', 'sprawling');
+    default:
+      return [];
   }
 }
 
@@ -306,18 +337,8 @@ export function isSettlementTile(kind: TileKind | 'blocked'): boolean {
 }
 
 export function tileLabel(kind: TileKind): string {
-  switch (kind) {
-    case 'energy':
-      return 'Energy Farm';
-    case 'food':
-      return 'Food Farm';
-    case 's1':
-      return 'Settlement (1)';
-    case 's2':
-      return 'Settlement (2)';
-    case 's3':
-      return 'Settlement (3)';
-    case 's4':
-      return 'Settlement (4)';
-  }
+  if (kind === 'energy') return 'Energy tile';
+  if (kind === 'food') return 'Food tile';
+  const houses = tileInfluence(kind);
+  return `Tile with ${houses} house${houses === 1 ? '' : 's'}`;
 }

@@ -108,9 +108,6 @@ export const ALL_BORDERS: string[] = Array.from(
 
 export const GIFT_COST = [2, 4, 6] as const;
 
-export const DECK_NOTE =
-  'The printed deck: 100 court cards with their special abilities, 12 events and 4 Dominance Checks. Supports 1–5 seats, built-in AI, the Wakhan opponent, local pass-and-play and LAN rooms.';
-
 export interface PrintedCourtRow {
   num: number;
   name: string;
@@ -151,47 +148,43 @@ export function abilityText(card: Pick<CourtCard, 'ability' | 'region'>): string
   const region = REGION_NAME[card.region];
   switch (card.ability) {
     case 'indispensable-advisors':
-      return 'Your spies cannot be removed in battles with other spies.';
+      return 'Your spies cannot be removed in battles on cards.';
     case 'insurrection':
-      return 'After resolving a Dominance Check, place two Afghan armies in Kabul.';
+      return 'After each Dominance Check you place 2 Afghan armies in Kabul.';
     case 'claim-of-ancient-lineage':
-      return 'When you take the tax action, act as if you rule every region.';
+      return 'When you tax, it is as if you ruled every region.';
     case 'bodyguards':
-      return 'Your political cards cannot be targets of the betray action.';
+      return 'Nobody can betray your political cards.';
     case 'citadel':
       return `Your tribes in ${region} cannot be attacked.`;
     case 'strange-bedfellows':
-      return 'For spy travel, you treat cards that share a region as adjacent.';
+      return 'Your spies may walk from a card to any other card of the same region, as if they lay side by side.';
     case 'civil-service-reforms':
-      return 'Do not pay bribes when taking hostage actions.';
+      return 'You use your cards without a bribe, even if somebody else has the most spies on them.';
     case 'safe-house':
-      return 'When another player removes your spy in battle, you may place it on this card instead.';
+      return 'When somebody else removes one of your spies in a battle, you may put it on this card instead.';
     case 'charismatic-courtiers':
       return 'You do not pay bribes when playing cards.';
     case 'blackmail':
-      return `At the start of your turn, you may place a spy on any ${region} court card without a spy.`;
+      return `At the start of your turn you may put a spy on any ${region} card in play that has no spy on it yet.`;
     case 'indian-supplies':
       return 'Your armies may move without a road.';
     case 'well-connected':
-      return 'Your spies may double their distance moved when using a move action.';
+      return 'When you move, each of your spies may walk twice as far.';
     case 'herat-influence':
-      return 'You do not pay for Herat cards in the market.';
+      return 'Cards of Herat in the market are free for you.';
     case 'persian-influence':
-      return 'You do not pay for Persia cards in the market.';
+      return 'Cards of Persia in the market are free for you.';
     case 'russian-influence':
-      return 'You do not pay for Russian patriots in the market.';
+      return 'Russian patriots in the market are free for you.';
     case 'infrastructure':
-      return 'After you take the build action, place one additional block in a legal space.';
+      return 'Each time you build, you place 1 more army or road for free.';
     case 'savvy-operator':
     case 'irregulars':
-      return 'This card is always treated as if it were in the favored suit.';
+      return 'This card always acts for free, as if its suit were favored.';
     default:
       return '';
   }
-}
-
-export function patriotOf(card: CourtCard): Coalition | null {
-  return card.patriot ? card.loyalty : null;
 }
 
 export function prizeOf(card: CourtCard): Coalition | null {
@@ -235,18 +228,18 @@ interface EventRow {
 
 /** Cards 105-116: the upper half resolves when discarded, the lower half when purchased. */
 const EVENT_ROWS: EventRow[] = [
-  { num: 105, code: 'new-tactics', buyTitle: 'New Tactics', buyLine: 'Your military cards are always considered favored until the next Dominance Check.', discardCode: 'favor-military', discardTitle: 'Military favored', discardLine: 'Military cards become favored.' },
-  { num: 106, code: 'koh-i-noor', buyTitle: 'Koh-i-noor Recovered', buyLine: 'Each of your gifts is worth an additional influence point until after the next Dominance Check.', discardCode: 'embarrassment-of-riches', discardTitle: 'Embarrassment of Riches', discardLine: 'Gifts are not worth influence until after the next Dominance Check.' },
-  { num: 107, code: 'courtly-manners', buyTitle: 'Courtly Manners', buyLine: 'You may choose not to pay bribes until the next Dominance Check.', discardCode: 'disregard-for-customs', discardTitle: 'Disregard for Customs', discardLine: 'All players ignore all bribes until the next Dominance Check.' },
-  { num: 108, code: 'rumor', buyTitle: 'Rumor', buyLine: 'Choose a player. Their patriots do not count for influence until after the next Dominance Check.', discardCode: 'failure-to-impress', discardTitle: 'Failure to Impress', discardLine: 'All players discard all loyalty prizes.' },
-  { num: 109, code: 'conflict-fatigue', buyTitle: 'Conflict Fatigue', buyLine: 'Coalitions require only two more blocks in order to be dominant during the next Dominance Check.', discardCode: 'riots-punjab', discardTitle: 'Riots in Punjab', discardLine: 'Remove all tribes and armies in Punjab.' },
-  { num: 110, code: 'nationalism', buyTitle: 'Nationalism', buyLine: 'Your tribes may move and battle as if they were armies until the next Dominance Check.', discardCode: 'riots-herat', discardTitle: 'Riots in Herat', discardLine: 'Remove all tribes and armies in Herat.' },
-  { num: 111, code: 'public-withdrawal', buyTitle: 'Public Withdrawal', buyLine: 'This card cannot be purchased. Any money placed on this card in the market is instead removed from the game.', discardCode: 'no-effect', discardTitle: 'No effect', discardLine: 'No effect.' },
-  { num: 112, code: 'nation-building', buyTitle: 'Nation Building', buyLine: 'Place twice as many blocks when you take the build action until the next Dominance Check.', discardCode: 'riots-kabul', discardTitle: 'Riots in Kabul', discardLine: 'Remove all tribes and armies in Kabul.' },
-  { num: 113, code: 'persian-aristocracy', buyTitle: 'Backing of Persian Aristocracy', buyLine: 'Take three rupees from the bank.', discardCode: 'riots-persia', discardTitle: 'Riots in Persia', discardLine: 'Remove all tribes and armies in Persia.' },
-  { num: 114, code: 'persuasive-methods', buyTitle: 'Other Persuasive Methods', buyLine: 'Exchange your hand with another player. You may exchange an empty hand.', discardCode: 'confidence-failure', discardTitle: 'Confidence Failure', discardLine: 'All players must immediately discard a card from their hand.' },
-  { num: 115, code: 'pashtunwali-values', buyTitle: 'Pashtunwali Values', buyLine: 'Choose a suit to favor. All favored suit change impact icons are ignored until the next Dominance Check.', discardCode: 'favor-intelligence', discardTitle: 'Intelligence favored', discardLine: 'Intelligence cards become favored.' },
-  { num: 116, code: 'rebuke', buyTitle: 'Rebuke', buyLine: 'Remove all tribes and armies in a single region.', discardCode: 'favor-political', discardTitle: 'Political favored', discardLine: 'Political cards become favored.' },
+  { num: 105, code: 'new-tactics', buyTitle: 'New Tactics', buyLine: 'Your military cards act for free until the next Dominance Check.', discardCode: 'favor-military', discardTitle: 'Military favored', discardLine: 'Military becomes the favored suit, and everything in the market costs double.' },
+  { num: 106, code: 'koh-i-noor', buyTitle: 'Koh-i-noor Recovered', buyLine: 'Each of your gifts gives 2 influence at the next Dominance Check.', discardCode: 'embarrassment-of-riches', discardTitle: 'Embarrassment of Riches', discardLine: 'Gifts give no influence at the next Dominance Check.' },
+  { num: 107, code: 'courtly-manners', buyTitle: 'Courtly Manners', buyLine: 'You do not have to pay bribes until the next Dominance Check.', discardCode: 'disregard-for-customs', discardTitle: 'Disregard for Customs', discardLine: 'Nobody pays bribes until the next Dominance Check.' },
+  { num: 108, code: 'rumor', buyTitle: 'Rumor', buyLine: 'Choose a player: their patriots give no influence at the next Dominance Check.', discardCode: 'failure-to-impress', discardTitle: 'Failure to Impress', discardLine: 'Everybody loses all prizes.' },
+  { num: 109, code: 'conflict-fatigue', buyTitle: 'Conflict Fatigue', buyLine: 'At the next Dominance Check a side is dominant with a lead of only 2 armies and roads.', discardCode: 'riots-punjab', discardTitle: 'Riots in Punjab', discardLine: 'All tribes and armies in Punjab are removed.' },
+  { num: 110, code: 'nationalism', buyTitle: 'Nationalism', buyLine: 'Your tribes may move and battle like armies until the next Dominance Check.', discardCode: 'riots-herat', discardTitle: 'Riots in Herat', discardLine: 'All tribes and armies in Herat are removed.' },
+  { num: 111, code: 'public-withdrawal', buyTitle: 'Public Withdrawal', buyLine: 'Nobody can buy this card, and rupees put on it are gone for good.', discardCode: 'no-effect', discardTitle: 'No effect', discardLine: 'Nothing happens.' },
+  { num: 112, code: 'nation-building', buyTitle: 'Nation Building', buyLine: 'Until the next Dominance Check you build twice as much for the same money.', discardCode: 'riots-kabul', discardTitle: 'Riots in Kabul', discardLine: 'All tribes and armies in Kabul are removed.' },
+  { num: 113, code: 'persian-aristocracy', buyTitle: 'Backing of Persian Aristocracy', buyLine: 'You get 3 rupees from the bank.', discardCode: 'riots-persia', discardTitle: 'Riots in Persia', discardLine: 'All tribes and armies in Persia are removed.' },
+  { num: 114, code: 'persuasive-methods', buyTitle: 'Other Persuasive Methods', buyLine: 'Swap your hand with the hand of another player, even if yours is empty.', discardCode: 'confidence-failure', discardTitle: 'Confidence Failure', discardLine: 'Everybody throws away a card from their hand.' },
+  { num: 115, code: 'pashtunwali-values', buyTitle: 'Pashtunwali Values', buyLine: 'Choose the favored suit. It stays until the next Dominance Check.', discardCode: 'favor-intelligence', discardTitle: 'Intelligence favored', discardLine: 'Intelligence becomes the favored suit.' },
+  { num: 116, code: 'rebuke', buyTitle: 'Rebuke', buyLine: 'Choose a region: all tribes and armies there are removed.', discardCode: 'favor-political', discardTitle: 'Political favored', discardLine: 'Political becomes the favored suit.' },
 ];
 
 export function eventCards(): EventCard[] {

@@ -3,7 +3,7 @@
  * A JSON-serialisable state. Cards, Intrigue cards, contracts and Conflict cards share the
  * catalogue in ../six/data.ts; only the board, objectives and Conflict I cards live here.
  */
-import type { AgentIcon, CardInst, ControlSpace, Cost, Eff, FactionIcon, LeaderId, PostId, WonCard } from '../six/types';
+import type { AgentIcon, CardInst, ControlSpace, Cost, Eff, FactionIcon, LeaderId, Points, PostId, SeatChange, WonCard } from '../six/types';
 
 export type { CardInst, FactionIcon, LeaderId, PostId, WonCard };
 export type Seat = number;
@@ -35,7 +35,10 @@ export interface StdPlayer {
   leader: LeaderId;
   name: string;
   human: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   vp: number;
+  points?: Points;
   solari: number;
   spice: number;
   water: number;
@@ -148,6 +151,8 @@ export interface StdLog {
   round: number;
   seat: Seat | null;
   text: string;
+  /** Entries of the same move carry the same number, so they can be told in one sentence. */
+  step?: number;
 }
 
 export interface StdCombat {
@@ -156,6 +161,8 @@ export interface StdCombat {
   conflict: string;
   ranks: { seat: Seat; strength: number; troops: number; worms: number; swords: number; place: 0 | 1 | 2 | 3 }[];
   wallBlocked: boolean;
+  /** The winner already had a card with the same picture. */
+  pair?: boolean;
 }
 
 export interface StdFinal {
@@ -171,6 +178,8 @@ export interface StdState {
   seed: number;
   rng: number;
   nextId: number;
+  /** Moves made so far. */
+  step?: number;
   round: number;
   phase: 'turns' | 'combat' | 'endgame' | 'over';
   choam: boolean;
@@ -211,7 +220,8 @@ export type StdAction =
   | { type: 'send'; seat: Seat; uid: string; space: StdSpaceId; recall?: PostId }
   | { type: 'reveal'; seat: Seat }
   | { type: 'intrigue'; seat: Seat; uid: string }
-  | { type: 'choose'; seat: Seat; id: string };
+  | { type: 'choose'; seat: Seat; id: string }
+  | SeatChange;
 
 export interface StdSeatSetup {
   name: string;

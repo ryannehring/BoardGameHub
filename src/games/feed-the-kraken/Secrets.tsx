@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Mail } from 'lucide-react';
+import { Mail, Sparkles } from 'lucide-react';
 import { useMatchMemory } from '../../hub/partyCoach';
 import { HoldToSee } from '../../hub/partyHold';
 import { FTK_ASSETS } from './assets';
 import { ROLE_META, teamCounts } from './data';
-import { getCultLeader, getPlayer } from './engine';
-import { MiniCourse } from './pieces';
+import { getCharacterDef, getCultLeader, getPlayer } from './engine';
+import { animalOf, MiniCourse } from './pieces';
 import { COURSE, listNames } from './story';
 import type { Faction, FeedTheKrakenState, NavigationCard, PlayerState, PrivateIntelEntry, RoleId } from './types';
 
@@ -21,21 +21,23 @@ export const ROLE_ART: Record<RoleId, string> = {
 /** The face of each team. */
 export const TEAM_ART: Record<Faction, string> = { sailor: ROLE_ART.sailor, pirate: ROLE_ART.pirate, cult: ROLE_ART.cult_leader };
 
-/** Who this player knows, and how. */
-function friendsOf(state: FeedTheKrakenState, me: PlayerState): string | null {
-  const names = (list: PlayerState[]) => listNames(list.map((p) => p.name));
+/** Who this player knows, and how. During setup (role_briefing), only pirates see who is on their team. */
+function teammatesOf(state: FeedTheKrakenState, me: PlayerState): { heading: string; members: PlayerState[]; emptyText?: string } | null {
   if (me.role === 'pirate') {
     // As it was at the start: a name that is missing later would tell the pirates whom the cult has recruited.
     const mates = state.players.filter((p) => p.initialRole === 'pirate' && p.id !== me.id);
-    if (!mates.length) return 'You are the only pirate this time.';
-    const many = mates.length > 1;
-    return state.phase === 'role_briefing' ? `The other ${many ? 'pirates are' : 'pirate is'} ${names(mates)}.` : `At the start, the other ${many ? 'pirates were' : 'pirate was'} ${names(mates)}.`;
+    if (!mates.length) return { heading: 'On your team', members: [], emptyText: 'You are the only pirate this time.' };
+    return { heading: state.phase === 'role_briefing' ? 'On your team' : 'Started on your team', members: mates };
   }
+  if (state.phase === 'role_briefing') return null;
   if (me.role === 'cult_leader') {
     const followers = state.players.filter((p) => p.faction === 'cult' && p.id !== me.id);
-    return followers.length ? `With you: ${names(followers)}.` : 'You have no followers yet.';
+    return { heading: 'On your team', members: followers, emptyText: 'No followers yet.' };
   }
-  if (me.role === 'cultist') return `Your cult leader is ${getCultLeader(state)?.name}.`;
+  if (me.role === 'cultist') {
+    const leader = getCultLeader(state);
+    return leader ? { heading: 'Your cult leader', members: [leader] } : null;
+  }
   return null;
 }
 
@@ -43,7 +45,7 @@ const COLOR_OF = { sailor: 'blue', pirate: 'red', cult: 'yellow' } as const;
 
 /** The same frame for every team: the color of the edge must not tell the neighbors anything. */
 export const RoleCard: React.FC<{ state: FeedTheKrakenState; me: PlayerState }> = ({ state, me }) => {
-  const friends = friendsOf(state, me);
+  const team = teammatesOf(state, me);
   return (
     <div className="ftk-role">
       <img src={ROLE_ART[me.role]} alt="" />
@@ -51,8 +53,49 @@ export const RoleCard: React.FC<{ state: FeedTheKrakenState; me: PlayerState }> 
         <strong>You are {me.role === 'cult_leader' ? 'the' : 'a'} {ROLE_META[me.role].name.toLowerCase()}</strong>
         <p>{ROLE_META[me.role].description}</p>
         <p>Your color: <b>{COURSE[COLOR_OF[me.faction]].name.toLowerCase()}</b></p>
-        {friends && <p><b>{friends}</b></p>}
+        {team && (
+          <div className="ftk-role-team" aria-label={team.heading}>
+            <span className="ftk-role-team-label">{team.heading}</span>
+            {team.members.length > 0 ? (
+              <ul>
+                {team.members.map((p) => (
+                  <li key={p.id} className="ftk-role-mate">
+                    <span aria-hidden="true">{animalOf(p)}</span>
+                    <b>{p.name}</b>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="ftk-role-team-empty">{team.emptyText}</p>
+            )}
+          </div>
+        )}
       </div>
+    </div>
+  );
+};
+
+/** A player's once-per-voyage Character ability card (separate from their secret team role). */
+export const CharacterCard: React.FC<{
+  me: PlayerState;
+  action?: { allowed: boolean; reason?: string };
+  onUse?: () => void;
+}> = ({ me, action, onUse }) => {
+  const def = getCharacterDef(me.characterId);
+  if (!def) return null;
+  return (
+    <div className="ftk-char" data-used={me.characterUsed || undefined} aria-label={`Character card: ${def.name}`}>
+      <div className="ftk-char-head">
+        <span><Sparkles size={15} aria-hidden="true" /> {def.name}</span>
+        <em>{me.characterUsed ? 'Used' : def.title}</em>
+      </div>
+      <p>{def.description}</p>
+      <small>When: {def.timing}</small>
+      {onUse && action && (
+        <button type="button" className="ftk-soft ftk-char-btn" disabled={!action.allowed} onClick={onUse}>
+          {action.allowed ? `Use ${def.title}` : action.reason ?? 'Not now'}
+        </button>
+      )}
     </div>
   );
 };

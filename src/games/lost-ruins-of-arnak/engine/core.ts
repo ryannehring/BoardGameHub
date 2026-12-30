@@ -1,4 +1,5 @@
 import { shuffleArray, stepMulberry32 } from '../../../hub/random';
+import { listNames } from '../../../hub/words';
 import { cardDef } from '../data/cards';
 import {
   ASSISTANTS,
@@ -16,6 +17,7 @@ import type {
   ArnakState,
   CardInst,
   Effect,
+  Occupant,
   PaymentSpec,
   PlayerState,
   Res,
@@ -35,8 +37,13 @@ export const RES_LABEL: Record<Res, string> = {
   jewel: 'jewel',
 };
 
+/** A copy of plain data. Written out, because the computer player tries hundreds of moves on copies of the match. */
 export function clone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
+  if (typeof v !== 'object' || v === null) return v;
+  if (Array.isArray(v)) return v.map((x) => clone(x)) as T;
+  const out: Record<string, unknown> = {};
+  for (const k in v) if (v[k] !== undefined) out[k] = clone(v[k]);
+  return out as T;
 }
 
 /** Deterministic mulberry32 RNG stored in the state so LAN replays stay consistent. */
@@ -59,9 +66,9 @@ export function makeCard(state: ArnakState, id: string): CardInst {
   return { uid: newUid(state), id };
 }
 
-export function addLog(state: ArnakState, player: number | null, text: string): void {
+export function addLog(state: ArnakState, player: number | null, text: string, gain?: ResBag): void {
   const n = (state.log[state.log.length - 1]?.n ?? 0) + 1;
-  state.log.push({ n, player, text });
+  state.log.push({ n, player, text, ...(state.turnNo ? { turn: state.turnNo } : {}), ...(gain ? { gain } : {}) });
   if (state.log.length > 160) state.log.splice(0, state.log.length - 160);
 }
 
@@ -79,14 +86,15 @@ export function cur(state: ArnakState): PlayerState {
   return state.players[state.turn.player];
 }
 
-export function describeBag(bag: ResBag): string {
-  const parts = RES_KEYS.filter((k) => (bag[k] ?? 0) > 0).map((k) => {
+/** "2 coins", "1 jewel": one entry for each kind. */
+export const bagParts = (bag: ResBag): string[] =>
+  RES_KEYS.filter((k) => (bag[k] ?? 0) > 0).map((k) => {
     const n = bag[k] ?? 0;
     const name = RES_LABEL[k];
     return `${n} ${n === 1 ? name : name === 'compass' ? 'compasses' : name + 's'}`;
   });
-  return parts.length ? parts.join(', ') : 'nothing';
-}
+
+export const describeBag = (bag: ResBag): string => listNames(bagParts(bag)) || 'nothing';
 
 export function bagTotal(bag: ResBag): number {
   return RES_KEYS.reduce((s, k) => s + (bag[k] ?? 0), 0);
@@ -172,6 +180,14 @@ export function placedArchaeologists(state: ArnakState, player: number): { site:
     });
   }
   return out;
+}
+
+/** A piece that comes onto the board: the smallest number none of this owner's pieces there has. */
+export function newArchaeologist(state: ArnakState, player: number): Occupant {
+  const used = new Set(state.board.sites.flatMap((s) => s.spaces.map((o) => (o?.player === player ? o.n : 0))));
+  let n = 1;
+  while (used.has(n)) n++;
+  return { player, n };
 }
 
 export function availableArchaeologists(state: ArnakState, player: number): number {

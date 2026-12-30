@@ -1,583 +1,454 @@
 import { EVENT_CARD_BY_ID } from './cardsData';
 import { COMPANIONS, REGIONS, REGION_BY_ID } from './mapData';
-import type { Side, WotrState } from './types';
 import {
-  FP_NATIONS,
-  SHADOW_NATIONS,
-  actionAdvancePolitics,
-  actionAttack,
-  actionDrawEventCard,
-  actionHideFellowship,
-  actionMoveArmy,
-  actionMoveFellowship,
-  actionMoveCharacters,
-  actionMusterUnits,
-  actionPlayEventCard,
-  actionSeparateCompanion,
-  actionSummonCharacter,
-  canMoveArmyBetween,
-  canPassActionTurn,
-  canPlayEventCardWithDie,
-  canSummonCharacter,
-  confirmHuntAllocation,
-  continueOrEndBattle,
-  declareFellowship,
-  discardExcessCard,
-  endFellowshipPhase,
-  enterMordor,
-  getArmyUnitCount,
-  getHuntAllocationBounds,
-  getMusterTargetsForNation,
-  getReachableRegionsForFellowship,
-  getShadowEyesInHuntBox,
-  getShortestDistance,
-  getUnusedDice,
-  otherSide,
-  passActionTurn,
-  resolveHuntDamageChoice,
-  submitCombatCard,
-  useElvenRing,
-  type CharacterMove,
+  FP_NATIONS, FREE, SHADOW_NATIONS, TABLE, actionAdvancePolitics, actionAttack, actionDrawEventCard, actionHideFellowship, actionMoveArmy, actionMoveCharacters,
+  actionMoveFellowship, actionMusterUnits, actionPlayEventCard, actionSeparateCompanion, actionSummonCharacter, actionVoiceOfSaruman, answerChoice, answersFor,
+  armiesOf, attackParty, attackTargets, bestMarch, canAct, canDeclare, canMarch, canPassActionTurn, canPlayEventCardWithDie, canRestAgain, canSummonCharacter, changeFellowshipGuide,
+  chooseDefence, combatChoice, combatHand, combatProblem, confirmHuntAllocation, continueOrEndBattle, declareFellowship, defenceOptions, discardExcessCard,
+  distancesFrom, eliteCount, endFellowshipPhase, endFreeCard, endMarch, enterMordor, fellowshipWays, foundPlaces, gateInReach, getArmyUnitCount,
+  getEligibleGuides, getEventCardPlayability, getHuntAllocationBounds, getMusterTargetsForNation, getShadowEyesInHuntBox, getUnusedDice, huntChoices, isHaven, layDieAside,
+  nazgulInRegion, nazgulLeadership, onTable, otherSide, passActionTurn, placeFoundFellowship, politicsProblem, pressCosts, resolveHuntDamageChoice, searchOdds,
+  separationTargets, submitCombatCard, useElvenRing, useStaff, voiceOfSaruman, type CharacterMove, type HuntChoiceId,
 } from './wotrEngine';
+import type { ActionDie, ArmyStack, CombatKey, CompanionId, FpNationId, NationId, Side, WotrState } from './types';
+
+/*
+ * The computer player, for both sides. It does one step at a time, and only knows what a person in that seat would:
+ * it never looks at the dice to come, at the tiles or at the other hand.
+ */
 
 export function getAiActingSide(state: WotrState): Side | null {
-  if (state.winner || state.phase === 'game_over') return null;
-  if (state.pendingHandDiscardSide) {
-    return state.players[state.pendingHandDiscardSide].isAi ? state.pendingHandDiscardSide : null;
-  }
-  if (state.phase === 'hunt_damage') {
-    return state.players.fp.isAi ? 'fp' : null;
-  }
-  if (state.phase === 'combat' && state.battle) {
-    if (state.battle.step === 'choose_cards') {
-      if (state.battle.fpCardId === null && state.players.fp.isAi) return 'fp';
-      if (state.battle.shadowCardId === null && state.players.shadow.isAi) return 'shadow';
-      return null;
-    }
-    return state.players[state.battle.attackerSide].isAi ? state.battle.attackerSide : null;
-  }
-  if (state.phase === 'fellowship_phase') {
-    return state.players.fp.isAi ? 'fp' : null;
-  }
-  if (state.phase === 'hunt_allocation') {
-    return state.players.shadow.isAi ? 'shadow' : null;
-  }
-  if (state.phase === 'action_resolution') {
-    return state.players[state.activeSide].isAi ? state.activeSide : null;
-  }
-  return null;
-}
-
-function closestDistanceToMordorGate(regionId: string): number {
-  return Math.min(
-    getShortestDistance(regionId, 'minas_morgul'),
-    getShortestDistance(regionId, 'morannon')
-  );
-}
-
-function closestEnemyVpTarget(state: WotrState, fromId: string, side: Side): number {
-  const enemy = otherSide(side);
-  let best = 99;
-  for (const r of REGIONS) {
-    if (r.vp > 0 && r.nativeSide === enemy && state.regions[r.id].control !== side) {
-      best = Math.min(best, getShortestDistance(fromId, r.id));
-    }
-  }
-  return best;
+  if (state.winner) return null;
+  return (['fp', 'shadow'] as const).find((side) => state.players[side].isAi && canAct(state, side)) ?? null;
 }
 
 export function takeWotrAiStep(state: WotrState): WotrState {
-  const aiSide = getAiActingSide(state);
-  if (!aiSide) return state;
+  const side = getAiActingSide(state);
+  if (!side) return state;
+  if (state.pendingHandDiscardSide === side) {
+    const hand = [...state.players[side].hand].sort((a, b) => cardWorth(state, a) - cardWorth(state, b));
+    return discardExcessCard(state, side, hand[0]!);
+  }
+  if (state.pendingChoice) return answerChoice(state, choiceFor(state));
+  if (state.phase === 'hunt_damage') return state.pendingTile ? useStaff(state, state.pendingTile.fromMordor || state.pendingTile.hits > 1) : resolveHuntDamageChoice(state, bearIt(state));
+  if (state.phase === 'fellowship_found') return placeFoundFellowship(state, hidingPlace(state));
+  if (state.phase === 'fellowship_phase') return fellowshipPhase(state);
+  if (state.phase === 'hunt_allocation') return confirmHuntAllocation(state, eyesWanted(state));
+  if (state.battle) return fight(state, side);
+  return takeAction(state, side);
+}
 
-  // 1. Hand-limit discard
-  if (state.pendingHandDiscardSide === aiSide) {
-    const hand = state.players[aiSide].hand;
-    if (hand.length > 0) {
-      return discardExcessCard(state, aiSide, hand[0]);
+const units = getArmyUnitCount;
+const gateDistance = (id: string): number => Math.min(distancesFrom(id).morannon ?? 99, distancesFrom(id).minas_morgul ?? 99);
+
+// ---- The Fellowship ----
+
+function fellowshipPhase(state: WotrState): WotrState {
+  const f = state.fellowship;
+  if (gateInReach(state)) return enterMordor(state);
+  // Strider hides with any die: he guides when the Eye has found them.
+  if (f.revealed && getEligibleGuides(state).includes('strider') && f.guideId !== 'strider') return changeFellowshipGuide(state, 'strider');
+  if (canRestAgain(state)) return endFellowshipPhase(declareFellowship(state, f.regionId));
+  if (canDeclare(state) && f.progress > 0) {
+    const here = gateDistance(f.regionId);
+    const rest = Object.entries(fellowshipWays(state, f.progress))
+      .filter(([id, way]) => way.strongholds.length === 0 && gateDistance(id) < here)
+      .map(([id, { steps }]) => {
+        const haven = isHaven(state, id);
+        const wakes = haven && !state.politics[REGION_BY_ID[id]!.nation!].active ? 2 : 0;
+        return { id, worth: haven ? Math.min(3, f.corruption) + wakes - (f.progress - steps) : -9 };
+      })
+      .sort((a, b) => b.worth - a.worth)[0];
+    if (rest && rest.worth >= 2) return endFellowshipPhase(declareFellowship(state, rest.id));
+  }
+  return endFellowshipPhase(state);
+}
+
+/** Close to Mordor, but not where a stronghold of the Shadow costs one more tile. */
+const hidingPlace = (state: WotrState): string =>
+  Object.entries(foundPlaces(state)).map(([id, way]) => ({ id, cost: way.strongholds.length * 3 + gateDistance(id) })).sort((a, b) => a.cost - b.cost)[0]!.id;
+
+/** Cards first, then companions when it gets serious, and else the Ring. */
+function bearIt(state: WotrState): HuntChoiceId {
+  const choices = huntChoices(state);
+  const { corruption, companions, mordorStep } = state.fellowship;
+  const left = state.pendingHunt!.remainingDamage;
+  const has = (id: HuntChoiceId) => choices.find((c) => c.id === id)?.id;
+  if (left === 0) return has('ring')!;
+  const serious = corruption + left >= 6 || left >= 2;
+  return has(`card:${TABLE.axeAndBow}`) ?? has(`card:${TABLE.hornOfGondor}`)
+    ?? (left > 2 ? has(`card:${TABLE.mithrilCoat}`) : undefined)
+    ?? (corruption + left >= 4 ? has('hobbit') : undefined)
+    ?? (corruption + left >= 9 && mordorStep === null ? has('gollum_reveal') : undefined)
+    ?? (serious && companions.length > 0 ? (left > 2 ? has('guide') : has('random_companion')) ?? has('guide') : undefined)
+    ?? has('ring') ?? choices[0]!.id;
+}
+
+function eyesWanted(state: WotrState): number {
+  const { min, max } = getHuntAllocationBounds(state);
+  const { mordorStep, progress, regionId } = state.fellowship;
+  const wanted = mordorStep !== null ? (mordorStep >= 2 ? 3 : 2) : progress >= 4 || gateDistance(regionId) <= 4 ? 2 : 1;
+  return Math.max(min, Math.min(max, wanted));
+}
+
+// ---- What a card makes somebody decide ----
+
+function choiceFor(state: WotrState): string {
+  const { cardId, options, memo = {} } = state.pendingChoice!;
+  const { corruption } = state.fellowship;
+  switch (cardId) {
+    case TABLE.crebain: return getShadowEyesInHuntBox(state) > 1 ? 'use' : 'keep';
+    case TABLE.balrog: return 'use';
+    case TABLE.sorrow: return (options.find((o) => EVENT_CARD_BY_ID[o.id]) ?? options[0]!).id;
+    case 'sh_character_13': {
+      const { level } = COMPANIONS[memo.who as CompanionId];
+      return corruption + level > 5 ? 'die' : 'bear';
+    }
+    case 'sh_character_14': return [...options].sort((a, b) => COMPANIONS[a.id as CompanionId].level - COMPANIONS[b.id as CompanionId].level)[0]!.id;
+    // Stormcrow: a Regular from the biggest army hurts least.
+    default: return [...options].sort((a, b) => giveUp(state, b) - giveUp(state, a))[0]!.id;
+  }
+}
+
+const giveUp = (state: WotrState, { id, regionId }: { id: string; regionId?: string }): number =>
+  units(regionId ? state.regions[regionId]!.army : null) + (id.endsWith(':regular') ? 3 : 0);
+
+// ---- Battles ----
+
+const FAVOURITES: Partial<Record<CombatKey, number>> = {
+  ents_rage: 9, nameless_wood: 8, huorn_dark: 8, gift: 8, dark_lord: 8, durins_bane: 8, mumakil: 7, devilry_of_orthanc: 7, valour: 7, secret_fire: 7, anduril: 7, great_host: 6,
+  daylight: 6, no_quarter: 6, charge: 6, sudden_strike: 6, mighty_attack: 6, we_come_to_kill: 6, brave_stand: 6, cruel_as_death: 6, foul_stench: 6, fateful_strike: 5,
+  black_breath: 5, shield_wall: 5, advantageous_position: 5, desperate_battle: 4, deadly_strife: 4, they_are_terrible: 4, dread_and_despair: 4, relentless_assault: 4, onslaught: 4,
+  confusion: 3, swarm_of_bats: 3, words_of_power: 3, daring_defiance: 3, blade_of_westernesse: 3, heroic_death: 1, scouts: 0,
+};
+
+function fight(state: WotrState, side: Side): WotrState {
+  const b = state.battle!;
+  const def = REGION_BY_ID[b.targetRegionId]!;
+  const inBattle = (of: Side): ArmyStack | null => {
+    const reg = state.regions[of === b.attackerSide ? b.fromRegionId : b.targetRegionId]!;
+    return (of === b.attackerSide ? b.sortie : b.isSiege) ? reg.besiegedArmy : reg.army;
+  };
+  const own = units(inBattle(side));
+  const enemy = units(inBattle(otherSide(side)));
+  if (b.step === 'choose_cards') {
+    const spare = state.players[side].hand.length > 3 ? 40 : def.vp > 0 || b.isSiege ? 30 : 15;
+    const best = combatHand(state, side)
+      .filter((id) => !combatProblem(state, side, EVENT_CARD_BY_ID[id]!.combat) && (cardWorth(state, id) <= spare || getEventCardPlayability(state, id).reason))
+      .map((id) => ({ id, key: EVENT_CARD_BY_ID[id]!.combat }))
+      .filter(({ key }) => (FAVOURITES[key] ?? 0) > 2 && !((key === 'desperate_battle' || key === 'deadly_strife') && own < enemy))
+      .sort((x, y) => (FAVOURITES[y.key] ?? 0) - (FAVOURITES[x.key] ?? 0))[0];
+    return best ? submitCombatCard(state, side, best.id, combatChoice(state, side, best.key)?.options[0]?.id) : submitCombatCard(state, side, 'none');
+  }
+  if (b.step === 'await_continue_or_retreat') {
+    const costs = pressCosts(state);
+    const go = b.noWayBack || costs === 'nothing' || own >= enemy;
+    const pays = costs !== 'elite' || (own >= enemy + 2 && enemy <= 3);
+    return continueOrEndBattle(state, go && own > 1 && pays ? 'press' : b.noWayBack ? 'press' : 'cease');
+  }
+  const options = defenceOptions(state);
+  if (options.some((o) => o.id === 'walls') && enemy >= own - 1) return chooseDefence(state, 'walls');
+  const away = options.filter((o) => o.regionId).sort((x, y) => units(state.regions[y.regionId!]!.army) - units(state.regions[x.regionId!]!.army))[0];
+  return chooseDefence(state, away && own * 2 < enemy && def.vp === 0 ? away.id : 'field');
+}
+
+// ---- What a die can do ----
+
+interface Idea {
+  /** From 0, a wasted die, to about 100. */
+  worth: number;
+  go: () => WotrState;
+}
+
+function takeAction(state: WotrState, side: Side): WotrState {
+  if (state.freeCard) {
+    const card = best(state.players.fp.hand.filter((id) => id.startsWith('fp_character') && getEventCardPlayability(state, id).playable), (id) => cardWorth(state, id));
+    const played = card && cardWorth(state, card) > 20 ? actionPlayEventCard(state, FREE, card, answersFor(state, FREE, card)) : state;
+    return played === state ? endFreeCard(state) : played;
+  }
+  if (state.secondMarch) {
+    const { dieId } = state.secondMarch;
+    const next = tryAll(state, marches(state, side, state.dice.find((d) => d.id === dieId)!).filter((idea) => idea.worth > 10));
+    return next === state ? endMarch(state) : next;
+  }
+  const dice = getUnusedDice(state, side).filter((d, i, all) => all.findIndex((x) => x.face === d.face) === i);
+  const ideas = dice.flatMap((die) => {
+    // A Will of the West can do everything: it goes last.
+    const spare = die.face === 'will_of_the_west' ? 12 : 0;
+    return [...ideasFor(state, side, die), ...cards(state, side, die)].map((idea) => ({ ...idea, worth: idea.worth - spare }));
+  });
+  const top = Math.max(0, ...ideas.map((idea) => idea.worth));
+  const ring = state.rings.find((r) => r.owner === side);
+  if (ring && !state.ringUsedThisTurn) {
+    const lost = side === 'fp' && state.fellowship.revealed;
+    const die = dice.find((d) => d.face !== 'character' && d.face !== 'will_of_the_west') ?? dice[0]!;
+    if (side === 'fp' ? (lost || !state.fellowship.revealed) && top < (lost ? 70 : 12) && die.face !== 'character' : top < 12 && die.face !== 'army') {
+      ideas.push({ worth: lost ? 75 : 13, go: () => useElvenRing(state, ring.id, die.id, side === 'fp' ? 'character' : 'army') });
     }
   }
+  if (canPassActionTurn(state) && top < 30) ideas.push({ worth: 30, go: () => passActionTurn(state) });
+  const next = tryAll(state, ideas);
+  return next === state ? layDieAside(state, getUnusedDice(state, side)[0]!.id) : next;
+}
 
-  // 2. Hunt Damage Absorption (FP)
-  if (state.phase === 'hunt_damage' && state.pendingHunt && aiSide === 'fp') {
-    const ph = state.pendingHunt;
-    if (
-      state.fellowship.guideId === 'gollum' &&
-      !ph.willReveal &&
-      !state.fellowship.revealed &&
-      state.fellowship.mordorStep === null &&
-      state.fellowship.corruption + ph.remainingDamage >= 9
-    ) {
-      return resolveHuntDamageChoice(state, 'gollum_reveal');
-    }
-    // Absorb with Companion if Corruption is dangerous (>= 6) or single hit >= 2 while Companions remain!
-    if (
-      state.fellowship.companions.length > 0 &&
-      (state.fellowship.corruption + ph.remainingDamage >= 7 || ph.remainingDamage >= 2)
-    ) {
-      if (state.fellowship.guideId === 'gandalf_grey' && ph.remainingDamage >= 2) {
-        return resolveHuntDamageChoice(state, 'guide');
-      }
-      return resolveHuntDamageChoice(state, 'random_companion');
-    }
-    return resolveHuntDamageChoice(state, 'ring');
+/** The best idea that the rules allow. */
+function tryAll(state: WotrState, ideas: readonly Idea[]): WotrState {
+  for (const idea of [...ideas].filter((i) => i.worth > 0).sort((a, b) => b.worth - a.worth)) {
+    const next = idea.go();
+    if (next !== state) return next;
   }
-
-  // 3. Combat Decisions
-  if (state.phase === 'combat' && state.battle) {
-    const b = state.battle;
-    if (b.step === 'choose_cards') {
-      const hand = state.players[aiSide].hand;
-      // Play a card in combat if hand >= 3 or strong combat effect in important battle
-      const tDef = REGION_BY_ID[b.targetRegionId];
-      const important = tDef.vp >= 1 || b.isSiege;
-      if (hand.length >= 3 || (important && hand.length >= 1)) {
-        return submitCombatCard(state, aiSide, hand[0]);
-      }
-      return submitCombatCard(state, aiSide, 'none');
-    }
-    // Attacker post-round choice: press attack if stronger or close to wiping defender!
-    const atkArmy = state.regions[b.fromRegionId].army;
-    const defArmy = b.isSiege
-      ? state.regions[b.targetRegionId].besiegedArmy
-      : state.regions[b.targetRegionId].army;
-    const atkUnits = getArmyUnitCount(atkArmy);
-    const defUnits = getArmyUnitCount(defArmy);
-    if (b.isSiege) {
-      const hasElite = atkArmy?.units.some((u) => u.elite > 0) ?? false;
-      if (hasElite && atkUnits >= defUnits) {
-        return continueOrEndBattle(state, 'press');
-      }
-      return continueOrEndBattle(state, 'cease');
-    }
-    if (atkUnits >= defUnits && atkUnits >= 2) {
-      return continueOrEndBattle(state, 'press');
-    }
-    return continueOrEndBattle(state, 'cease');
-  }
-
-  // 4. Phase 2: Fellowship Phase (FP)
-  if (state.phase === 'fellowship_phase' && aiSide === 'fp') {
-    if (!state.fellowship.revealed && state.fellowship.mordorStep === null && state.fellowship.progress > 0) {
-      const reachable = getReachableRegionsForFellowship(state, state.fellowship.progress);
-      if (reachable.minas_morgul !== undefined || reachable.morannon !== undefined) {
-        const entered = enterMordor(state);
-        return endFellowshipPhase(entered);
-      }
-      // Declare in Lórien or another safe FP stronghold along the path if corruption >= 3 or progress >= 5
-      if (state.fellowship.corruption >= 3 || state.fellowship.progress >= 5) {
-        let bestReg: string | null = null;
-        let bestDist = closestDistanceToMordorGate(state.fellowship.regionId);
-        for (const rid of Object.keys(reachable)) {
-          const d = closestDistanceToMordorGate(rid);
-          const def = REGION_BY_ID[rid];
-          const reg = state.regions[rid];
-          const isSafeHaven =
-            def &&
-            (def.settlement === 'stronghold' || def.settlement === 'city') &&
-            def.nativeSide === 'fp' &&
-            reg.control === 'fp' &&
-            !reg.besiegedArmy;
-          if (d < bestDist && (isSafeHaven || state.fellowship.progress >= 6)) {
-            bestDist = d;
-            bestReg = rid;
-          }
-        }
-        if (bestReg) {
-          const declared = declareFellowship(state, bestReg);
-          return endFellowshipPhase(declared);
-        }
-      }
-    }
-    return endFellowshipPhase(state);
-  }
-
-  // 5. Phase 3: Hunt Allocation (Shadow)
-  if (state.phase === 'hunt_allocation' && aiSide === 'shadow') {
-    const { min, max } = getHuntAllocationBounds(state);
-    let desired = 1;
-    if (state.fellowship.mordorStep !== null || state.fellowship.progress >= 4) {
-      desired = 2;
-    }
-    if (state.fellowship.mordorStep !== null && state.fellowship.mordorStep >= 2) {
-      desired = 3;
-    }
-    return confirmHuntAllocation(state, Math.max(min, Math.min(max, desired)));
-  }
-
-  // 6. Phase 5: Action Resolution
-  if (state.phase === 'action_resolution') {
-    const unused = getUnusedDice(state, aiSide);
-    if (unused.length === 0) return state;
-
-    if (aiSide === 'fp') {
-      return takeFpActionStep(state, unused);
-    }
-    return takeShadowActionStep(state, unused);
-  }
-
   return state;
 }
 
-function takeFpActionStep(state: WotrState, unused: ReturnType<typeof getUnusedDice>): WotrState {
-  // Priority A: Hide revealed Fellowship immediately!
-  if (state.fellowship.revealed) {
-    const hideDie =
-      state.fellowship.guideId === 'strider'
-        ? unused[0]
-        : unused.find((d) => d.face === 'character' || d.face === 'will_of_the_west');
-    if (hideDie) {
-      return actionHideFellowship(state, hideDie.id);
-    }
-    // Use an Elven Ring to convert a die to Character if Revealed in Mordor/danger!
-    const fpRing = state.rings.find((r) => r.owner === 'fp');
-    if (fpRing && !state.ringUsedThisTurn) {
-      return useElvenRing(state, fpRing.id, unused[0].id, 'character');
-    }
-  }
-
-  // Priority B: Crown Aragorn or Summon Gandalf the White with Will of the West!
-  const willDie = unused.find((d) => d.face === 'will_of_the_west');
-  if (willDie) {
-    for (const hero of ['aragorn', 'gandalf_white'] as const) {
-      const check = canSummonCharacter(state, hero);
-      if (check.ok) {
-        return actionSummonCharacter(state, willDie.id, hero, check.validRegionIds[0]);
-      }
-    }
-  }
-
-  // Priority C: Move the Fellowship toward Mount Doom when Hidden and Hunt risk is manageable!
-  const charDie = unused.find((d) => d.face === 'character') ?? willDie;
-  const eyes = getShadowEyesInHuntBox(state);
-  if (
-    charDie &&
-    !state.fellowship.revealed &&
-    (state.fellowship.corruption <= 8 || state.fellowship.mordorStep !== null || eyes <= 2)
-  ) {
-    // Separate Strider to Minas Tirith if within reach so Aragorn can be crowned!
-    if (
-      state.fellowship.companions.includes('strider') &&
-      state.companions.aragorn.status === 'available' &&
-      state.fellowship.mordorStep === null
-    ) {
-      const reach = getReachableRegionsForFellowship(
-        state,
-        state.fellowship.progress + COMPANIONS.strider.level
-      );
-      for (const gCity of ['minas_tirith', 'pelargir', 'dol_amroth']) {
-        if (reach[gCity] !== undefined && state.regions[gCity].army?.side !== 'shadow') {
-          return actionSeparateCompanion(state, charDie.id, 'strider', gCity);
-        }
-      }
-    }
-    return actionMoveFellowship(state, charDie.id);
-  }
-
-  // Priority D: Pass if fewer dice than Shadow to see Shadow's moves first
-  if (canPassActionTurn(state) && state.fellowship.revealed === false && unused.length <= 2) {
-    return passActionTurn(state);
-  }
-
-  // Priority E: Play helpful Event cards (healing corruption, special hunt tiles, mustering)
-  for (const die of unused) {
-    for (const cid of state.players.fp.hand) {
-      if (canPlayEventCardWithDie(state, die, cid)) {
-        const card = EVENT_CARD_BY_ID[cid];
-        if (
-          card.effectType === 'add_hunt_tile' ||
-          (card.effectType === 'heal_corruption' && state.fellowship.corruption >= 2) ||
-          card.effectType === 'muster_units' ||
-          card.effectType === 'summon_ent_attack'
-        ) {
-          return actionPlayEventCard(state, die.id, cid);
-        }
-      }
-    }
-  }
-
-  // Priority F: Muster units in Gondor / Rohan / Elves if At War, else advance Active Nations politically
-  const musterDie = unused.find(
-    (d) => d.face === 'muster' || d.face === 'muster_army' || d.face === 'will_of_the_west'
-  );
-  if (musterDie) {
-    for (const nat of ['gondor', 'rohan', 'elves', 'dwarves', 'north'] as const) {
-      if (state.politics[nat].step === 0) {
-        const targets = getMusterTargetsForNation(state, nat);
-        if (targets.length > 0) {
-          if (state.reserves[nat].elite > 0) {
-            const sh = targets.find((t) => REGION_BY_ID[t].settlement === 'stronghold' || REGION_BY_ID[t].settlement === 'city');
-            if (sh) return actionMusterUnits(state, musterDie.id, nat, sh, 'elite');
-          }
-          if (state.reserves[nat].regular > 0) {
-            return actionMusterUnits(state, musterDie.id, nat, targets[0], 'regular', targets[1]);
-          }
-        }
-      }
-    }
-    for (const nat of ['gondor', 'rohan', 'elves', 'north', 'dwarves'] as const) {
-      const pol = state.politics[nat];
-      if (pol.step > 1 || (pol.step === 1 && pol.active)) {
-        return actionAdvancePolitics(state, musterDie.id, nat);
-      }
-    }
-  }
-
-  // Priority G: Army counter-attack or reinforcement move
-  const armyDie = unused.find(
-    (d) => d.face === 'army' || d.face === 'muster_army' || d.face === 'will_of_the_west'
-  );
-  if (armyDie) {
-    for (const r of REGIONS) {
-      const reg = state.regions[r.id];
-      if (reg.army?.side === 'fp' && getArmyUnitCount(reg.army) >= 3) {
-        for (const nb of r.neighbors) {
-          const chk = canMoveArmyBetween(state, 'fp', r.id, nb);
-          const nbStack = state.regions[nb].army;
-          if (chk.canAttack && nbStack && getArmyUnitCount(reg.army) > getArmyUnitCount(nbStack)) {
-            return actionAttack(state, armyDie.id, r.id, nb);
-          }
-        }
-      }
-    }
-  }
-
-  // Priority H: Draw Event card if Event die
-  const evDie = unused.find((d) => d.face === 'event' || d.face === 'will_of_the_west');
-  if (evDie) {
-    const kind = state.players.fp.characterDeck.length >= state.players.fp.strategyDeck.length ? 'character' : 'strategy';
-    return actionDrawEventCard(state, evDie.id, kind);
-  }
-
-  // Fallback: play any playable card or use Elven Ring to turn a stuck die into Character!
-  for (const die of unused) {
-    for (const cid of state.players.fp.hand) {
-      if (canPlayEventCardWithDie(state, die, cid)) {
-        return actionPlayEventCard(state, die.id, cid);
-      }
-    }
-  }
-  const fpRing = state.rings.find((r) => r.owner === 'fp');
-  if (fpRing && !state.ringUsedThisTurn && !state.fellowship.revealed) {
-    return useElvenRing(state, fpRing.id, unused[0].id, 'character');
-  }
-
-  // Consume remaining unusable die gracefully by drawing/logging pass
-  const fallback = cloneFallbackConsumeDie(state, unused[0].id);
-  return fallback;
+function best<T>(list: readonly T[], worth: (item: T) => number): T | undefined {
+  return list.length === 0 ? undefined : [...list].sort((a, b) => worth(b) - worth(a))[0];
 }
 
-function takeShadowActionStep(state: WotrState, unused: ReturnType<typeof getUnusedDice>): WotrState {
-  // Priority A: Summon Witch-king / Saruman / Mouth of Sauron for permanent extra Action Dice!
-  const musterDie = unused.find((d) => d.face === 'muster' || d.face === 'muster_army');
-  if (musterDie) {
-    for (const minion of ['witch_king', 'saruman', 'mouth_of_sauron'] as const) {
-      const check = canSummonCharacter(state, minion);
-      if (check.ok) {
-        return actionSummonCharacter(state, musterDie.id, minion, check.validRegionIds[0]);
-      }
-    }
+function ideasFor(state: WotrState, side: Side, die: ActionDie): Idea[] {
+  const { face, id } = die;
+  const ideas: Idea[] = [...(side === 'fp' ? fellowshipIdeas(state, die) : nazgulIdeas(state, die)), ...marches(state, side, die), ...attacks(state, side, die)];
+  for (const who of side === 'fp' ? (['aragorn', 'gandalf_white'] as const) : (['witch_king', 'saruman', 'mouth_of_sauron'] as const)) {
+    const { validRegionIds } = canSummonCharacter(state, who);
+    if (validRegionIds.length > 0) ideas.push({ worth: 95, go: () => actionSummonCharacter(state, id, who, best(validRegionIds, (r) => units(state.regions[r]!.army))!) });
   }
-
-  // Priority B: Advance Sauron, Isengard, and Southrons to At War!
-  if (musterDie) {
-    for (const nat of SHADOW_NATIONS) {
-      if (state.politics[nat].step > 0) {
-        return actionAdvancePolitics(state, musterDie.id, nat);
-      }
-    }
+  for (const nation of side === 'fp' ? FP_NATIONS : SHADOW_NATIONS) {
+    if (politicsProblem(state, nation, face) !== null) continue;
+    const { step } = state.politics[nation];
+    const urgent = side === 'shadow' ? 78 - step * 3 : (danger(state, nation) > 0 ? 42 : 24) + (step === 1 ? 6 : 0);
+    ideas.push({ worth: urgent, go: () => actionAdvancePolitics(state, id, nation) });
   }
-
-  // Priority C: Play high-impact Corruption / Hunt Tile / Muster Event cards!
-  for (const die of unused) {
-    for (const cid of state.players.shadow.hand) {
-      if (canPlayEventCardWithDie(state, die, cid)) {
-        const card = EVENT_CARD_BY_ID[cid];
-        if (
-          card.effectType === 'add_hunt_tile' ||
-          card.effectType === 'corruption_attack' ||
-          card.effectType === 'muster_units'
-        ) {
-          return actionPlayEventCard(state, die.id, cid);
-        }
-      }
-    }
+  ideas.push(...musters(state, side, die));
+  if (face === 'event' || face === 'will_of_the_west') {
+    const { hand, strategyDeck, characterDeck } = state.players[side];
+    const kind = characterDeck.length >= strategyDeck.length ? 'character' : 'strategy';
+    ideas.push({ worth: hand.length < 6 ? 26 - hand.length * 2 : 2, go: () => actionDrawEventCard(state, id, kind) });
   }
-
-  // Priority D: Attack adjacent / besieged Free Peoples Strongholds & Cities when Shadow has superior force!
-  const attackDie = unused.find(
-    (d) => d.face === 'army' || d.face === 'muster_army' || d.face === 'character'
-  );
-  if (attackDie) {
-    // Check ongoing sieges first
-    for (const r of REGIONS) {
-      const reg = state.regions[r.id];
-      if (
-        reg.army?.side === 'shadow' &&
-        reg.besiegedArmy?.side === 'fp' &&
-        (attackDie.face !== 'character' || reg.army.nazgul > 0 || reg.army.minions.length > 0) &&
-        getArmyUnitCount(reg.army) >= getArmyUnitCount(reg.besiegedArmy)
-      ) {
-        return actionAttack(state, attackDie.id, r.id, r.id);
-      }
-    }
-    // Check adjacent attacks on FP settlements / armies
-    let bestAtk: { from: string; to: string; score: number } | null = null;
-    for (const r of REGIONS) {
-      const reg = state.regions[r.id];
-      if (!reg.army || reg.army.side !== 'shadow') continue;
-      if (attackDie.face === 'character' && reg.army.nazgul === 0 && reg.army.minions.length === 0) continue;
-      const myCount = getArmyUnitCount(reg.army);
-      if (myCount < 2) continue;
-
-      for (const nb of r.neighbors) {
-        const chk = canMoveArmyBetween(state, 'shadow', r.id, nb);
-        if (!chk.canAttack) continue;
-        const defCount = getArmyUnitCount(state.regions[nb].army);
-        if (myCount >= defCount) {
-          const nbDef = REGION_BY_ID[nb];
-          const score = (myCount - defCount) * 3 + nbDef.vp * 8;
-          if (!bestAtk || score > bestAtk.score) {
-            bestAtk = { from: r.id, to: nb, score };
-          }
-        }
-      }
-    }
-    if (bestAtk) {
-      return actionAttack(state, attackDie.id, bestAtk.from, bestAtk.to);
-    }
-  }
-
-  // Priority E: March Shadow Armies closer to unconquered Free Peoples VP Cities & Strongholds!
-  const armyDie = unused.find((d) => d.face === 'army' || d.face === 'muster_army');
-  if (armyDie) {
-    let bestMove: { from: string; to: string; score: number } | null = null;
-    for (const r of REGIONS) {
-      const reg = state.regions[r.id];
-      if (!reg.army || reg.army.side !== 'shadow' || getArmyUnitCount(reg.army) < 2) continue;
-      const curDist = closestEnemyVpTarget(state, r.id, 'shadow');
-      for (const nb of r.neighbors) {
-        const chk = canMoveArmyBetween(state, 'shadow', r.id, nb);
-        if (!chk.canMove) continue;
-        const nextDist = closestEnemyVpTarget(state, nb, 'shadow');
-        const nbDef = REGION_BY_ID[nb];
-        const captureBonus =
-          nbDef.vp > 0 && nbDef.nativeSide === 'fp' && state.regions[nb].control !== 'shadow' ? 25 : 0;
-        const gain = (curDist - nextDist) * 5 + captureBonus + getArmyUnitCount(reg.army);
-        if (gain > 0 && (!bestMove || gain > bestMove.score)) {
-          bestMove = { from: r.id, to: nb, score: gain };
-        }
-      }
-    }
-    if (bestMove) {
-      return actionMoveArmy(state, armyDie.id, bestMove.from, bestMove.to);
-    }
-  }
-
-  // Priority F: Muster reinforcements in Sauron / Isengard / Southron strongholds!
-  if (musterDie) {
-    for (const nat of SHADOW_NATIONS) {
-      if (state.politics[nat].step === 0) {
-        const targets = getMusterTargetsForNation(state, nat);
-        if (targets.length > 0) {
-          if (state.reserves[nat].elite > 0) {
-            const sh = targets.find((t) => REGION_BY_ID[t].settlement === 'stronghold' || REGION_BY_ID[t].settlement === 'city');
-            if (sh) return actionMusterUnits(state, musterDie.id, nat, sh, 'elite');
-          }
-          if (state.reserves[nat].regular > 0) {
-            return actionMusterUnits(state, musterDie.id, nat, targets[0], 'regular', targets[1]);
-          }
-        }
-      }
-    }
-  }
-
-  // Priority G: Character die — one die moves any or all Nazgûl and Minions. Fly a Nazgûl onto the Fellowship's
-  // region (for Hunt re-rolls), and send loose Nazgûl to lead the biggest Shadow armies that have no leader.
-  const charDie = unused.find((d) => d.face === 'character');
-  if (charDie) {
-    const plan: CharacterMove[] = [];
-    const planned = (rid: string) => plan.filter((m) => m.from === rid).length;
-    const tryAdd = (move: CharacterMove) => {
-      if (actionMoveCharacters(state, charDie.id, [...plan, move]) !== state) plan.push(move);
-    };
-
-    const fRid = state.fellowship.regionId;
-    const fDef = REGION_BY_ID[fRid];
-    const fReg = state.regions[fRid];
-    const canLandOnFellowship =
-      !(fDef.settlement === 'stronghold' && fReg.control === 'fp' && !fReg.besiegedArmy) &&
-      fReg.loneNazgul === 0 &&
-      (fReg.army?.nazgul ?? 0) === 0;
-    if (canLandOnFellowship) {
-      const nazSrc = REGIONS.find((r) => {
-        if (r.id === fRid) return false;
-        const rg = state.regions[r.id];
-        return rg.loneNazgul > 0 || (rg.army?.side === 'shadow' && rg.army.nazgul > 1);
-      });
-      if (nazSrc) tryAdd({ who: 'nazgul', from: nazSrc.id, to: fRid });
-    }
-
-    const leaderless = REGIONS.filter((r) => {
-      const a = state.regions[r.id].army;
-      return a?.side === 'shadow' && a.nazgul === 0 && a.minions.length === 0 && getArmyUnitCount(a) >= 3;
-    }).sort((a, b) => getArmyUnitCount(state.regions[b.id].army) - getArmyUnitCount(state.regions[a.id].army));
-    for (const target of leaderless) {
-      const src = REGIONS.find(
-        (r) => r.id !== target.id && r.id !== fRid && state.regions[r.id].loneNazgul - planned(r.id) > 0
-      );
-      if (!src) break;
-      tryAdd({ who: 'nazgul', from: src.id, to: target.id });
-    }
-
-    if (plan.length) {
-      const moved = actionMoveCharacters(state, charDie.id, plan);
-      if (moved !== state) return moved;
-    }
-  }
-
-  // Priority H: Event die — draw Character or Strategy card
-  const evDie = unused.find((d) => d.face === 'event');
-  if (evDie) {
-    const kind = state.players.shadow.characterDeck.length >= state.players.shadow.strategyDeck.length ? 'character' : 'strategy';
-    return actionDrawEventCard(state, evDie.id, kind);
-  }
-
-  // Play any legal card in hand
-  for (const die of unused) {
-    for (const cid of state.players.shadow.hand) {
-      if (canPlayEventCardWithDie(state, die, cid)) {
-        return actionPlayEventCard(state, die.id, cid);
-      }
-    }
-  }
-
-  void FP_NATIONS;
-  return cloneFallbackConsumeDie(state, unused[0].id);
+  return ideas;
 }
 
-function cloneFallbackConsumeDie(state: WotrState, dieId: string): WotrState {
-  const next = structuredClone(state);
-  const die = next.dice.find((d) => d.id === dieId);
-  if (die) die.used = true;
-  const opp = otherSide(next.activeSide);
-  if (getUnusedDice(next, opp).length > 0) {
-    next.activeSide = opp;
-  } else if (getUnusedDice(next, next.activeSide).length === 0) {
-    // Trigger end-of-round via pass/advance using a benign draw or next round
-    return confirmRoundRolloverIfDone(next);
-  }
-  return next;
+/** How close the enemy is to the cities of a nation. */
+function danger(state: WotrState, nation: NationId): number {
+  return REGIONS.filter((r) => r.nation === nation && r.vp > 0 && state.regions[r.id]!.control === state.politics[nation].side)
+    .reduce((n, r) => n + threat(state, r.id), 0);
 }
 
-function confirmRoundRolloverIfDone(state: WotrState): WotrState {
-  // Use actionDrawEventCard on a synthetic temporary event die so engine's exact victory-check & round-advance runs!
-  state.dice.push({
-    id: `rollover_${state.round}`,
-    side: state.activeSide,
-    face: 'event',
-    used: false,
-    inHuntBox: false,
-  });
-  return actionDrawEventCard(state, `rollover_${state.round}`, 'strategy');
+const threat = (state: WotrState, id: string): number => {
+  const enemy = otherSide(REGION_BY_ID[id]!.nativeSide ?? 'shadow');
+  const near = distancesFrom(id);
+  return armiesOf(state, enemy).reduce((n, at) => n + (near[at]! <= 2 ? units(state.regions[at]!.army) * (3 - near[at]!) : 0), 0);
+};
+
+function fellowshipIdeas(state: WotrState, die: ActionDie): Idea[] {
+  const f = state.fellowship;
+  const ideas: Idea[] = [];
+  const character = die.face === 'character' || die.face === 'will_of_the_west';
+  if (f.revealed) return character || f.guideId === 'strider' ? [{ worth: 88, go: () => actionHideFellowship(state, die.id) }] : ideas;
+  if (!character) return ideas;
+  const { chance } = searchOdds(state);
+  ideas.push({ worth: f.mordorStep !== null ? 74 : 70 - chance * (6 + 4 * f.corruption), go: () => actionMoveFellowship(state, die.id) });
+  if (f.mordorStep !== null || f.companions.length < 3) return ideas;
+  for (const who of f.companions) {
+    const to = separationTargets(state, [who]);
+    const crown = who === 'strider' && state.companions.aragorn.status === 'available' ? to.find((id) => ['minas_tirith', 'pelargir', 'dol_amroth'].includes(id) && state.regions[id]!.control === 'fp') : undefined;
+    const wakes = who === 'strider' || who === 'gandalf_grey' ? undefined : to.find((id) => wakesUp(state, who, id));
+    if (crown) ideas.push({ worth: 80, go: () => actionSeparateCompanion(state, die.id, who, crown) });
+    else if (wakes) ideas.push({ worth: 52 + danger(state, REGION_BY_ID[wakes]!.nation!) / 4, go: () => actionSeparateCompanion(state, die.id, who, wakes) });
+  }
+  return ideas;
+}
+
+function wakesUp(state: WotrState, who: CompanionId, id: string): boolean {
+  const { nation, settlement } = REGION_BY_ID[id]!;
+  const own: Partial<Record<CompanionId, NationId>> = { legolas: 'elves', gimli: 'dwarves', boromir: 'gondor' };
+  return Boolean(nation && (settlement === 'city' || settlement === 'stronghold') && state.regions[id]!.control === 'fp' && !state.politics[nation].active &&
+    (!own[who] || own[who] === nation) && danger(state, nation) > 0);
+}
+
+/** One Nazgûl searches where the Fellowship was last seen, and the others lead the big armies. */
+function nazgulIdeas(state: WotrState, die: ActionDie): Idea[] {
+  if (die.face !== 'character') return [];
+  const plan: CharacterMove[] = [];
+  const add = (move: CharacterMove | undefined) => {
+    if (move && actionMoveCharacters(state, die.id, [...plan, move]) !== state) plan.push(move);
+  };
+  const spare = (id: string) => {
+    const { army, loneNazgul } = state.regions[id]!;
+    return loneNazgul + (army?.side === 'shadow' ? Math.max(0, army.nazgul - 1) : 0) - plan.filter((m) => m.from === id).length;
+  };
+  const from = (goal: string) => REGIONS.map((r) => r.id).find((id) => id !== goal && id !== at && spare(id) > 0);
+  const at = state.fellowship.regionId;
+  const hunts = state.fellowship.mordorStep === null && nazgulInRegion(state, at) === 0 ? from(at) : undefined;
+  if (hunts) add({ who: 'nazgul', from: hunts, to: at });
+  const leaderless = armiesOf(state, 'shadow').filter((id) => {
+    const army = state.regions[id]!.army!;
+    return army.nazgul + army.minions.length === 0 && units(army) >= 4;
+  }).sort((a, b) => units(state.regions[b]!.army) - units(state.regions[a]!.army));
+  for (const id of leaderless) {
+    const start = from(id);
+    if (start) add({ who: 'nazgul', from: start, to: id });
+  }
+  return plan.length > 0 ? [{ worth: (plan.some((m) => m.to === at) ? 34 : 18) + plan.length * 4, go: () => actionMoveCharacters(state, die.id, plan) }] : [];
+}
+
+function musters(state: WotrState, side: Side, die: ActionDie): Idea[] {
+  if (!['muster', 'muster_army', 'will_of_the_west'].includes(die.face)) return [];
+  const ideas: Idea[] = [];
+  for (const nation of side === 'fp' ? FP_NATIONS : SHADOW_NATIONS) {
+    const worth = (id: string) => (side === 'fp' ? threat(state, id) * 2 + REGION_BY_ID[id]!.vp * 3 : 12 - Math.min(10, bestDistance(state, id))) + (units(state.regions[id]!.army) > 0 ? 2 : 0);
+    const elite = best(getMusterTargetsForNation(state, nation, 'elite').filter((id) => units(state.regions[id]!.army) < 9), worth);
+    if (elite) ideas.push({ worth: 38 + Math.min(20, worth(elite)), go: () => actionMusterUnits(state, die.id, [{ nation, kind: 'elite', regionId: elite }]) });
+    const places = getMusterTargetsForNation(state, nation, 'regular').sort((a, b) => worth(b) - worth(a)).slice(0, state.reserves[nation].regular);
+    if (places[0]) ideas.push({ worth: 36 + Math.min(20, worth(places[0])), go: () => actionMusterUnits(state, die.id, places.slice(0, 2).map((regionId) => ({ nation, kind: 'regular', regionId }))) });
+  }
+  if (side === 'shadow') {
+    const nest = best(getMusterTargetsForNation(state, 'sauron', 'leader'), (id) => units(state.regions[id]!.army));
+    if (nest && REGIONS.reduce((n, r) => n + nazgulInRegion(state, r.id), 0) < 5) ideas.push({ worth: 40, go: () => actionMusterUnits(state, die.id, [{ nation: 'sauron', kind: 'leader', regionId: nest }, ...(getMusterTargetsForNation(state, 'isengard')[0] ? [{ nation: 'isengard' as const, kind: 'regular' as const, regionId: getMusterTargetsForNation(state, 'isengard')[0]! }] : [])]) });
+    const { recruit, upgrade } = voiceOfSaruman(state);
+    if (die.face !== 'will_of_the_west') {
+      if (upgrade === 2) ideas.push({ worth: 52, go: () => actionVoiceOfSaruman(state, die.id, 'upgrade') });
+      if (recruit.length > 1) ideas.push({ worth: 40 + recruit.length * 4, go: () => actionVoiceOfSaruman(state, die.id, 'recruit') });
+    }
+  }
+  return ideas;
+}
+
+const bestDistance = (state: WotrState, from: string): number =>
+  Math.min(99, ...REGIONS.filter((r) => r.vp > 0 && r.nativeSide === 'fp' && state.regions[r.id]!.control === 'fp').map((r) => distancesFrom(from)[r.id] ?? 99));
+
+function marches(state: WotrState, side: Side, die: ActionDie): Idea[] {
+  const ideas: Idea[] = [];
+  for (const from of armiesOf(state, side)) {
+    const army = state.regions[from]!.army!;
+    if (state.regions[from]!.besiegedArmy || units(army) < 2) continue;
+    const home = REGION_BY_ID[from]!;
+    if (side === 'fp') {
+      // Friends in need next door, if home is safe.
+      if (home.vp > 0 && threat(state, from) > 0) continue;
+      const to = best(home.neighbors.filter((n) => REGION_BY_ID[n]!.vp > 0 && state.regions[n]!.control === 'fp' && threat(state, n) > 4 && canMarch(state, from, n, die.face)), (n) => threat(state, n));
+      if (to) ideas.push({ worth: 22 + units(army), go: () => actionMoveArmy(state, die.id, from, to) });
+      continue;
+    }
+    // Somebody stays in a place that counts if the enemy is near.
+    const stays = home.vp > 0 && armiesOf(state, 'fp').some((id) => distancesFrom(from)[id]! <= 2);
+    const way = bestMarch(state, side, from, home.neighbors.filter((n) => canMarch(state, from, n, die.face, stays)));
+    if (way.worth > 0) ideas.push({ worth: Math.min(66, 24 + way.worth * 3 + units(army)), go: () => actionMoveArmy(state, die.id, from, way.id, stays) });
+  }
+  return ideas;
+}
+
+function attacks(state: WotrState, side: Side, die: ActionDie): Idea[] {
+  const ideas: Idea[] = [];
+  for (const from of armiesOf(state, side)) {
+    const party = attackParty(state, side, from)?.going;
+    if (!party || units(party) < 2) continue;
+    for (const to of attackTargets(state, side, from)) {
+      const reg = state.regions[to]!;
+      const enemy = [reg.army, reg.besiegedArmy].find((a) => a?.side === otherSide(side))!;
+      const edge = units(party) + Math.min(3, nazgulLeadership(party)) / 2 - units(enemy) * (to === from ? 1.4 : 1) - eliteCount(enemy) * 0.6;
+      const { vp } = REGION_BY_ID[to]!;
+      const goal = reg.control === otherSide(side) ? vp : 0;
+      if (edge > (goal > 0 ? 0 : 1)) ideas.push({ worth: Math.min(82, 34 + edge * 4 + goal * 8), go: () => actionAttack(state, die.id, from, to) });
+    }
+  }
+  return ideas;
+}
+
+// ---- Cards ----
+
+function cards(state: WotrState, side: Side, die: ActionDie): Idea[] {
+  return state.players[side].hand.filter((id) => canPlayEventCardWithDie(state, die, id))
+    .map((id) => ({ worth: cardWorth(state, id), go: () => actionPlayEventCard(state, die.id, id, answersFor(state, die.id, id)) }));
+}
+
+/** What a card is worth right now, on the same scale as the other ideas. */
+function cardWorth(state: WotrState, id: string): number {
+  const f = state.fellowship;
+  const { corruption, guideId, companions, revealed } = f;
+  const inFellowship = (who: CompanionId) => companions.includes(who);
+  const war = (nation: NationId) => state.politics[nation].step === 0;
+  const helps = (nation: FpNationId) => 30 + Math.min(20, danger(state, nation) / 2);
+  const near = (ids: readonly string[]) => Object.values(state.companions).some((c) => c.status === 'on_map' && ids.some((to) => distancesFrom(c.regionId!)[to]! <= COMPANIONS[c.id].level));
+  const besieged = (side: Side) => armiesOf(state, side).filter((at) => state.regions[at]!.besiegedArmy).length;
+  const biggest = (side: Side) => Math.max(0, ...armiesOf(state, side).map((at) => units(state.regions[at]!.army)));
+  switch (id) {
+    case 'fp_strategy_01': return 46;
+    case 'fp_strategy_02': return danger(state, 'elves') > 6 ? 44 : 14;
+    case 'fp_strategy_03': return 8;
+    case 'fp_strategy_04': return !war('dwarves') && near(['erebor', 'ered_luin']) ? 44 : 4;
+    case 'fp_strategy_05': return 30 + biggest('shadow') * 2;
+    case 'fp_strategy_06': return 42;
+    case 'fp_strategy_07': return !war('north') && near(['the_shire', 'bree']) ? 34 : 4;
+    case 'fp_strategy_08': return 46;
+    case 'fp_strategy_09': return 44;
+    case 'fp_strategy_10': return 48;
+    case 'fp_strategy_11': return danger(state, 'gondor') > 6 ? 50 : 12;
+    case 'fp_strategy_12': return 4;
+    case 'fp_strategy_13': return helps('gondor');
+    case 'fp_strategy_14': case 'fp_strategy_18': return helps('gondor');
+    case 'fp_strategy_16': case 'fp_strategy_23': return helps('rohan');
+    case 'fp_strategy_15': case 'fp_strategy_21': case 'fp_strategy_24': return helps('elves') + 6;
+    case 'fp_strategy_17': case 'fp_strategy_19': case 'fp_strategy_20': return helps('north') + 2;
+    case 'fp_strategy_22': return helps('dwarves');
+    case 'fp_character_01': case 'fp_character_02': return 40;
+    case 'fp_character_03': return 58;
+    case 'fp_character_04': return 50;
+    case 'fp_character_05': return 52;
+    case 'fp_character_06': return inFellowship('gimli') || inFellowship('legolas') ? 46 : 2;
+    case 'fp_character_07': return inFellowship('boromir') ? 46 : 2;
+    case 'fp_character_08': return inFellowship('gandalf_grey') ? 60 : 2;
+    case 'fp_character_09': return corruption < 2 ? 5 : 30 + corruption * (guideId === 'strider' ? 8 : 5);
+    case 'fp_character_10': return guideId === 'gollum' ? 72 : corruption * 9;
+    case 'fp_character_12': return corruption === 0 ? 1 : 20 + corruption * 6;
+    case 'fp_character_11': return corruption >= 3 && companions.length > 3 ? 34 : 6;
+    case 'fp_character_13': return 8;
+    case 'fp_character_14': return 44;
+    case 'fp_character_15': case 'fp_character_16': return inFellowship('strider') && companions.length > 3 ? 40 : 10;
+    case 'fp_character_17': return near(['dale', 'erebor', 'woodland_realm']) ? 42 : 8;
+    case 'fp_character_18': return 40;
+    case 'fp_character_19': case 'fp_character_20': case 'fp_character_21': return 62;
+    case 'fp_character_22': return 46;
+    case 'fp_character_23': return 44;
+    case 'fp_character_24': return 44;
+
+    case 'sh_strategy_01': return 40;
+    case 'sh_strategy_02': case 'sh_character_20': return 74;
+    case 'sh_strategy_03': return 48;
+    case 'sh_strategy_04': return 58;
+    case 'sh_strategy_05': return 26;
+    case 'sh_strategy_06': return 44;
+    case 'sh_strategy_07': case 'sh_strategy_08': return 36;
+    case 'sh_strategy_09': return 48;
+    case 'sh_strategy_10': return war('southrons') && units(state.regions.umbar!.army) > 2 ? 58 : 30;
+    case 'sh_strategy_11': return 50;
+    case 'sh_strategy_12': return 30;
+    case 'sh_strategy_13': case 'sh_strategy_14': return 40;
+    case 'sh_strategy_15': return 48;
+    case 'sh_strategy_16': return 62;
+    case 'sh_strategy_17': return 54;
+    case 'sh_strategy_18': return 64;
+    case 'sh_strategy_19': return 50;
+    case 'sh_strategy_20': return 54;
+    case 'sh_strategy_21': case 'sh_strategy_23': case 'sh_strategy_24': return 58;
+    case 'sh_strategy_22': return 40;
+    case 'sh_character_01': case 'sh_character_03': return 64;
+    case 'sh_character_02': case 'sh_character_04': return 56;
+    case 'sh_character_05': case 'sh_character_07': return 56;
+    case 'sh_character_06': return 60;
+    case 'sh_character_08': return 50;
+    case 'sh_character_09': return guideId === 'gollum' ? 30 : 56;
+    case 'sh_character_10': return f.progress > 1 ? 54 : 30;
+    case 'sh_character_11': return 24 + f.progress * 3;
+    case 'sh_character_12': return revealed ? 62 : 24;
+    case 'sh_character_13': case 'sh_character_14': return revealed ? 50 : 20;
+    case 'sh_character_15': return companions.length > 2 ? 40 : 8;
+    case 'sh_character_16': return 42;
+    case 'sh_character_17': return 20;
+    case 'sh_character_18': return f.progress > 3 || f.mordorStep !== null ? 36 : 14;
+    case 'sh_character_19': return 48;
+    case 'sh_character_21': return 38;
+    case 'sh_character_22': return state.politics.rohan.active || onTable(state, 'shadow', id) ? 1 : 34;
+    case 'sh_character_23': return besieged('shadow') > 0 ? 40 : 32;
+    case 'sh_character_24': return 50;
+    default: return 20;
+  }
 }

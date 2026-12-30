@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, togglePlayCard } from './engine/gameEngine';
 import { ALL_POWERS } from './engine/powers';
-import { handCardCommand, powerRangeLabel, powerTargetLabel } from './powerPresentation';
+import { handCardCommand, powerRangeLabel, powerTargetLabel, rangeOrigin } from './powerPresentation';
 
 function setup() {
   return createGame({ players: [{ name: 'River', spiritId: 'river', boardId: 'A' }], useBlightedIslandCard: true }, () => 0.4);
@@ -36,6 +36,9 @@ describe('hand and card reader controls', () => {
     expect(handCardCommand(state, player, card, false).kind).toBeNull();
     player.slowAsFastAllowed = 1;
     expect(handCardCommand(state, player, card, false)).toMatchObject({kind: 'resolve', usesSlowAsFast: true});
+    state.pending = { type: 'gain_power_deck', playerId: 'other' };
+    expect(handCardCommand(state, player, card, false)).toMatchObject({kind: null, usesSlowAsFast: true});
+    state.pending = null;
     state.phase = 'slow_powers';
     player.resolvedPowers = [card.id];
     expect(handCardCommand(state, player, card, false).kind).toBeNull();
@@ -47,5 +50,15 @@ describe('hand and card reader controls', () => {
     expect(powerRangeLabel(ALL_POWERS.rivers_bounty.target)).toBe('0');
     expect(powerRangeLabel(ALL_POWERS.boon_of_vigor.target)).toBe('—');
     expect(powerTargetLabel(ALL_POWERS.boon_of_vigor.target)).toBe('Any Spirit');
+  });
+
+  it('explains Sacred Site and terrain range origins, including River Wetlands', () => {
+    const sacred = { targetType: 'land' as const, range: 1, fromSacredSite: true, targetDescription: 'Any Land' };
+    expect(rangeOrigin(sacred)).toContain('2 or more of your Presence');
+    expect(rangeOrigin(sacred)).not.toContain('Wetlands');
+    expect(rangeOrigin(sacred, 'river')).toContain('or Wetlands with any of it');
+    expect(rangeOrigin({ ...sacred, targetDescription: 'Two lands: one at range 1' })).toMatch(/^Two lands: one at range 1 and one at range 2\./);
+    expect(rangeOrigin({ targetType: 'land', range: 1, fromTerrain: 'jungle', targetDescription: 'Jungle' })).toBe('Count from your Presence in a Jungle.');
+    expect(rangeOrigin({ targetType: 'land', range: 1, targetDescription: 'Any Land' })).toBeNull();
   });
 });

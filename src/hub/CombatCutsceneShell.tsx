@@ -1,7 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Keyboard, Swords, X } from 'lucide-react';
-import { AutoCloseSwitch, useAutoCloseCutscene } from './autoCloseCutscenes';
+import { AutoCloseSwitch, CUTSCENE_AUTO_CLOSE_MS, readingMs, useAutoCloseCutscene } from './autoCloseCutscenes';
+import { DiceWatchContext, useDiceWatch } from './RollingDie';
+import { holdTaps, windowIsOnTop } from './taps';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { isTypingInInput } from './useTabletopPreferences';
 import './combatCutsceneShell.css';
 
@@ -38,59 +41,28 @@ export interface CombatCutsceneModalProps {
   returnLabel?: string;
   /** Never closes by itself: closing it makes a game move, or it shows the final result. */
   stay?: boolean;
-  /** Longer than usual for scenes with something to read. */
+  /** Leave it out, and a scene stays up as long as it takes to read. */
   autoCloseMs?: number;
+  /**
+   * The game still tells how the dice came out. Until then the result (subtitle, numbers, badge, stamps)
+   * stays hidden and the scene stays open. Hub dice inside the scene do this by themselves.
+   */
+  rolling?: boolean;
   leftSide?: CombatantPanelData;
   rightSide?: CombatantPanelData;
   centerBadge?: { primary: string; secondary?: string; tone?: 'danger' | 'gold' | 'info' };
   /** For games that draw their own scene and need more room for it. */
   className?: string;
-  children?: React.ReactNode;
+  /** As a function, it learns whether dice are still rolling, so that it can keep the result to itself. */
+  children?: React.ReactNode | ((rolling: boolean) => React.ReactNode);
 }
 
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** A tap this soon was meant for whatever was there before the scene opened. */
+const JUST_OPENED_MS = 320;
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest('button, a[href], [role="button"], summary'));
-}
-
-function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLElement | null>): void {
-  useEffect(() => {
-    if (!active || typeof document === 'undefined') return;
-    const container = containerRef.current;
-    if (!container) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-    if (focusables.length > 0 && !container.contains(document.activeElement)) {
-      focusables[0].focus({ preventScroll: true });
-    }
-    const onTab = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
-      const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const activeEl = document.activeElement;
-      if (e.shiftKey) {
-        if (!container.contains(activeEl) || activeEl === first) {
-          e.preventDefault();
-          last.focus({ preventScroll: true });
-        }
-      } else if (!container.contains(activeEl) || activeEl === last) {
-        e.preventDefault();
-        first.focus({ preventScroll: true });
-      }
-    };
-    window.addEventListener('keydown', onTab, true);
-    return () => {
-      window.removeEventListener('keydown', onTab, true);
-      if (opener && opener.isConnected && !opener.matches(':disabled')) {
-        opener.focus({ preventScroll: true });
-      }
-    };
-  }, [active, containerRef]);
 }
 
 /**
@@ -105,11 +77,12 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
   peekBoard,
   onTogglePeek,
   onDisableCutscenes,
-  onClose,
+  onClose: close,
   continueLabel = 'Continue',
   returnLabel = 'Return to Cutscene',
   stay = false,
   autoCloseMs,
+  rolling = false,
   leftSide,
   rightSide,
   centerBadge,
@@ -118,33 +91,74 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(!peekBoard, modalRef);
-  const sceneKey = `${kicker}|${title}|${subtitle ?? ''}`;
-  useAutoCloseCutscene(stay || peekBoard ? null : sceneKey, onClose, autoCloseMs);
+  // Counts what was closed, so that the next scene is a new one even if it says the same.
+  const [closed, setClosed] = useState(0);
+  const onClose = () => {
+    setClosed((n) => n + 1);
+    close();
+  };
+  const sceneKey = `${closed}|${kicker}|${title}|${subtitle ?? ''}`;
+  const dice = useDiceWatch();
+  const inAir = rolling || dice.rolling;
+  const hadDice = useRef(false);
+  if (inAir) hadDice.current = true;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [readMs, setReadMs] = useState(CUTSCENE_AUTO_CLOSE_MS);
+  useLayoutEffect(() => {
+    setReadMs(readingMs(`${title} ${subtitle ?? ''} ${bodyRef.current?.innerText ?? ''}`));
+  }, [sceneKey, inAir, peekBoard]);
+  const closeMs = autoCloseMs ?? readMs;
+  // The scenes tell what the others do, so nobody loses them all through one tap that went wrong.
+  const [leaving, setLeaving] = useState({ scene: '', at: 0 });
+  const sure = leaving.scene === sceneKey;
+  const turnOff = () => {
+    if (!sure) return setLeaving({ scene: sceneKey, at: performance.now() });
+    if (performance.now() - leaving.at < JUST_OPENED_MS) return;
+    onDisableCutscenes();
+    onClose();
+  };
+  useAutoCloseCutscene(stay || peekBoard || inAir || sure ? null : sceneKey, onClose, closeMs);
+  // Closing this one makes a move, so nobody does it before they know the result.
+  const locked = stay && inAir;
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    openedAt.current = performance.now();
+    // This goes by when a tap was made, however late a busy phone hands it on, and refuses a finger that is down already.
+    if (!peekBoard && !windowIsOnTop()) holdTaps(JUST_OPENED_MS);
+  }, [sceneKey, locked]);
+  // The next scene uses the same window, and begins at its top.
+  useLayoutEffect(() => { modalRef.current?.scrollTo(0, 0); }, [closed, kicker]);
+  const tooSoon = () => performance.now() - openedAt.current < JUST_OPENED_MS;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingInInput(e)) return;
+      if (isTypingInInput(e) || windowIsOnTop()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      if ((k === 'enter' || k === ' ' || k === 'escape') && !peekBoard && tooSoon()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (k === 'p') {
         e.preventDefault();
         e.stopPropagation();
-        onTogglePeek();
+        if (!locked) onTogglePeek();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         if (peekBoard) onTogglePeek();
-        else onClose();
+        else if (!locked) onClose();
       } else if (e.key === 'Enter' || e.key === ' ') {
         if (isInteractiveTarget(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        if (!locked) onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [peekBoard, onTogglePeek, onClose]);
+  }, [peekBoard, onTogglePeek, onClose, locked]);
 
   const portalTarget = typeof document !== 'undefined' ? document.body : null;
 
@@ -163,7 +177,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
         <button type="button" className="bgh-cs-btn is-primary" onClick={onTogglePeek}>
           <Eye size={13} /> {returnLabel} <kbd className="bgh-cs-kbd">P</kbd>
         </button>
-        <button type="button" className="bgh-cs-btn" onClick={onClose}>
+        <button type="button" className="bgh-cs-btn" onClick={onClose} disabled={locked}>
           {continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>
         </button>
       </div>
@@ -173,7 +187,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
 
   const renderSide = (side: CombatantPanelData) => {
     const pct = side.hpBar && side.hpBar.max > 0
-      ? Math.max(0, Math.min(100, (side.hpBar.after / side.hpBar.max) * 100))
+      ? Math.max(0, Math.min(100, ((inAir ? side.hpBar.before : side.hpBar.after) / side.hpBar.max) * 100))
       : null;
     return (
       <div
@@ -199,9 +213,9 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
         {side.sprites && side.sprites.length > 0 && (
           <div className="bgh-cs-sprites">
             {side.sprites.map((sp, i) => (
-              <span key={`${sp.alt}-${i}`} className={`bgh-cs-sprite-wrap ${sp.fallen ? 'is-fallen' : ''}`}>
+              <span key={`${sp.alt}-${i}`} className={`bgh-cs-sprite-wrap ${sp.fallen && !inAir ? 'is-fallen' : ''}`}>
                 <img src={sp.src} alt={sp.alt} draggable={false} />
-                {sp.fallen && <i>✕</i>}
+                {sp.fallen && !inAir && <i>✕</i>}
               </span>
             ))}
           </div>
@@ -212,7 +226,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
             <div className="bgh-cs-hp-head">
               <span>{side.hpBar.label ?? 'HP'}</span>
               <strong>
-                {side.hpBar.before} → {side.hpBar.after}/{side.hpBar.max}
+                {side.hpBar.before}{!inAir && ` → ${side.hpBar.after}`}/{side.hpBar.max}
               </strong>
             </div>
             <div className="bgh-cs-hp-track">
@@ -246,8 +260,9 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
       aria-label={title}
       style={{ ['--cs-accent' as string]: accentColor }}
     >
-      <div className="bgh-cs-modal" ref={modalRef}>
-        <div className="bgh-cs-head">
+      <div className="bgh-cs-modal" ref={modalRef} data-rolling={inAir || undefined} data-told={(hadDice.current && !inAir) || undefined}
+        onClickCapture={(e) => { if (tooSoon()) { e.preventDefault(); e.stopPropagation(); } }}>
+        <div className="bgh-cs-head bgh-cs-lead">
           <div>
             <div className="bgh-cs-kicker">
               <Swords size={12} /> {kicker}
@@ -259,6 +274,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
             <button
               type="button"
               className="bgh-cs-btn is-accent"
+              disabled={locked}
               onClick={onTogglePeek}
               title="Temporarily hide popup to inspect the board (P)"
             >
@@ -267,6 +283,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
             <button
               type="button"
               className="bgh-cs-close"
+              disabled={locked}
               onClick={onClose}
               aria-label="Close cutscene"
             >
@@ -275,40 +292,41 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
           </div>
         </div>
 
-        {leftSide && rightSide && (
-          <div className="bgh-cs-arena">
+        {leftSide && (
+          <div className="bgh-cs-arena" data-single={!rightSide || undefined}>
             {renderSide(leftSide)}
-            <div className="bgh-cs-vs">
-              <div className="bgh-cs-vs-orb">
-                <Swords size={20} />
+            {(rightSide || centerBadge) && (
+              <div className="bgh-cs-vs">
+                {rightSide && (
+                  <div className="bgh-cs-vs-orb">
+                    <Swords size={20} />
+                  </div>
+                )}
+                {centerBadge && (
+                  <div className={`bgh-cs-center-badge tone-${centerBadge.tone ?? 'gold'}`}>
+                    <strong>{centerBadge.primary}</strong>
+                    {centerBadge.secondary && <span>{centerBadge.secondary}</span>}
+                  </div>
+                )}
               </div>
-              {centerBadge && (
-                <div className={`bgh-cs-center-badge tone-${centerBadge.tone ?? 'gold'}`}>
-                  <strong>{centerBadge.primary}</strong>
-                  {centerBadge.secondary && <span>{centerBadge.secondary}</span>}
-                </div>
-              )}
-            </div>
-            {renderSide(rightSide)}
+            )}
+            {rightSide && renderSide(rightSide)}
           </div>
         )}
 
-        {children && <div className="bgh-cs-body">{children}</div>}
+        {children && (
+          <DiceWatchContext.Provider value={dice}>
+            <div className="bgh-cs-body" ref={bodyRef}>{typeof children === 'function' ? children(inAir) : children}</div>
+          </DiceWatchContext.Provider>
+        )}
 
         <div className="bgh-cs-foot">
-          <button
-            type="button"
-            className="bgh-cs-link"
-            onClick={() => {
-              onDisableCutscenes();
-              onClose();
-            }}
-          >
-            Prefer faster play? Turn Cutscenes Off
+          <button type="button" className="bgh-cs-link" disabled={locked} onClick={turnOff}>
+            {sure ? 'Tap again for no more of these scenes. The menu brings them back.' : 'Turn these scenes off'}
           </button>
-          {!stay && <AutoCloseSwitch sceneKey={sceneKey} ms={autoCloseMs} />}
-          <button type="button" className="bgh-cs-btn is-primary" onClick={onClose}>
-            {continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>
+          {!stay && <AutoCloseSwitch sceneKey={sceneKey} ms={closeMs} paused={inAir || sure} />}
+          <button type="button" className="bgh-cs-btn is-primary" onClick={onClose} disabled={locked}>
+            {locked ? 'Rolling…' : inAir ? 'Continue' : continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>
           </button>
         </div>
       </div>

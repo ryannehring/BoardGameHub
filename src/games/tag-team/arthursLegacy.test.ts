@@ -8,10 +8,12 @@ import {
 import { legalTreeMoves } from './merlinTree';
 import {
   chooseAiBuildChoice,
+  chooseFey,
   chooseKnowledgeMove,
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
+  feyOptions,
   greenKnightTempPower,
   isFightRoundFinished,
   resolveNextClash,
@@ -44,7 +46,10 @@ function playOut(start: TagTeamState, maxSteps = 4000): { state: TagTeamState; s
   let steps = 0;
   while (s.winnerIndex === null && steps < maxSteps) {
     steps += 1;
-    if (s.pendingKnowledge) {
+    if (s.pendingFey) {
+      const { side, fighterIdx } = s.pendingFey;
+      s = chooseFey(s, side, feyOptions(s.players[side].fighters[fighterIdx])[0]);
+    } else if (s.pendingKnowledge) {
       const side = s.pendingKnowledge.side;
       const m = s.players[side].fighters[s.pendingKnowledge.fighterIdx];
       const opts = legalTreeMoves(m.treeMarkers ?? [], m.treeActive ?? null);

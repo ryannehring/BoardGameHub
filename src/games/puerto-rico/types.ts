@@ -69,10 +69,6 @@ export interface BuildingDef {
   supplyTwoPlayer: number;
   /** Short crisp rule effect */
   effect: string;
-  /** Phase tag for quick scanning */
-  phaseTag: string;
-  /** Accent hex color matching Special Edition palette */
-  accentColor: string;
   /** Local WebP asset path */
   imageUrl: string;
 }
@@ -111,6 +107,8 @@ export interface PuertoRicoPlayer {
   id: string;
   name: string;
   isAi: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   color: string;
   doubloons: number;
   vpChips: number;
@@ -132,6 +130,8 @@ export interface CaptainPhaseMeta {
   inStorageSubphase: boolean;
   /** Player indices who still need to resolve spoilage/storage */
   storagePendingPlayers: number[];
+  /** Players who had a go at loading in this phase, or of whom it has been told that they cannot */
+  served?: number[];
 }
 
 export interface SettlerPhaseMeta {
@@ -156,12 +156,49 @@ export type TurnPhase =
   | 'captain'
   | 'game_over';
 
-export interface PuertoRicoLogEntry {
-  id: string;
-  round: number;
-  category: 'role' | 'build' | 'ship' | 'trade' | 'produce' | 'system';
-  message: string;
+/** What a field lacks before it gives a barrel: a worker on it, a worker in its building, or that building. */
+export type FieldLack = 'worker' | 'staff' | 'building' | 'worker+staff' | 'worker+building';
+
+export interface HarvestRow {
+  player: number;
+  got: Partial<Record<GoodType, number>>;
+  /** Paid by a Factory. */
+  coins: number;
+  /** Fields that gave nothing. `supply`: there are no more barrels of this kind. */
+  idle: { good: GoodType; count: number; why: FieldLack | 'supply' }[];
 }
+
+/** Why a sale or a shipment brings more than usual. The first two come from picking the role. */
+export type Extra = 'trader' | 'captain' | 'small_market' | 'large_market' | 'harbor';
+
+export type SkipReason = 'nothing' | 'taken' | 'full' | 'no-room';
+
+/** Something that happened, for everybody to see. Players are seat numbers. The words for it are in tell.ts. */
+export type PrHappening =
+  | { kind: 'round'; governor: number }
+  | { kind: 'role'; player: number; role: RoleId; coins: number }
+  | { kind: 'workers'; got: number[] }
+  | { kind: 'placed'; player: number; waiting: number }
+  | { kind: 'worker-ship'; aboard: number; left: number }
+  | { kind: 'field'; player: number; tile: IslandTileKind; drawn: boolean; worker: boolean }
+  | { kind: 'build'; player: number; building: BuildingId; cost: number; worker: boolean }
+  | { kind: 'harvest'; rows: HarvestRow[] }
+  | { kind: 'bonus'; player: number; good: GoodType }
+  | { kind: 'sell'; player: number; good: GoodType; coins: number; extras: Extra[] }
+  /** `ship`: how many barrels it holds, or null for the player's own Wharf. */
+  | { kind: 'ship'; player: number; good: GoodType; count: number; points: number; ship: number | null; extras: Extra[] }
+  | { kind: 'pass'; player: number; role: RoleBaseKind }
+  | { kind: 'skip'; players: number[]; role: RoleBaseKind; why: SkipReason }
+  | { kind: 'sailed'; good: GoodType; count: number }
+  | { kind: 'house-cleared' }
+  | { kind: 'spoiled'; player: number; lost: Partial<Record<GoodType, number>>; kept: Partial<Record<GoodType, number>> }
+  | { kind: 'last-round'; why: 'workers' | 'points' }
+  | { kind: 'last-round'; why: 'city'; player: number }
+  | { kind: 'over' }
+  | { kind: 'away'; player: number; on: boolean }
+  | { kind: 'take-over'; player: number; before: string };
+
+export type PrEvent = PrHappening & { id: number; round: number };
 
 export interface ScoreBreakdown {
   playerIndex: number;
@@ -170,7 +207,8 @@ export interface ScoreBreakdown {
   vpChips: number;
   buildingVp: number;
   largeBuildingBonusVp: number;
-  largeBuildingDetails: string[];
+  /** What each large building with a worker brings */
+  largeBuildingBonuses: Partial<Record<BuildingId, number>>;
   totalVp: number;
   tieBreaker: number; // Doubloons + Goods
 }
@@ -227,19 +265,10 @@ export interface PuertoRicoState {
 
   /** End-of-game flags (game finishes at the end of the current round!) */
   endGameTriggered: boolean;
-  endGameReasons: string[];
   finalScores: ScoreBreakdown[] | null;
   winnerIndices: number[];
 
-  /** Last major highlight event for subtle UI feedback */
-  lastActionEvent: {
-    id: string;
-    kind: 'role' | 'build' | 'ship' | 'trade' | 'produce' | 'settle' | 'mayor';
-    playerIndex: number;
-    badge: string;
-    label: string;
-  } | null;
-
-  log: PuertoRicoLogEntry[];
+  /** The newest one last. Matches from before there were events have none. */
+  events?: PrEvent[];
   nextUid: number;
 }

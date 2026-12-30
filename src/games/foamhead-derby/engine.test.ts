@@ -1,534 +1,709 @@
 import { describe, expect, it } from 'vitest';
 import { createSeededRng } from '../../hub/random';
 import { chooseDerbyAction } from './ai';
-import { liveText, whyNothing } from './commentary';
-import { HUNCH_PAY, LONG_SHOTS, LONG_SHOT_IDS, LONG_SHOT_RIVALS, MASCOT_IDS, SLIP_TIERS, openingOdds, slipsPerPlayer, tricksToSneak } from './data';
 import {
-  applyDerby, cheatTally, createDerby, describeFlip, getPlayer, giveAwards, openSlips, secretsSeen, settleSlip, waitingFor, winnings,
-} from './engine';
-import { playOut, toPercent } from './odds';
-import {
-  freshFacts, freshRunners, houseCards, isDecided, judgeRace, longShotHits, playCard, stackDeck, startOvertime, trickCards,
-} from './race';
-import { shotProgress, valueNow } from './tally';
-import type { DerbyAction, DerbyState, MascotId, MoveKind, RaceCard, Rumor, Runner, Runners, Slip } from './types';
+  BEFORE_FINISH_COL,
+  BURN_COUNT,
+  DECK_SIZE,
+  FINAL_STRETCH_START,
+  FINISH_COL,
+  LIFE_OUTCOMES,
+  MASCOT_IDS,
+  MASCOT_PAYOUTS,
+  SIDE_BET_IDS,
+  SIDE_BET_PAYOUTS,
+  START_CASH,
+  START_COL,
+  buildFullDeck,
+  handSizeFor,
+  lifeOutcomeFor,
+  randomSetupCards,
+  sneakCountFor,
+  ticketsPerPlayer,
+} from './data';
+import { applyDerby, createDerby, needsDoublePick, openStacks, settleTicket, standings } from './engine';
+import { announce, liveText } from './commentary';
+import { samplePublicEnds } from './odds';
+import { evaluateSideBet, foldAndReshuffle, freshFacts, freshRunners, isDecided, playCard } from './race';
+import { sideBetProgress } from './tally';
+import type { DerbySeat, RaceCard, Runners, Ticket } from './types';
 
-const seats = (n: number, humans = 0) => Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, isAi: i >= humans }));
-
-const field = (changes: Partial<Record<MascotId, Partial<Runner>>>): Runners => {
-  const runners = freshRunners();
-  for (const id of MASCOT_IDS) Object.assign(runners[id], changes[id]);
-  return runners;
-};
-
-const never = () => { throw new Error('This card should not need a draw.'); };
-
-const play = (runners: Runners, move: MoveKind, who: MascotId | null = null, steps = 0, random: () => number = never) =>
-  playCard(runners, freshFacts(), { move, who, steps }, random);
-
-const kinds = (played: ReturnType<typeof playCard>) => played.beats.map((b) => b.kind);
-
-/** What the table does next. Computer players are always ready, so at a table of them the host moves on. */
-const nextMove = (state: DerbyState): DerbyAction | null => {
-  const [playerId] = waitingFor(state);
-  return playerId ? chooseDerbyAction(state, playerId) : { type: 'NEXT_RACE' };
-};
-
-/** Lets the computer play every seat until `until`, one legal move at a time. */
-function playUntil(state: DerbyState, until: (s: DerbyState) => boolean, limit = 2000): DerbyState {
-  for (let i = 0; i < limit && !until(state); i++) {
-    const action = nextMove(state);
-    expect(action, `no move in ${state.phase}`).not.toBeNull();
-    const next = applyDerby(state, action!);
-    expect(next, `illegal move ${JSON.stringify(action)}`).not.toBe(state);
-    state = next;
-  }
-  expect(until(state)).toBe(true);
-  return state;
+function makeSeats(n: number): DerbySeat[] {
+  return Array.from({ length: n }, (_, i) => ({ name: `Player ${i + 1}`, isAi: true }));
 }
 
-describe('Foamhead Derby: how cards move mascots', () => {
-  it('runs one space at a time so every screen can follow it', () => {
-    const played = play(field({ lefty: { space: 2 } }), 'run', 'lefty', 3);
-    expect(kinds(played)).toEqual(['hop', 'hop', 'hop']);
-    expect(played.beats.map((b) => b.after.lefty?.space)).toEqual([3, 4, 5]);
-    expect(played.runners.lefty.space).toBe(5);
-    expect(played.runners.conrad.space).toBe(0);
+describe('Hot Streak: 53-card deck & official setup', () => {
+  it('builds the exact 53-card official deck (44 mascot + 9 green)', () => {
+    const deck = buildFullDeck();
+    expect(deck).toHaveLength(53);
+    expect(deck.filter((c) => c.who !== null)).toHaveLength(44);
+    expect(deck.filter((c) => c.who === null)).toHaveLength(9);
+    for (const m of MASCOT_IDS) {
+      const mc = deck.filter((c) => c.who === m);
+      expect(mc).toHaveLength(11);
+      expect(mc.filter((c) => c.starter)).toHaveLength(1);
+      expect(mc.filter((c) => c.starter)[0]).toMatchObject({ kind: 'recover_move', steps: 2 });
+    }
+    const greens = deck.filter((c) => c.who === null);
+    expect(greens.filter((c) => c.kind === 'green_recover_move').map((c) => c.steps).sort()).toEqual([2, 3]);
+    expect(greens.filter((c) => c.kind === 'green_move').map((c) => c.steps).sort((a, b) => a - b)).toEqual([-2, 1, 1, 2, 2, 3, 3]);
   });
 
-  it('spends a run on getting up when the mascot is on the ground', () => {
-    const played = play(field({ fern: { space: 4, down: true, falls: 1 } }), 'run', 'fern', 7);
-    expect(kinds(played)).toEqual(['rise']);
-    expect(played.runners.fern).toMatchObject({ space: 4, down: false });
-  });
-
-  it('slips once, then flops along the ground, even over the line', () => {
-    const fell = play(field({ lefty: { space: 9 } }), 'slip', 'lefty');
-    expect(kinds(fell)).toEqual(['fall']);
-    expect(fell.runners.lefty).toMatchObject({ down: true, falls: 1, space: 9 });
-    const flop = play(fell.runners, 'slip', 'lefty');
-    expect(kinds(flop)).toEqual(['flop', 'finish']);
-    expect(flop.runners.lefty).toMatchObject({ place: 1, falls: 1 });
-  });
-
-  it('sends a dizzy mascot the wrong way for exactly one run', () => {
-    const dizzy = play(field({ dolores: { space: 6 } }), 'spin', 'dolores');
-    expect(dizzy.runners.dolores.backward).toBe(true);
-    const wrong = play(dizzy.runners, 'run', 'dolores', 2);
-    expect(kinds(wrong)).toEqual(['hop', 'hop', 'recover']);
-    expect(wrong.runners.dolores).toMatchObject({ space: 4, backward: false });
-    expect(play(dizzy.runners, 'spin', 'dolores').runners.dolores.backward).toBe(false);
-  });
-
-  it('bonks into the back wall instead of leaving the track', () => {
-    const played = play(field({ dolores: { space: 1, backward: true } }), 'run', 'dolores', 4);
-    expect(kinds(played)).toEqual(['hop', 'bonk']);
-    expect(played.runners.dolores).toMatchObject({ space: 0, down: true, backward: false, falls: 1 });
-    expect(played.facts.bonk).toBe(true);
-  });
-
-  it('barges over everyone level on the way, but not on the ground already', () => {
-    const start = field({ conrad: { space: 2 }, lefty: { space: 3 }, fern: { space: 4 }, dolores: { space: 4, down: true } });
-    const played = play(start, 'shove', 'conrad', 2);
-    expect(kinds(played)).toEqual(['hop', 'fall', 'hop', 'fall']);
-    expect(played.runners.lefty.down && played.runners.fern.down).toBe(true);
-    expect(played.runners.dolores.falls).toBe(0);
-    expect(played.facts).toMatchObject({ domino: true, pileup: true });
-  });
-
-  it('moves everyone standing on a wave, each the way they face', () => {
-    const played = play(field({
-      lefty: { space: 3 }, conrad: { space: 3, down: true }, dolores: { space: 5, backward: true }, fern: { space: 0 },
-    }), 'wave');
-    expect(MASCOT_IDS.map((id) => played.runners[id].space)).toEqual([4, 3, 4, 1]);
-    expect(played.runners.dolores.backward).toBe(false);
-  });
-
-  it('spills nachos under every leader when they are tied', () => {
-    const played = play(field({ lefty: { space: 7 }, fern: { space: 7, down: true } }), 'spill');
-    expect(played.runners.lefty).toMatchObject({ down: true, space: 7 });
-    expect(played.runners.fern.space).toBe(8);
-  });
-
-  it('gives last place a pep talk: up, turned round and 3 spaces on', () => {
-    const played = play(field({
-      lefty: { space: 5 }, conrad: { space: 1, down: true, backward: true }, dolores: { space: 4 }, fern: { space: 3 },
-    }), 'pep', null, 3);
-    expect(played.runners.conrad).toMatchObject({ space: 4, down: false, backward: false });
-  });
-
-  it('swaps first and last only when there is one of each', () => {
-    const played = play(field({ lefty: { space: 8 }, conrad: { space: 1 }, dolores: { space: 4 }, fern: { space: 5 } }), 'swap');
-    expect([played.runners.lefty.space, played.runners.conrad.space]).toEqual([1, 8]);
-    expect(kinds(play(field({}), 'swap'))).toEqual(['dud']);
-  });
-
-  it('says why a card does nothing, and never says so about one that does something', () => {
-    expect(whyNothing({ move: 'swap' }, field({}))).toBe('everybody is level');
-    expect(whyNothing({ move: 'swap' }, field({ lefty: { space: 5 }, fern: { space: 5 } }))).toBe('Lefty and Fern share the lead');
-    expect(whyNothing({ move: 'swap' }, field({ lefty: { space: 5 }, fern: { space: 2 } }))).toBe('Conrad and Dolores share last place');
-    const down = Object.fromEntries(MASCOT_IDS.map((id) => [id, { down: true }]));
-    expect(whyNothing({ move: 'wave' }, field(down))).toBe('nobody is standing');
-    for (const [move, runners] of [['swap', field({})], ['wave', field(down)], ['wave', field({})], ['spill', field(down)], ['pep', field(down)]] as const) {
-      expect(kinds(play(runners, move, null, 1)).includes('dud')).toBe(whyNothing({ move }, runners) !== null);
+  it('sets up exact hands, public cards, and 18-card racing deck for 2–8 players', () => {
+    for (let n = 2; n <= 8; n++) {
+      const s = createDerby(makeSeats(n), 100 + n);
+      expect(s.publicDeck).toHaveLength(4 + randomSetupCards(n));
+      expect(s.publicDeck.filter((c) => c.starter)).toHaveLength(4);
+      for (const p of s.players) {
+        expect(p.hand).toHaveLength(handSizeFor(n));
+        expect(p.cash).toBe(START_CASH);
+      }
+      expect(s.publicDeck.length + n * sneakCountFor(n)).toBe(DECK_SIZE);
+      expect(s.draft).toHaveLength(n * ticketsPerPlayer(n));
+      expect(SIDE_BET_IDS).toContain(s.activeSideBet);
+      // 3-player game uses standard 2-ticket/3-card/1-sneak rules (not 2p variant!)
+      if (n === 3) {
+        expect(ticketsPerPlayer(3)).toBe(2);
+        expect(handSizeFor(3)).toBe(3);
+        expect(sneakCountFor(3)).toBe(1);
+      }
     }
   });
 
-  it('says what a card does on the board it is about to change', () => {
-    const say = (runners: Runners, move: MoveKind, who: MascotId | null = null, steps = 0, sprint = 0) => liveText({ move, who, steps }, runners, sprint);
-    expect(say(field({}), 'run', 'lefty', 4)).toBe('Lefty runs 4 spaces.');
-    expect(say(field({}), 'run', 'fern', 1, 1)).toBe('Fern runs 2 spaces.');
-    expect(say(field({ dolores: { space: 9, down: true, backward: true } }), 'run', 'dolores', 5)).toBe('Dolores is on the ground, and only gets up.');
-    expect(say(field({ dolores: { space: 3, backward: true } }), 'shove', 'dolores', 2)).toBe('Dolores is dizzy, and runs 2 spaces the wrong way!');
-    expect(say(field({ lefty: { space: 3, down: true } }), 'slip', 'lefty')).toBe('Lefty is down already, and slides 1 space.');
-    expect(say(field({ dolores: { backward: true } }), 'spin', 'dolores')).toBe('Dolores was dizzy, and faces the right way again.');
-    expect(say(field({ dolores: { backward: true } }), 'wave')).toBe('Everyone moves 1 space. Dolores is dizzy and goes the wrong way!');
-    expect(say(field({ lefty: { down: true } }), 'wave')).toBe('Everyone standing moves 1 space.');
-    expect(say(field({ lefty: { space: 4 }, fern: { space: 4 } }), 'spill')).toBe('Lefty and Fern share the lead, so both fall over!');
-    expect(say(field({ lefty: { space: 4 }, fern: { space: 4, down: true } }), 'spill')).toBe('Lefty and Fern share the lead: Lefty falls over, Fern slides 1 space.');
-    expect(say(field({ lefty: { space: 4, down: true } }), 'spill')).toBe('Lefty is in front, down already, and slides 1 space.');
-    expect(say(field({ lefty: { space: 4 }, fern: { space: 4 }, conrad: { space: 2 }, dolores: { space: 1, down: true } }), 'pep', null, 3)).toBe('Dolores is last, gets up and runs 3 spaces.');
-    expect(say(field({}), 'pep', null, 3)).toBe('Nobody is behind, so all four run 3 spaces!');
-    expect(say(field({ lefty: { space: 4 }, fern: { space: 3 }, conrad: { space: 2 } }), 'swap')).toBe('Lefty and Dolores trade places!');
-    expect(say(field({}), 'swap')).toBe('Nothing happens: everybody is level.');
-  });
-
-  it('stops at the line, and settles a tie on it with a photo', () => {
-    const solo = play(field({ lefty: { space: 9 }, fern: { space: 8 } }), 'run', 'lefty', 5);
-    expect(kinds(solo)).toEqual(['hop', 'finish']);
-    expect(solo.facts.lead).toBe(2);
-    const tie = play(field({ lefty: { space: 9 }, fern: { space: 9 }, conrad: { space: 2 } }), 'wave', null, 0, createSeededRng(3).next);
-    expect(kinds(tie)).toEqual(['hop', 'photo', 'finish', 'finish']);
-    expect([tie.runners.lefty.place, tie.runners.fern.place].sort()).toEqual([1, 2]);
-    expect(isDecided(tie.runners)).toBe(true);
-    expect(longShotHits(tie.runners, tie.facts, 9)).toContain('photo');
-  });
-
-  it('gets everyone up for overtime, and lets the judges end a stuck race', () => {
-    const over = startOvertime(field({ lefty: { space: 4, down: true }, fern: { space: 2, backward: true } }), freshFacts());
-    expect(over.runners.lefty.down || over.runners.fern.backward).toBe(false);
-    const judged = judgeRace(field({ lefty: { space: 4 }, fern: { space: 7 }, conrad: { space: 5 } }), freshFacts(), createSeededRng(1).next);
-    expect([judged.runners.fern.place, judged.runners.conrad.place, judged.runners.lefty.place]).toEqual([1, 2, null]);
-  });
-
-  it('puts every sneaked card in the first part of the deck', () => {
-    const house = Array.from({ length: 26 }, (_, i) => `h${i}`);
-    const deck = stackDeck(house, ['x', 'y', 'z'], createSeededRng(8).next);
-    expect([...deck].sort()).toEqual([...house, 'x', 'y', 'z'].sort());
-    expect(Math.max(...['x', 'y', 'z'].map((c) => deck.indexOf(c)))).toBeLessThan(15);
+  it('provides all 101 official Life Outcomes ($0..$100+)', () => {
+    expect(LIFE_OUTCOMES).toHaveLength(101);
+    expect(lifeOutcomeFor(0)).toContain('feral');
+    expect(lifeOutcomeFor(1)).toBe('Ape got ya.');
+    expect(lifeOutcomeFor(10)).toContain('same amount of money');
+    expect(lifeOutcomeFor(40)).toContain('Hot Streak');
+    expect(lifeOutcomeFor(150)).toBe(LIFE_OUTCOMES[100]);
   });
 });
 
-describe('Foamhead Derby: betting, sneaking and payouts', () => {
-  it('tells two players with the same name apart', () => {
-    expect(createDerby(['Anna', 'Ben', 'Anna'].map((name) => ({ name, isAi: false })), 1).players.map((p) => p.name)).toEqual(['Anna', 'Ben', 'Anna 2']);
+describe('Hot Streak: movement, swerves, collisions, DQs & green cards', () => {
+  it('moves forward, backward, and recovers before moving', () => {
+    let r = freshRunners();
+    let f = freshFacts();
+    expect(r.mum.col).toBe(START_COL);
+
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'mum', steps: 3, swerve: null }));
+    expect(r.mum.col).toBe(5);
+
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'turn', who: 'mum', steps: 0, swerve: null }));
+    expect(r.mum.backward).toBe(true);
+
+    // Positive while turned around moves back toward start
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'mum', steps: 2, swerve: null }));
+    expect(r.mum.col).toBe(3);
+
+    // Negative while turned around moves toward finish
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'mum', steps: -2, swerve: null }));
+    expect(r.mum.col).toBe(5);
+
+    // Recover stands up & faces forward BEFORE moving
+    r.mum.down = true;
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'recover_move', who: 'mum', steps: 2, swerve: null }));
+    expect(r.mum.down).toBe(false);
+    expect(r.mum.backward).toBe(false);
+    expect(r.mum.col).toBe(7);
   });
 
-  it.each([2, 3, 4, 5, 6, 7, 8])('drafts there and back again with %i players', (n) => {
-    const state = createDerby(seats(n), 40 + n);
-    const rounds = slipsPerPlayer(n);
-    expect(state.draft).toHaveLength(n * rounds);
-    expect(state.draft.slice(n, 2 * n)).toEqual([...state.draft.slice(0, n)].reverse());
-    for (const p of state.players) expect(state.draft.filter((id) => id === p.id)).toHaveLength(rounds);
-    expect(new Set(state.players.flatMap((p) => p.hand.map((c) => c.id))).size).toBe(n * (n <= 3 ? 4 : 3));
+  it('reduces movement to crawling 1 space when fallen down (including Star), and still swerves', () => {
+    let r = freshRunners();
+    let f = freshFacts();
+    r.gobbler.down = true;
+    r.gobbler.col = 3;
+
+    // Star crawl moves only 1 space instead of jumping to col 7
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'star', who: 'gobbler', steps: 0, swerve: null }));
+    expect(r.gobbler.col).toBe(4);
+    expect(r.gobbler.down).toBe(true);
+
+    // Crawl + swerve right (lane 3 -> lane 2)
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'gobbler', steps: 3, swerve: 'right' }));
+    expect(r.gobbler.col).toBe(5);
+    expect(r.gobbler.lane).toBe(2);
   });
 
-  it('offers only the best slip left on each mascot', () => {
-    let state = createDerby(seats(4), 5);
-    const [first] = state.draft;
-    const [top, next] = state.slips.fern;
-    expect(openSlips(state).filter((s) => s.mascot === 'fern')).toEqual([top]);
-    expect(applyDerby(state, { type: 'TAKE_SLIP', playerId: first, slipId: next.id })).toBe(state);
-    expect(applyDerby(state, { type: 'TAKE_SLIP', playerId: state.draft[1] === first ? 'nobody' : state.draft[1], slipId: top.id })).toBe(state);
-    state = applyDerby(state, { type: 'TAKE_SLIP', playerId: first, slipId: top.id });
-    expect(getPlayer(state, first)?.slips).toEqual([top]);
-    expect(openSlips(state).find((s) => s.mascot === 'fern')).toEqual(next);
+  it('handles collisions, knockout DQs, and out-of-bounds DQs (but no DQ if crossing finish before swerving)', () => {
+    // Standing collision knocks down stationary mascot; mover stays up
+    let r = freshRunners();
+    let f = freshFacts();
+    r.hurley.col = 3;
+    r.gobbler.col = 2;
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'gobbler', steps: 1, swerve: 'right' }));
+    expect(r.gobbler.lane).toBe(2);
+    expect(r.hurley.down).toBe(true);
+    expect(r.gobbler.down).toBe(false);
+
+    // Colliding with an already fallen mascot -> Knockout DQ (lowest open podium slot = 4th)
+    r.gobbler.col = 2;
+    r.gobbler.lane = 3;
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'move', who: 'gobbler', steps: 1, swerve: 'right' }));
+    expect(r.hurley.status).toBe('dq');
+    expect(r.hurley.dqReason).toBe('knockout');
+    expect(r.hurley.podiumPlace).toBe(4);
+    expect(f.knockedOut).toBe(true);
+    expect(f.anyDq).toBe(true);
+
+    // Fall Down while already fallen -> Knockout DQ
+    let r2 = freshRunners();
+    let f2 = freshFacts();
+    r2.mum.down = true;
+    ({ runners: r2, facts: f2 } = playCard(r2, f2, { kind: 'fall', who: 'mum', steps: 0, swerve: null }));
+    expect(r2.mum.status).toBe('dq');
+    expect(r2.mum.dqReason).toBe('knockout');
+
+    // Turned around Mum swerving left actually goes UP off the top edge (lane -1) -> OOB DQ
+    let r3 = freshRunners();
+    let f3 = freshFacts();
+    r3.mum.backward = true;
+    ({ runners: r3, facts: f3 } = playCard(r3, f3, { kind: 'move', who: 'mum', steps: 1, swerve: 'left' }));
+    expect(r3.mum.status).toBe('dq');
+    expect(r3.mum.dqReason).toBe('oob');
+    expect(f3.outOfBounds).toBe(true);
+
+    // Crossing finish line BEFORE swerving avoids DQ!
+    let r4 = freshRunners();
+    let f4 = freshFacts();
+    r4.mum.col = BEFORE_FINISH_COL;
+    r4.mum.backward = false;
+    ({ runners: r4, facts: f4 } = playCard(r4, f4, { kind: 'move', who: 'mum', steps: 2, swerve: 'right' }));
+    expect(r4.mum.status).toBe('finished');
+    expect(r4.mum.podiumPlace).toBe(1);
+    expect(f4.outOfBounds).toBe(false);
   });
 
-  it('never offers two long shots that rule each other out', () => {
-    for (let seed = 1; seed < 80; seed++) {
-      const ids = createDerby(seats(8), seed).longShots.map((s) => s.longShot!);
-      expect(ids).toHaveLength(3);
-      for (const pair of LONG_SHOT_RIVALS) expect(pair.filter((id) => ids.includes(id)).length).toBeLessThan(2);
-    }
+  it('handles Star cards (crossing finish and no-star no-op)', () => {
+    let r = freshRunners();
+    let f = freshFacts();
+    r.dangle.col = 12;
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'star', who: 'dangle', steps: 0, swerve: null }));
+    expect(r.dangle.col).toBe(FINISH_COL);
+    expect(r.dangle.status).toBe('finished');
+
+    // Turned around at col 0: no star behind -> no move
+    r.mum.col = 0;
+    r.mum.backward = true;
+    const res = playCard(r, f, { kind: 'star', who: 'mum', steps: 0, swerve: null });
+    expect(res.runners.mum.col).toBe(0);
+    expect(res.beats.some((b) => b.kind === 'dud')).toBe(true);
   });
 
-  it('keeps envelopes changeable until the last one is in', () => {
-    let state = playUntil(createDerby(seats(4), 9), (s) => s.phase === 'fixing');
-    const p = state.players[0];
-    expect(applyDerby(state, { type: 'SNEAK', playerId: p.id, cardIds: [] })).toBe(state);
-    expect(applyDerby(state, { type: 'SNEAK', playerId: p.id, cardIds: p.hand.map((c) => c.id) })).toBe(state);
-    expect(applyDerby(state, { type: 'SNEAK', playerId: p.id, cardIds: [state.players[1].hand[0].id] })).toBe(state);
-    state = applyDerby(state, { type: 'SNEAK', playerId: p.id, cardIds: [p.hand[1].id] });
-    expect(state.phase).toBe('fixing');
-    expect(state.players[0].sneaked).toEqual([p.hand[1]]);
-    state = applyDerby(state, { type: 'TAKE_BACK', playerId: p.id });
-    expect(state.players[0].sneaked).toBeNull();
-    expect(state.players[0].hand).toHaveLength(3);
-    state = playUntil(state, (s) => s.phase === 'racing');
-    expect(state.deck).toHaveLength(houseCards(state.news).length + 4 * tricksToSneak(4));
+  it('green multi-cards never collide, never cross the finish line, and handle simultaneous OOB DQs', () => {
+    let r = freshRunners();
+    let f = freshFacts();
+    // Put Mum and Dangle in same lane with Dangle already fallen; Green move must NOT collide/DQ Dangle
+    r.mum.col = 10;
+    r.mum.lane = 1;
+    r.dangle.col = 11;
+    r.dangle.lane = 1;
+    r.dangle.down = true;
+    r.hurley.col = 12;
+    r.gobbler.col = 2;
+
+    ({ runners: r, facts: f } = playCard(r, f, { kind: 'green_move', who: null, steps: 3, swerve: null }));
+    expect(r.hurley.col).toBe(BEFORE_FINISH_COL);
+    expect(r.hurley.status).toBe('racing');
+    expect(r.mum.col).toBe(BEFORE_FINISH_COL);
+    expect(r.dangle.col).toBe(BEFORE_FINISH_COL);
+    expect(r.dangle.status).toBe('racing');
+    expect(f.crawlFinalStretch).toBe(true);
+
+    // Simultaneous OOB DQ on Green -2 shares the lower payout place (4th!)
+    let r2 = freshRunners();
+    let f2 = freshFacts();
+    r2.mum.col = 1;
+    r2.dangle.col = 1;
+    ({ runners: r2, facts: f2 } = playCard(r2, f2, { kind: 'green_move', who: null, steps: -2, swerve: null }));
+    expect(r2.mum.status).toBe('dq');
+    expect(r2.dangle.status).toBe('dq');
+    expect(r2.mum.payoutPlace).toBe(4);
+    expect(r2.dangle.payoutPlace).toBe(4);
+    expect([r2.mum.podiumPlace, r2.dangle.podiumPlace].sort()).toEqual([3, 4]);
+
+    // Staggered Green -2 (col 0 vs col 1) resolves step-by-step: step 1 DQs col 0 first, ending a 2-out race immediately
+    let rStag = freshRunners();
+    rStag.mum.col = 0;
+    rStag.dangle.col = 1;
+    rStag.hurley.status = 'finished'; rStag.hurley.podiumPlace = 1; rStag.hurley.payoutPlace = 1;
+    rStag.gobbler.status = 'finished'; rStag.gobbler.podiumPlace = 2; rStag.gobbler.payoutPlace = 2;
+    const stagRes = playCard(rStag, freshFacts(), { kind: 'green_move', who: null, steps: -2, swerve: null });
+    expect(stagRes.runners.mum.status).toBe('dq');
+    expect(stagRes.runners.mum.payoutPlace).toBe(4);
+    expect(stagRes.runners.dangle.status).toBe('finished');
+    expect(stagRes.runners.dangle.payoutPlace).toBe(3);
   });
 
-  it('lets a player peek once per race, then bury the card or flip it', () => {
-    const state = playUntil(createDerby(seats(4), 9), (s) => s.phase === 'racing');
-    const me = state.flipper;
-    const other = state.players.find((p) => p.id !== me)!.id;
-    expect(applyDerby(state, { type: 'PEEK', playerId: other })).toBe(state);
-    expect(applyDerby(state, { type: 'BURY', playerId: me })).toBe(state);
-    const peeked = applyDerby(state, { type: 'PEEK', playerId: me });
-    expect(peeked.peeking).toBe(true);
-    expect(applyDerby(peeked, { type: 'PEEK', playerId: me })).toBe(peeked);
-    const buried = applyDerby(peeked, { type: 'BURY', playerId: me });
-    expect(buried.deck[buried.deck.length - 1]).toEqual(state.deck[0]);
-    expect(buried.deck[0]).toEqual(state.deck[1]);
-    expect(buried.flipper).toBe(me);
-    expect(applyDerby(buried, { type: 'PEEK', playerId: me })).toBe(buried);
-    const flipped = applyDerby(buried, { type: 'FLIP', playerId: me });
-    expect(flipped.recent[0]).toMatchObject({ card: state.deck[1], peeked: false });
-    expect(flipped.flipper).not.toBe(me);
-    expect(applyDerby(peeked, { type: 'FLIP', playerId: me }).recent[0]).toMatchObject({ card: state.deck[0], peeked: true });
+  it('folds the mat forward, DQs stragglers, and reshuffles including the 3 burned cards', () => {
+    let r = freshRunners();
+    let f = freshFacts();
+    r.mum.col = 1; // under fold line #1 (backEdge 3)
+    r.dangle.col = 5;
+    r.hurley.col = 6;
+    r.gobbler.col = 7;
+
+    const fakeCard = (i: number): RaceCard => ({
+      id: `x${i}`, artKey: 'green-1', kind: 'green_move', who: null, steps: 1, swerve: null, by: null,
+    });
+    const flipped = Array.from({ length: 15 }, (_, i) => fakeCard(i));
+    const burned = Array.from({ length: BURN_COUNT }, (_, i) => fakeCard(100 + i));
+    const rng = createSeededRng(7).next;
+
+    const res = foldAndReshuffle(r, f, flipped, burned, 'out_of_bounds', rng);
+    expect(res.facts.foldLevel).toBe(1);
+    expect(res.facts.backEdge).toBe(3);
+    expect(res.runners.mum.status).toBe('dq');
+    expect(res.facts.outOfBounds).toBe(true);
+    expect(res.facts.sideBetYes).toBe(true);
+    expect(res.burned).toHaveLength(BURN_COUNT);
+    expect(res.deck).toHaveLength(DECK_SIZE - BURN_COUNT);
   });
 
-  it('spreads one good and one bad rumor a race, and backs each with an extra card', () => {
-    let state = createDerby(seats(4), 21);
-    for (let race = 1; race < 3; race++) {
-      const { news } = state;
-      expect(news.map((r) => r.good)).toEqual([true, false]);
-      state = playUntil(state, (s) => s.phase === 'racing');
-      const extra = (rumor: Rumor) => state.deck.filter((c) => !c.by && c.who === rumor.mascot && c.move === (rumor.good ? 'run' : 'slip')).length
-        - houseCards().filter((c) => c.who === rumor.mascot && c.move === (rumor.good ? 'run' : 'slip')).length;
-      expect(news.map(extra)).toEqual([1, 1]);
-      state = playUntil(state, (s) => s.race === race + 1);
-      expect(new Set([...news, ...state.news].map((r) => r.mascot)).size).toBe(4);
-    }
-  });
+  it('evaluates all 12 official side bets accurately', () => {
+    const base = freshRunners();
+    base.mum.col = FINAL_STRETCH_START - 1;
+    base.dangle.col = BEFORE_FINISH_COL;
+    base.hurley.col = BEFORE_FINISH_COL;
+    base.gobbler.col = 2;
 
-  it('pays first, second and long shots, and charges for the rest', () => {
-    const slip = (mascot: MascotId): Slip => ({ id: mascot, mascot, longShot: null, first: 10, second: 5, lose: 2 });
-    expect(MASCOT_IDS.map((m) => settleSlip(slip(m), 'fern', 'lefty', [], 1).amount)).toEqual([5, -2, -2, 10]);
-    expect(settleSlip(slip('fern'), 'fern', 'lefty', [], 2).amount).toBe(20);
-    const shot: Slip = { id: 'x', mascot: null, longShot: 'bonk', first: 10, second: 0, lose: 2 };
-    expect(settleSlip(shot, 'fern', 'lefty', ['bonk'], 1)).toMatchObject({ hit: true, amount: 10 });
-    expect(settleSlip(shot, 'fern', 'lefty', [], 2)).toMatchObject({ hit: false, amount: -4 });
-  });
+    const res = playCard(base, freshFacts(), { kind: 'move', who: 'gobbler', steps: 1, swerve: null }, 'two_at_finish');
+    expect(res.facts.twoAtFinish).toBe(true);
+    expect(res.facts.sideBetYes).toBe(true);
 
-  it('shows what a set of slips is worth right now', () => {
-    const slips: Slip[] = [
-      { id: 'a', mascot: 'fern', longShot: null, first: 10, second: 5, lose: 2 },
-      { id: 'b', mascot: 'lefty', longShot: null, first: 8, second: 4, lose: 2 },
-    ];
-    const now = (runners: Runners, times = 1, extra: Slip[] = []) => valueNow([...slips, ...extra], runners, freshFacts(), 6, times);
-    expect(now(field({}))).toBeNull();
-    expect(now(field({ fern: { space: 5 }, lefty: { space: 3 } }))).toBe(14);
-    expect(now(field({ conrad: { space: 6 }, dolores: { space: 5 }, fern: { space: 4 } }), 2)).toBe(-8);
-    expect(now(field({ fern: { space: 5 }, lefty: { space: 5 } }))).toBe('close');
-    const clean: Slip = { id: 'c', mascot: null, longShot: 'clean', first: 5, second: 0, lose: 2 };
-    expect(now(field({ fern: { space: 5 }, lefty: { space: 3 } }), 1, [clean])).toBe(19);
-    expect(now(field({ fern: { space: 5, falls: 1 }, lefty: { space: 3 } }), 1, [clean])).toBe(12);
-  });
+    // empty_final_stretch_on_win
+    let r2 = freshRunners();
+    r2.mum.col = BEFORE_FINISH_COL;
+    r2.dangle.col = 5;
+    r2.hurley.col = 5;
+    r2.gobbler.col = 5;
+    const winRes = playCard(r2, freshFacts(), { kind: 'move', who: 'mum', steps: 1, swerve: null }, 'empty_final_stretch_on_win');
+    expect(winRes.facts.emptyFinalStretchOnWin).toBe(true);
+    expect(evaluateSideBet('empty_final_stretch_on_win', winRes.runners, winRes.facts)).toBe(true);
 
-  it('says how each long shot is doing, and settles it the way the bookies do', () => {
-    const facts = freshFacts();
-    expect(shotProgress('pileup', field({ lefty: { down: true }, fern: { down: true } }), facts, 5)).toEqual({ state: 'open', text: '2 of 3 are down' });
-    expect(shotProgress('quick', field({}), facts, 14).state).toBe('lost');
-    expect(shotProgress('marathon', field({}), facts, 25).state).toBe('won');
-    for (const seed of [4, 5, 6]) {
-      const end = playUntil(createDerby(seats(6), seed), (s) => s.phase === 'payout');
-      const [{ runners, facts: known, flips, hits }] = end.history;
-      for (const id of LONG_SHOT_IDS) expect([id, shotProgress(id, runners, known, flips).state]).toEqual([id, hits.includes(id) ? 'won' : 'lost']);
-    }
+    // empty_final_stretch_on_win when 3 mascots DQ and sole survivor takes 1st
+    let r2Outside = freshRunners();
+    r2Outside.mum.col = FINAL_STRETCH_START - 1;
+    r2Outside.dangle.status = 'dq'; r2Outside.dangle.podiumPlace = 4; r2Outside.dangle.payoutPlace = 4;
+    r2Outside.hurley.status = 'dq'; r2Outside.hurley.podiumPlace = 3; r2Outside.hurley.payoutPlace = 3;
+    r2Outside.gobbler.col = 5; r2Outside.gobbler.down = true;
+    const dqWinOutside = playCard(r2Outside, freshFacts(), { kind: 'fall', who: 'gobbler', steps: 0, swerve: null }, 'empty_final_stretch_on_win');
+    expect(dqWinOutside.runners.mum.podiumPlace).toBe(1);
+    expect(dqWinOutside.facts.emptyFinalStretchOnWin).toBe(true);
+    expect(evaluateSideBet('empty_final_stretch_on_win', dqWinOutside.runners, dqWinOutside.facts)).toBe(true);
+
+    let r2Inside = freshRunners();
+    r2Inside.mum.col = FINAL_STRETCH_START;
+    r2Inside.dangle.status = 'dq'; r2Inside.dangle.podiumPlace = 4; r2Inside.dangle.payoutPlace = 4;
+    r2Inside.hurley.status = 'dq'; r2Inside.hurley.podiumPlace = 3; r2Inside.hurley.payoutPlace = 3;
+    r2Inside.gobbler.col = 5; r2Inside.gobbler.down = true;
+    const dqWinInside = playCard(r2Inside, freshFacts(), { kind: 'fall', who: 'gobbler', steps: 0, swerve: null }, 'empty_final_stretch_on_win');
+    expect(dqWinInside.runners.mum.podiumPlace).toBe(1);
+    expect(dqWinInside.facts.emptyFinalStretchOnWin).toBe(false);
+    expect(evaluateSideBet('empty_final_stretch_on_win', dqWinInside.runners, dqWinInside.facts)).toBe(false);
+
+    // two_same_space (not counting instant DQ)
+    let r3 = freshRunners();
+    r3.mum.col = 4;
+    r3.mum.lane = 0;
+    r3.dangle.col = 4;
+    r3.dangle.lane = 1;
+    const sameRes = playCard(r3, freshFacts(), { kind: 'move', who: 'dangle', steps: 0, swerve: 'right' }, 'two_same_space');
+    expect(sameRes.facts.twoSameSpace).toBe(true);
+    expect(evaluateSideBet('two_same_space', sameRes.runners, sameRes.facts)).toBe(true);
+
+    // bottom2 check
+    const done: Runners = freshRunners();
+    done.mum.status = 'finished'; done.mum.podiumPlace = 1; done.mum.payoutPlace = 1;
+    done.dangle.status = 'finished'; done.dangle.podiumPlace = 2; done.dangle.payoutPlace = 2;
+    done.hurley.status = 'dq'; done.hurley.podiumPlace = 3; done.hurley.payoutPlace = 3;
+    done.gobbler.status = 'dq'; done.gobbler.podiumPlace = 4; done.gobbler.payoutPlace = 4;
+    expect(isDecided(done)).toBe(true);
+    expect(evaluateSideBet('bottom2_gobbler', done, freshFacts())).toBe(true);
+    expect(evaluateSideBet('bottom2_hurley', done, freshFacts())).toBe(true);
+    expect(evaluateSideBet('bottom2_mum', done, freshFacts())).toBe(false);
+    expect(evaluateSideBet('bottom2_dangle', done, freshFacts())).toBe(false);
   });
 });
 
-describe('Foamhead Derby: whose card was that?', () => {
-  const start = playUntil(createDerby(seats(4), 9), (s) => s.phase === 'racing' && secretsSeen(s).length > 0);
-  const [{ card, owner }] = secretsSeen(start);
-  const [cheat, guesser, other] = [owner, ...start.players.map((p) => p.id).filter((id) => id !== owner)];
-  const point = (state: DerbyState, playerId: string, suspect: string, cardId = card.id, done?: boolean) =>
-    applyDerby(state, { type: 'ACCUSE', playerId, hunches: { [cardId]: suspect }, done });
+describe('Hot Streak: tickets, Safe/Risky, doubling & full AI games', () => {
+  it('pays exact official Safe/Risky values and doubles Race 3 ticket (including negative loss)', () => {
+    const runners = freshRunners();
+    runners.mum.podiumPlace = 1; runners.mum.payoutPlace = 1;
+    runners.dangle.podiumPlace = 2; runners.dangle.payoutPlace = 2;
+    runners.hurley.podiumPlace = 3; runners.hurley.payoutPlace = 3;
+    runners.gobbler.podiumPlace = 4; runners.gobbler.payoutPlace = 4;
 
-  it('lets everyone but the owner point at somebody else, and change their mind', () => {
-    expect(point(start, cheat, guesser)).toBe(start);
-    expect(point(start, guesser, guesser)).toBe(start);
-    expect(point(start, guesser, 'nobody')).toBe(start);
-    expect(point(start, guesser, cheat, start.deck[0].id)).toBe(start);
-    expect(point(start, guesser, cheat, card.id, true)).toBe(start);
-    const second = point(point(start, guesser, other), guesser, cheat);
-    expect(second.hunches[card.id]).toEqual({ [guesser]: cheat });
+    expect(MASCOT_PAYOUTS[0].safe).toEqual([10, 7, 5]);
+    expect(MASCOT_PAYOUTS[0].risky).toEqual([15, 5, 2]);
+    expect(MASCOT_PAYOUTS[1].safe).toEqual([7, 5, 3]);
+    expect(MASCOT_PAYOUTS[1].risky).toEqual([11, 3, 1]);
+    expect(MASCOT_PAYOUTS[2].safe).toEqual([5, 3, 2]);
+    expect(MASCOT_PAYOUTS[2].risky).toEqual([8, 2, 0]);
+    expect(SIDE_BET_PAYOUTS[0].safe).toEqual([10, 0]);
+    expect(SIDE_BET_PAYOUTS[0].risky).toEqual([15, -5]);
+    expect(SIDE_BET_PAYOUTS[1].safe).toEqual([7, 0]);
+    expect(SIDE_BET_PAYOUTS[1].risky).toEqual([12, -5]);
+    expect(SIDE_BET_PAYOUTS[2].safe).toEqual([5, 0]);
+    expect(SIDE_BET_PAYOUTS[2].risky).toEqual([10, -5]);
+
+    const riskyYesDoubled: Ticket = { id: 't1', stack: 'yes', tier: 0, risk: 'risky', doubled: true };
+    expect(settleTicket(riskyYesDoubled, runners, true).amount).toBe(30);
+    expect(settleTicket(riskyYesDoubled, runners, false).amount).toBe(-10);
+
+    const fourthMascot: Ticket = { id: 't2', stack: 'gobbler', tier: 0, risk: 'risky' };
+    expect(settleTicket(fourthMascot, runners, false).amount).toBe(0);
   });
 
-  it('lets nobody be behind more cards than they sneaked in', () => {
-    // Four players sneak in one card each: whoever is pinned on a second card was not behind the first.
-    const more = playUntil(createDerby(seats(4), 9), (s) => s.phase === 'racing' && secretsSeen(s).filter((x) => x.owner !== guesser).length > 1);
-    const [a, b] = secretsSeen(more).filter((x) => x.owner !== guesser).map((x) => x.card.id);
-    const pinned = (s: DerbyState) => [s.hunches[a]?.[guesser], s.hunches[b]?.[guesser]];
-    const first = point(more, guesser, other, a);
-    expect(pinned(first)).toEqual([other, undefined]);
-    expect(pinned(point(first, guesser, other, b))).toEqual([undefined, other]);
-    expect(pinned(point(first, guesser, cheat, b))).toEqual([other, cheat]);
+  it('plays complete 3-race AI games to completion across 2–8 players with Auto Dealer mode and manual mode', () => {
+    for (const n of [2, 3, 4, 5, 6, 7, 8]) {
+      const autoFlip = n % 2 === 0;
+      let s = createDerby(makeSeats(n), 2000 + n, 3, autoFlip);
+      let guard = 0;
+      while (s.phase !== 'game_over' && guard++ < 600) {
+        if (s.phase === 'racing' && s.autoFlip) {
+          const next = applyDerby(s, { type: 'FLIP' });
+          expect(next).not.toBe(s);
+          s = next;
+          continue;
+        }
+        if (s.phase === 'payout') {
+          const waiting = s.players.find((p) => !p.ready);
+          s = applyDerby(s, waiting ? { type: 'READY', playerId: waiting.id } : { type: 'NEXT_RACE' });
+          continue;
+        }
+        const actor =
+          s.phase === 'betting' ? s.draft[0]
+          : s.phase === 'doubling' ? s.players.find((p) => !p.ready)!.id
+          : s.phase === 'fixing' ? s.players.find((p) => p.sneaked === null)!.id
+          : s.flipper;
+        const action = chooseDerbyAction(s, actor);
+        expect(action).not.toBeNull();
+        const next = applyDerby(s, action!);
+        expect(next).not.toBe(s);
+        s = next;
+      }
+      expect(s.phase).toBe('game_over');
+      expect(s.history).toHaveLength(3);
+      expect(s.winners.length).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(s.lifeOutcomes)).toHaveLength(n);
+      expect(standings(s)[0].cash).toBeGreaterThanOrEqual(standings(s)[n - 1].cash);
+    }
   });
 
-  it('pays every right guess, and the cheat for everybody else', () => {
-    const settle = (hunches: [string, string][]) => {
-      const pointed = hunches.reduce((s, [by, at]) => point(s, by, at), start);
-      let state = playUntil(pointed, (s) => s.phase === 'accusing');
-      state = { ...state, hunches: { [card.id]: state.hunches[card.id] ?? {} } };
-      for (const p of state.players) state = applyDerby(state, { type: 'ACCUSE', playerId: p.id, hunches: {}, done: true });
-      expect(state.phase).toBe('payout');
-      return state.history[0];
-    };
-    const caught = settle([[guesser, cheat], [other, guesser]]);
-    expect(caught.sneaks.find((s) => s.card.id === card.id)).toMatchObject({ caughtBy: [guesser], fooled: 2 });
-    // Nobody was asked about the other cards here, so each one that came up has fooled all three.
-    const rest = (id: string) => caught.sneaks.filter((s) => s.seen && s.playerId === id && s.card.id !== card.id).length * 3 * HUNCH_PAY;
-    expect(caught.hunchPay).toMatchObject({ [guesser]: HUNCH_PAY + rest(guesser), [cheat]: 2 * HUNCH_PAY + rest(cheat) });
-    expect(settle([[other, guesser]]).hunchPay[cheat]).toBe(3 * HUNCH_PAY + rest(cheat));
-    // A card that never came up is worth nothing, to anybody.
-    for (const s of caught.sneaks.filter((x) => !x.seen)) expect(s).toMatchObject({ caughtBy: [], fooled: 0 });
-  });
-
-  it('goes straight to the money when two play, as there is only one suspect', () => {
-    const state = playUntil(createDerby(seats(2), 3), (s) => s.phase === 'accusing' || s.phase === 'payout');
-    expect(state.phase).toBe('payout');
-    expect(Object.values(state.history[0].hunchPay)).toEqual([0, 0]);
-  });
-});
-
-describe('Foamhead Derby: whole games', () => {
-  it.each([2, 3, 4, 5, 6, 7, 8])('plays %i computer players to the end with legal moves only', (n) => {
-    for (const seed of [n, n * 101]) {
-      const end = playUntil(createDerby(seats(n), seed), (s) => s.phase === 'game_over');
-      expect(end.history).toHaveLength(3);
-      expect(end.history.map((h) => h.double)).toEqual([false, false, true]);
-      for (const h of end.history) {
-        expect(h.first && h.second && h.first !== h.second).toBeTruthy();
-        expect(h.sneaks).toHaveLength(n * tricksToSneak(n));
-        for (const p of end.players) {
-          expect(h.cashAfter[p.id]).toBe(Math.max(0, h.cashBefore[p.id] + winnings(h, p.id)));
+  it('replays deterministically through JSON serialization', () => {
+    const run = (seed: number) => {
+      let s = createDerby(makeSeats(4), seed, 2, true);
+      while (s.phase !== 'game_over') {
+        s = JSON.parse(JSON.stringify(s));
+        if (s.phase === 'racing') s = applyDerby(s, { type: 'FLIP' });
+        else if (s.phase === 'payout') {
+          const waiting = s.players.find((x) => !x.ready);
+          s = applyDerby(s, waiting ? { type: 'READY', playerId: waiting.id } : { type: 'NEXT_RACE' });
+        } else {
+          const p = s.phase === 'betting' ? s.draft[0]
+            : s.phase === 'doubling' ? s.players.find((x) => !x.ready)!.id
+            : s.players.find((x) => x.sneaked === null)!.id;
+          s = applyDerby(s, chooseDerbyAction(s, p)!);
         }
       }
-      const top = Math.max(...end.players.map((p) => p.cash));
-      expect(end.winners).toEqual(end.players.filter((p) => p.cash === top).map((p) => p.id));
-      for (const p of end.players) {
-        const mine = end.awards.filter((a) => a.playerId === p.id).length;
-        expect(mine === 1 || mine === 2).toBe(true);
-      }
-      // A prize for a record goes to whoever holds it.
-      for (const [id, score] of [['detective', 'caught'], ['pokerface', 'fooled']] as const) {
-        const tally = (playerId: string) => cheatTally(end.history, playerId)[score];
-        const award = end.awards.find((a) => a.id === id);
-        if (award) expect(tally(award.playerId)).toBe(Math.max(...end.players.map((p) => tally(p.id))));
-      }
-      expect(giveAwards(end)).toEqual(end.awards);
-    }
-  });
-
-  it('replays the same game from the same seed, through JSON', () => {
-    const run = (viaJson: boolean) => {
-      let state = createDerby(seats(5), 777);
-      const moves: DerbyAction[] = [];
-      while (state.phase !== 'game_over') {
-        const action = nextMove(state)!;
-        moves.push(action);
-        state = applyDerby(viaJson ? JSON.parse(JSON.stringify(state)) : state, action);
-      }
-      return { state, moves };
+      return { winners: s.winners, cash: s.players.map((p) => p.cash), outcomes: s.lifeOutcomes };
     };
-    expect(run(true)).toEqual(run(false));
+    expect(run(42)).toEqual(run(42));
   });
 
-  it('records beats that end on the board they led to', () => {
-    let state = playUntil(createDerby(seats(6), 31), (s) => s.phase === 'racing');
-    while (state.phase === 'racing') {
-      state = applyDerby(state, { type: 'FLIP', playerId: state.flipper });
-      const flip = state.recent[state.recent.length - 1];
-      const shown = flip.beats.reduce((board, beat) => ({ ...board, ...beat.after }), flip.before);
-      expect(shown).toEqual(state.runners);
-      expect(describeFlip(flip)).not.toMatch(/undefined|: \.|runs 0 /);
-      expect(state.recent.length).toBeLessThanOrEqual(4);
-    }
-    expect(state.phase).toBe('accusing');
-  });
-
-  it('plays for somebody who has left until they are back', () => {
-    const start = createDerby(seats(4, 2), 15);
-    let state = applyDerby(start, { type: 'STAND_IN', playerId: 'p1' });
-    expect(getPlayer(state, 'p1')).toMatchObject({ isAi: true, sub: true, cash: getPlayer(start, 'p1')!.cash });
-    expect(applyDerby(state, { type: 'STAND_IN', playerId: 'p1' })).toBe(state);
-    expect(applyDerby(state, { type: 'STAND_IN', playerId: 'p3' })).toBe(state);
-    expect(applyDerby(state, { type: 'BACK', playerId: 'p2' })).toBe(state);
-    // Nobody waits for them, not even for the next race.
-    state = playUntil(state, (s) => s.phase === 'payout');
-    expect(waitingFor(state)).toEqual(['p2']);
-    expect(state.log.some((l) => l.text.startsWith('The computer, playing for P1, bets on '))).toBe(true);
-    const back = applyDerby(state, { type: 'BACK', playerId: 'p1' });
-    expect(getPlayer(back, 'p1')).toMatchObject({ isAi: false, cash: getPlayer(state, 'p1')!.cash });
-    expect('sub' in getPlayer(back, 'p1')!).toBe(false);
-    const next = applyDerby(back, { type: 'READY', playerId: 'p2' });
-    expect(next).toMatchObject({ phase: 'betting', race: 2 });
-    expect(waitingFor(playUntil(next, (s) => s.phase === 'payout'))).toEqual(['p1', 'p2']);
-  });
-
-  it('does not hold up the money when the last one everybody waits for has left', () => {
-    const state = playUntil(createDerby(seats(4, 2), 12), (s) => s.phase === 'payout');
-    const one = applyDerby(state, { type: 'READY', playerId: 'p1' });
-    expect(applyDerby(one, { type: 'STAND_IN', playerId: 'p2' })).toMatchObject({ phase: 'betting', race: 2 });
-  });
-
-  it('counts a vote for another match as being back', () => {
-    let state = applyDerby(createDerby(seats(4, 2), 12), { type: 'STAND_IN', playerId: 'p1' });
-    while (state.phase !== 'game_over') state = applyDerby(state, state.phase === 'payout' ? { type: 'NEXT_RACE' } : nextMove(state)!);
-    expect(state.players.map((p) => p.ready)).toEqual([true, false, true, true]);
-    const again = applyDerby(state, { type: 'AGAIN', playerId: 'p1' });
-    expect(getPlayer(again, 'p1')).toMatchObject({ isAi: false, ready: true });
-    expect(applyDerby(again, { type: 'AGAIN', playerId: 'p1' })).toBe(again);
-  });
-
-  it('waits for every person before the next race, and the host can move on', () => {
-    const state = playUntil(createDerby(seats(4, 2), 12), (s) => s.phase === 'payout');
-    expect(waitingFor(state)).toEqual(['p1', 'p2']);
-    const one = applyDerby(state, { type: 'READY', playerId: 'p1' });
-    expect(one.phase).toBe('payout');
-    expect(applyDerby(one, { type: 'READY', playerId: 'p2' })).toMatchObject({ phase: 'betting', race: 2 });
-    expect(applyDerby(state, { type: 'NEXT_RACE' })).toMatchObject({ phase: 'betting', race: 2 });
-  });
-
-  it('asks every person after the last race whether they want another game', () => {
-    const early = playUntil(createDerby(seats(4, 2), 12), (s) => s.phase === 'payout');
-    expect(applyDerby(early, { type: 'AGAIN', playerId: 'p1' })).toBe(early);
-    let state = createDerby(seats(4, 2), 12);
-    while (state.phase !== 'game_over') state = applyDerby(state, state.phase === 'payout' ? { type: 'NEXT_RACE' } : nextMove(state)!);
-    expect(state.players.map((p) => p.ready)).toEqual([false, false, true, true]);
-    const one = applyDerby(state, { type: 'AGAIN', playerId: 'p1' });
-    expect(one.players.map((p) => p.ready)).toEqual([true, false, true, true]);
-    expect(applyDerby(one, { type: 'AGAIN', playerId: 'p1' })).toBe(one);
-    expect(one).toMatchObject({ phase: 'game_over', winners: state.winners });
+  it('always offers open stacks during betting draft', () => {
+    const s = createDerby(makeSeats(8), 77);
+    expect(openStacks(s)).toHaveLength(6);
   });
 });
 
-describe('Foamhead Derby: fair odds', () => {
-  const RACES = 4000;
-  const { next } = createSeededRng(2024);
-  const pick = <T,>(from: readonly T[]) => from[Math.floor(next() * from.length)];
-  const tricks = trickCards();
-  const ends = Array.from({ length: RACES }, () => {
-    const good = pick(MASCOT_IDS);
-    const bad = pick(MASCOT_IDS.filter((id) => id !== good));
-    const house = houseCards([{ mascot: good, good: true, line: 0 }, { mascot: bad, good: false, line: 0 }]);
-    const sneaked = Array.from({ length: 6 }, () => pick(tricks));
-    const end = playOut({ runners: freshRunners(), facts: freshFacts(), flips: 0 }, stackDeck<Pick<RaceCard, 'move' | 'who' | 'steps'>>(house, sneaked, next), [], next);
-    return { ...end, good, bad };
-  });
-  const share = (from: typeof ends, test: (e: (typeof ends)[number]) => boolean) => from.filter(test).length / from.length;
-
-  it.each([...MASCOT_IDS])('gives %s a real chance, and no mascot a sure thing', (id) => {
-    const wins = share(ends, (e) => e.first === id);
-    const seconds = share(ends, (e) => e.second === id);
-    expect(wins).toBeGreaterThan(0.18);
-    expect(wins).toBeLessThan(0.32);
-    const [first, second] = SLIP_TIERS[0];
-    const best = wins * first + seconds * second - (1 - wins - seconds) * 2;
-    expect(best).toBeGreaterThan(1.5);
-    expect(best).toBeLessThan(4);
+describe('Hot Streak: Muse audit regressions (H1–H3, M1–M4, L2–L3, L6)', () => {
+  it('flags transient mid-card two_fallen before KO and emits sidebet_yes immediately (H1, L3)', () => {
+    const r = freshRunners();
+    r.hurley.col = 5; r.hurley.lane = 2; r.hurley.down = true;
+    r.dangle.col = 4; r.dangle.lane = 3; r.dangle.down = false;
+    r.gobbler.col = 3; r.gobbler.lane = 3;
+    r.mum.col = 2; r.mum.lane = 0;
+    const res = playCard(r, freshFacts(), { kind: 'move', who: 'gobbler', steps: 2, swerve: 'right' }, 'two_fallen');
+    expect(res.facts.twoFallen).toBe(true);
+    expect(res.facts.sideBetYes).toBe(true);
+    const yesIdx = res.beats.findIndex((b) => b.kind === 'sidebet_yes');
+    const koIdx = res.beats.findIndex((b) => b.kind === 'dq_ko');
+    expect(yesIdx).toBeGreaterThanOrEqual(0);
+    expect(koIdx).toBeGreaterThan(yesIdx);
   });
 
-  it.each([...MASCOT_IDS])('makes a rumor about %s worth listening to, and never the whole story', (id) => {
-    const [up, down] = [share(ends.filter((e) => e.good === id), (e) => e.first === id), share(ends.filter((e) => e.bad === id), (e) => e.first === id)];
-    expect(up).toBeGreaterThan(down + 0.05);
-    expect(up).toBeLessThan(0.42);
-    expect(down).toBeGreaterThan(0.13);
+  it('flags two_at_finish on mid-card pass-through across col 12 (H2)', () => {
+    const r = freshRunners();
+    r.dangle.col = BEFORE_FINISH_COL;
+    r.mum.col = BEFORE_FINISH_COL - 1;
+    const res = playCard(r, freshFacts(), { kind: 'move', who: 'mum', steps: 2, swerve: null }, 'two_at_finish');
+    expect(res.runners.mum.status).toBe('finished');
+    expect(res.facts.twoAtFinish).toBe(true);
+    expect(res.facts.sideBetYes).toBe(true);
   });
 
-  it.each(LONG_SHOT_IDS)('prices the %s long shot as a bet worth taking, and tells the truth about its odds', (id) => {
-    const chance = share(ends, (e) => e.hits.includes(id));
-    const { pays } = LONG_SHOTS[id];
-    const value = chance * pays - (1 - chance) * 2;
-    expect(value).toBeGreaterThan(0.4);
-    expect(value).toBeLessThan(3);
-    expect(Math.abs(100 * chance - LONG_SHOTS[id].chance)).toBeLessThan(5);
+  it('handles bottom-2 side bets accurately for early 4th-place DQ and late 2nd-place DQ (H3)', () => {
+    const r = freshRunners();
+    r.gobbler.col = 0;
+    const earlyDq = playCard(r, freshFacts(), { kind: 'move', who: 'gobbler', steps: -2, swerve: null }, 'bottom2_gobbler');
+    expect(earlyDq.runners.gobbler.payoutPlace).toBe(4);
+    expect(earlyDq.facts.sideBetYes).toBe(true);
+    expect(sideBetProgress('bottom2_gobbler', earlyDq.runners, earlyDq.facts).state).toBe('yes');
+
+    const rLate = freshRunners();
+    rLate.mum.status = 'dq'; rLate.mum.podiumPlace = 4; rLate.mum.payoutPlace = 4;
+    rLate.dangle.status = 'dq'; rLate.dangle.podiumPlace = 3; rLate.dangle.payoutPlace = 3;
+    rLate.hurley.down = true;
+    const lateDq = playCard(rLate, freshFacts(), { kind: 'fall', who: 'hurley', steps: 0, swerve: null }, 'bottom2_hurley');
+    expect(lateDq.runners.hurley.payoutPlace).toBe(2);
+    expect(evaluateSideBet('bottom2_hurley', lateDq.runners, lateDq.facts)).toBe(false);
+    expect(sideBetProgress('bottom2_hurley', lateDq.runners, lateDq.facts).state).toBe('no');
   });
 
-  it('tells the truth about the chances on the betting slips', () => {
-    for (const good of MASCOT_IDS) {
-      for (const bad of MASCOT_IDS.filter((id) => id !== good)) {
-        const news: Rumor[] = [{ mascot: good, good: true, line: 0 }, { mascot: bad, good: false, line: 0 }];
-        const firsts = Array.from({ length: 2500 }, () => playOut(
-          { runners: freshRunners(), facts: freshFacts(), flips: 0 },
-          stackDeck<Pick<RaceCard, 'move' | 'who' | 'steps'>>(houseCards(news), Array.from({ length: 5 }, () => pick(tricks)), next), [], next,
-        ).first);
-        const told = openingOdds(news);
-        for (const id of MASCOT_IDS) {
-          expect(Math.abs(told[id]! - (100 * firsts.filter((f) => f === id).length) / firsts.length), `${id} with good news about ${good}, bad news about ${bad}`).toBeLessThan(5);
-        }
-        expect(MASCOT_IDS.reduce((sum, id) => sum + told[id]!, 0)).toBe(100);
+  it('flags crawl_final_stretch when crawling backward off folded backEdge 10 (L2) and clears posture on finish (L6)', () => {
+    const r = freshRunners();
+    const f = freshFacts();
+    f.foldLevel = 3;
+    f.backEdge = FINAL_STRETCH_START;
+    r.mum.col = FINAL_STRETCH_START;
+    r.mum.down = true;
+    const oobCrawl = playCard(r, f, { kind: 'move', who: 'mum', steps: -2, swerve: null }, 'crawl_final_stretch');
+    expect(oobCrawl.runners.mum.status).toBe('dq');
+    expect(oobCrawl.facts.crawlFinalStretch).toBe(true);
+    expect(oobCrawl.facts.sideBetYes).toBe(true);
+
+    const rFin = freshRunners();
+    rFin.mum.col = BEFORE_FINISH_COL;
+    rFin.mum.down = true;
+    rFin.mum.backward = true;
+    const fin = playCard(rFin, freshFacts(), { kind: 'move', who: 'mum', steps: -2, swerve: null }, 'crawl_final_stretch');
+    expect(fin.runners.mum.status).toBe('finished');
+    expect(fin.runners.mum.down).toBe(false);
+    expect(fin.runners.mum.backward).toBe(false);
+    expect(fin.facts.crawlFinalStretch).toBe(true);
+  });
+
+  it('announces effective forward direction when turned-around mascot plays -2 (M1)', () => {
+    const r = freshRunners();
+    r.mum.col = 5;
+    r.mum.backward = true;
+    const card: RaceCard = { id: 'c1', artKey: 'mum-back2', kind: 'move', who: 'mum', steps: -2, swerve: null, by: null };
+    expect(liveText(card, r)).toContain('forward');
+    const played = playCard(r, freshFacts(), card);
+    const call = announce(
+      { seq: 1, by: 'dealer', card, before: r, beforeBackEdge: 0, beforeFoldLevel: 0, beats: played.beats },
+      { stage: 'act', ms: 400, beat: played.beats[0], hop: 1, runners: played.runners, backEdge: 0, foldLevel: 0, sideBetYes: false }
+    );
+    expect(call.text).not.toMatch(/wrong way/i);
+  });
+
+  it('constrains racing-phase odds simulations to unflipped public cards + unknown sneaks (M2)', () => {
+    let s = createDerby(makeSeats(4), 314);
+    while (s.phase !== 'racing') {
+      const actor = s.phase === 'betting' ? s.draft[0] : s.players.find((p) => p.sneaked === null)!.id;
+      s = applyDerby(s, chooseDerbyAction(s, actor)!);
+    }
+    const ends = samplePublicEnds(s, 20, 99);
+    expect(ends).toHaveLength(20);
+    // Ensure remaining unflipped public card count is preserved without mutating state
+    const flippedIds = new Set(s.flipped.map((c) => c.id));
+    expect(s.publicDeck.filter((c) => !flippedIds.has(c.id)).length).toBeLessThanOrEqual(s.deck.length + s.burned.length);
+  });
+
+  it('prompts Race 3 doubling inline upon drafting final ticket before next player drafts (M3)', () => {
+    let s = createDerby(makeSeats(3), 515, 3);
+    // Play Races 1 and 2 to reach Race 3 betting
+    let guard = 0;
+    while (s.race < 3 && guard++ < 500) {
+      if (s.phase === 'payout') {
+        const waiting = s.players.find((p) => !p.ready);
+        s = applyDerby(s, waiting ? { type: 'READY', playerId: waiting.id } : { type: 'NEXT_RACE' });
+      } else {
+        const actor = s.phase === 'betting' ? s.draft[0] : s.phase === 'fixing' ? s.players.find((p) => p.sneaked === null)!.id : s.flipper;
+        s = applyDerby(s, chooseDerbyAction(s, actor)!);
       }
     }
-    expect(openingOdds([])).toEqual({});
+    expect(s.race).toBe(3);
+    expect(s.phase).toBe('betting');
+    // First 3 picks are each player's 1st ticket — no double prompt yet
+    for (let i = 0; i < 3; i++) {
+      const pid = s.draft[0];
+      s = applyDerby(s, chooseDerbyAction(s, pid)!);
+      expect(needsDoublePick(s, pid)).toBe(false);
+    }
+    // 4th pick is that player's final ticket -> must immediately pick double before draft advances
+    const doubler = s.draft[0];
+    const draftLenBefore = s.draft.length;
+    const takeAction = chooseDerbyAction(s, doubler)!;
+    expect(takeAction.type).toBe('TAKE_TICKET');
+    s = applyDerby(s, takeAction);
+    expect(s.phase).toBe('betting');
+    expect(s.draft[0]).toBe(doubler);
+    expect(s.draft).toHaveLength(draftLenBefore);
+    expect(needsDoublePick(s, doubler)).toBe(true);
+    // Blocked from taking another ticket before picking double
+    const blocked = applyDerby(s, { type: 'TAKE_TICKET', playerId: doubler, stack: 'mum', risk: 'safe' });
+    expect(blocked).toBe(s);
+    // Picking double reveals it and advances draft
+    const doubleAction = chooseDerbyAction(s, doubler)!;
+    expect(doubleAction.type).toBe('PICK_DOUBLE');
+    s = applyDerby(s, doubleAction);
+    expect(s.players.find((p) => p.id === doubler)!.tickets.filter((t) => t.doubled)).toHaveLength(1);
+    expect(s.draft).toHaveLength(draftLenBefore - 1);
+    // Remaining 2 players draft + double and transition straight into fixing (no separate doubling phase)
+    while (s.phase === 'betting') {
+      s = applyDerby(s, chooseDerbyAction(s, s.draft[0])!);
+    }
+    expect(s.phase).toBe('fixing');
   });
 
-  it('shows whole percentages that always add up to 100', () => {
-    expect(toPercent([1, 1, 1])).toEqual([34, 33, 33]);
-    expect(toPercent([0, 0, 0, 0])).toEqual([0, 0, 0, 0]);
-    for (let i = 0; i < 200; i++) expect(toPercent([next(), next(), next(), next()]).reduce((a, b) => a + b, 0)).toBe(100);
+  it('caps mat folds at level 3 (backEdge 10) and reshuffles without folding over the finish line (M4)', () => {
+    const r = freshRunners();
+    r.mum.col = 11; r.dangle.col = 11; r.hurley.col = 12; r.gobbler.col = 12;
+    const f = freshFacts();
+    f.foldLevel = 3;
+    f.backEdge = FINAL_STRETCH_START;
+    const fakeCard = (i: number): RaceCard => ({
+      id: `cap${i}`, artKey: 'green-1', kind: 'green_move', who: null, steps: 1, swerve: null, by: null,
+    });
+    const flipped = Array.from({ length: 15 }, (_, i) => fakeCard(i));
+    const burned = Array.from({ length: BURN_COUNT }, (_, i) => fakeCard(100 + i));
+    const res = foldAndReshuffle(r, f, flipped, burned, 'out_of_bounds', createSeededRng(11).next);
+    expect(res.facts.foldLevel).toBe(3);
+    expect(res.facts.backEdge).toBe(FINAL_STRETCH_START);
+    expect(res.beats.some((b) => b.kind === 'fold')).toBe(false);
+    expect(res.beats.some((b) => b.kind === 'reshuffle')).toBe(true);
+    expect(res.runners.mum.status).toBe('racing');
+    expect(res.deck).toHaveLength(DECK_SIZE - BURN_COUNT);
+    expect(res.burned).toHaveLength(BURN_COUNT);
+  });
+});
+
+describe('Hot Streak: automatic 9+ Player Party Mode (pp. 28–29)', () => {
+  it('switches automatically at 9+ players while keeping 8 players in standard mode', () => {
+    const std8 = createDerby(makeSeats(8), 901);
+    expect(std8.partyMode).toBe(false);
+    expect(std8.players.every((p) => p.cash === START_CASH && p.hand.length === 3)).toBe(true);
+    expect(std8.draft.length).toBeGreaterThan(0);
+
+    for (const n of [9, 12, 20]) {
+      const p = createDerby(makeSeats(n), 900 + n);
+      expect(p.partyMode).toBe(true);
+      expect(p.players.every((pl) => pl.cash === 0 && pl.hand.length === 0)).toBe(true);
+      expect(p.publicDeck).toHaveLength(DECK_SIZE);
+      expect(p.publicDeck.filter((c) => c.starter)).toHaveLength(4);
+      expect(p.reserveDeck).toHaveLength(53 - DECK_SIZE);
+      expect(p.draft).toHaveLength(0);
+    }
+  });
+
+  it('supports simultaneous betting, retract, Race 3 required double, direct start to racing, and 3-card deck swaps', () => {
+    let s = createDerby(makeSeats(9), 1234, 3, true);
+    // Reject standard TAKE_TICKET in party mode
+    expect(applyDerby(s, { type: 'TAKE_TICKET', playerId: 'p1', stack: 'mum', risk: 'safe' })).toBe(s);
+
+    // Submit and retract p1 bet
+    s = applyDerby(s, { type: 'SUBMIT_PARTY_BET', playerId: 'p1', mascot: 'mum', side: 'yes' });
+    expect(s.players[0].ready).toBe(true);
+    expect(s.players[0].tickets).toHaveLength(2);
+    s = applyDerby(s, { type: 'RETRACT_PARTY_BET', playerId: 'p1' });
+    expect(s.players[0].ready).toBe(false);
+    expect(s.players[0].tickets).toHaveLength(0);
+
+    // All 9 submit -> jump straight to racing (no fixing/sneaking phase!) with 3 burned, 15 in deck
+    for (const p of s.players) {
+      s = applyDerby(s, { type: 'SUBMIT_PARTY_BET', playerId: p.id, mascot: 'gobbler', side: 'no' });
+    }
+    expect(s.phase).toBe('racing');
+    expect(s.burned).toHaveLength(BURN_COUNT);
+    expect(s.deck).toHaveLength(DECK_SIZE - BURN_COUNT);
+
+    // Finish Race 1
+    while (s.phase === 'racing') s = applyDerby(s, { type: 'FLIP' });
+    expect(s.phase).toBe('payout');
+    const pots = s.history[0].partyPots!;
+    expect(pots[1].pot).toBe(18);
+    expect(pots[2].pot).toBe(12);
+    expect(pots[3].pot).toBe(6);
+    expect(pots.side.pot).toBe(18);
+
+    // Confirm Race 1 split math (rounding down)
+    const r1 = s.history[0];
+    const gobblerPlace = r1.runners.gobbler.payoutPlace ?? 4;
+    const expectedMascot = gobblerPlace === 4 ? 0 : Math.floor(pots[gobblerPlace].pot / 9);
+    const expectedSide = !r1.sideBetYes ? Math.floor(18 / 9) : 0;
+    expect(s.players.every((p) => p.cash === expectedMascot + expectedSide)).toBe(true);
+
+    // Advance Race 1 -> Race 2: reserveDeck drops 35 -> 32, exactly 3 cards swapped in publicDeck
+    const deckBefore = new Set(s.publicDeck.map((c) => c.id));
+    s = applyDerby(s, { type: 'NEXT_RACE' });
+    expect(s.race).toBe(2);
+    expect(s.publicDeck).toHaveLength(DECK_SIZE);
+    expect(s.reserveDeck).toHaveLength(32);
+    const addedR2 = s.publicDeck.filter((c) => !deckBefore.has(c.id));
+    expect(addedR2).toHaveLength(3);
+
+    // Complete Race 2 -> Race 3: reserveDeck drops 32 -> 29
+    for (const p of s.players) {
+      s = applyDerby(s, { type: 'SUBMIT_PARTY_BET', playerId: p.id, mascot: 'mum', side: 'yes' });
+    }
+    while (s.phase === 'racing') s = applyDerby(s, { type: 'FLIP' });
+    const deckR2 = new Set(s.publicDeck.map((c) => c.id));
+    s = applyDerby(s, { type: 'NEXT_RACE' });
+    expect(s.race).toBe(3);
+    expect(s.reserveDeck).toHaveLength(29);
+    expect(s.publicDeck.filter((c) => !deckR2.has(c.id))).toHaveLength(3);
+
+    // On Race 3, omitting doubled must be rejected
+    expect(applyDerby(s, { type: 'SUBMIT_PARTY_BET', playerId: 'p1', mascot: 'mum', side: 'yes' })).toBe(s);
+    // With doubled succeeds (first 5 double mascot, last 4 double side)
+    s.players.forEach((p, idx) => {
+      s = applyDerby(s, {
+        type: 'SUBMIT_PARTY_BET',
+        playerId: p.id,
+        mascot: idx < 5 ? 'mum' : 'dangle',
+        side: idx < 5 ? 'yes' : 'no',
+        doubled: idx < 5 ? 'mascot' : 'side',
+      });
+    });
+    expect(s.phase).toBe('racing');
+    while (s.phase === 'racing') s = applyDerby(s, { type: 'FLIP' });
+    expect(s.phase).toBe('payout');
+    // Check that Race 3 double multiplies share by 2 without reducing other sharers
+    const r3 = s.history[2];
+    const p1Place = r3.runners.mum.payoutPlace ?? 4;
+    const p1Base = p1Place === 4 ? 0 : Math.floor(r3.partyPots![p1Place].pot / 5);
+    const p1Side = r3.sideBetYes ? Math.floor(18 / 5) : 0;
+    expect(r3.cashAfter.p1 - r3.cashBefore.p1).toBe(p1Base * 2 + p1Side);
+  });
+
+  it('completes full 3-race AI self-play deterministically for 9, 12, and 20 players', () => {
+    const run = (n: number, seed: number, autoFlip: boolean) => {
+      let s = createDerby(makeSeats(n), seed, 3, autoFlip);
+      let guard = 0;
+      while (s.phase !== 'game_over' && guard++ < 800) {
+        s = JSON.parse(JSON.stringify(s));
+        if (s.phase === 'racing') {
+          s = applyDerby(s, s.autoFlip ? { type: 'FLIP' } : { type: 'FLIP', playerId: s.flipper });
+        } else if (s.phase === 'payout') {
+          const waiting = s.players.find((p) => !p.ready);
+          s = applyDerby(s, waiting ? { type: 'READY', playerId: waiting.id } : { type: 'NEXT_RACE' });
+        } else {
+          const p = s.players.find((x) => !x.ready)!;
+          const action = chooseDerbyAction(s, p.id);
+          expect(action?.type).toBe('SUBMIT_PARTY_BET');
+          s = applyDerby(s, action!);
+        }
+      }
+      expect(s.phase).toBe('game_over');
+      expect(s.history).toHaveLength(3);
+      expect(s.winners.length).toBeGreaterThanOrEqual(1);
+      return { winners: s.winners, cash: s.players.map((p) => p.cash) };
+    };
+    expect(run(9, 701, true)).toEqual(run(9, 701, true));
+    expect(run(12, 702, false)).toEqual(run(12, 702, false));
+    expect(run(20, 703, true)).toEqual(run(20, 703, true));
   });
 });

@@ -4,6 +4,7 @@ import {
   resolveGameSeed,
   shuffleArray,
 } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import {
   ALL_INDUSTRY_TYPES,
   EDGE_BY_ID,
@@ -14,13 +15,17 @@ import {
   LOCATIONS,
   MERCHANT_TILES_BY_PLAYER_COUNT,
   PLAYER_PALETTES,
+  ROMAN,
   TILE_DEF_BY_ID,
   buildDeckForPlayerCount,
+  cardName,
+  edgeEnds,
   highestSpaceForIncomeLevel,
   incomeSpaceToLevel,
   makeWildCard,
   marketNextBuyPrice,
   marketNextSellPrice,
+  tileName,
 } from './data';
 import type {
   BeerSourceChoice,
@@ -30,15 +35,18 @@ import type {
   CardDef,
   Era,
   EraScoringEntry,
+  BrassCutsceneEvent,
   IndustryTileDef,
   IndustryType,
+  LinkEdgeDef,
   LogEntry,
   PlacedMerchantSlot,
   PlayerMatStack,
   PlayerSetupConfig,
   PlayerState,
+  RoundEnd,
+  RoundEndRow,
   SellTileSelection,
-  SellableIndustry,
 } from './types';
 
 function cloneState(state: BrassState): BrassState {
@@ -50,23 +58,49 @@ function addLog(
   text: string,
   tone: LogEntry['tone'] = 'action',
   actorId?: string
-): void {
-  state.log.unshift({
+): LogEntry {
+  const entry: LogEntry = {
     id: state.nextLogId++,
     era: state.era,
     round: state.round,
     actorId,
     text,
     tone,
-  });
+    ...(tone === 'action' && state.players.find((p) => p.id === actorId)?.standIn && { by: 'computer' as const }),
+  };
+  state.log.unshift(entry);
   if (state.log.length > 220) {
     state.log.length = 220;
   }
+  return entry;
 }
+
+/** What the last line has caused. The two are told together. */
+function addMore(state: BrassState, text: string, actorId?: string): void {
+  addLog(state, text, 'market', actorId).more = true;
+}
+
+/** The card somebody has given for an action. */
+const paidWith = (card: CardDef): string => (card.kind.startsWith('wild') ? 'a joker' : `card ${cardName(card)}`);
+
+const placeName = (locationId: string): string => LOCATION_BY_ID[locationId]?.name ?? locationId;
+
+/** Money that may be below zero: "£4", "−£3". */
+export const pounds = (n: number): string => (n < 0 ? `−£${-n}` : `£${n}`);
+const incomeStep = (from: number, to: number): string => (from === to ? `income stays ${pounds(to)}` : `income ${pounds(from)} → ${pounds(to)}`);
+
+/** "Dudley – Birmingham". */
+export const linkName = (edge: LinkEdgeDef): string => `${placeName(edge.from)} – ${placeName(edge.to)}`;
 
 export function getActivePlayer(state: BrassState): PlayerState {
   const id = state.turnOrder[state.activeTurnIdx] ?? state.players[0].id;
   return state.players.find((p) => p.id === id) ?? state.players[0];
+}
+
+/** Who has to do something now. Before the round can end, that may be somebody who cannot pay the interest. */
+export function getActingPlayer(state: BrassState): PlayerState {
+  const id = state.debts?.[0]?.playerId ?? state.pendingGloucesterDevelop?.playerId;
+  return state.players.find((p) => p.id === id) ?? getActivePlayer(state);
 }
 
 export function getPlayerById(state: BrassState, id: string): PlayerState {
@@ -116,7 +150,7 @@ export function createInitialState(
     const initialDiscard = deck.splice(0, 1);
     return {
       id: cfg.id,
-      name: cfg.name.trim() || `Industrialist ${idx + 1}`,
+      name: cfg.name.trim() || `Player ${idx + 1}`,
       color: palette.color,
       accentBg: palette.accentBg,
       characterName: palette.characterName,
@@ -203,14 +237,18 @@ export function createInitialState(
 
   addLog(
     state,
-    `Canal Era begins (${count} players, ${maxRoundsPerEra} rounds). Round 1 grants 1 action per industrialist; turn order: ${turnOrder
-      .map((id) => getPlayerById(state, id).name)
-      .join(' → ')}.`,
+    `The canals begin: ${maxRoundsPerEra} rounds. ${orderText(state)}`,
     'era'
   );
 
   return state;
 }
+
+/** "First Rose, then Max and Anna." */
+const orderText = (state: BrassState): string => {
+  const [first, ...rest] = state.turnOrder.map((id) => getPlayerById(state, id).name);
+  return `First ${first}, then ${listNames(rest)}.`;
+};
 
 // ---------------------------------------------------------------------------
 // Network & Supply Graph Queries (Pure)
@@ -240,10 +278,7 @@ export function getPlayerNetworkLocations(state: BrassState, playerId: string): 
   for (const link of Object.values(state.links)) {
     if (link.ownerId === playerId) {
       const edge = EDGE_BY_ID[link.edgeId];
-      if (edge) {
-        locs.add(edge.from);
-        locs.add(edge.to);
-      }
+      if (edge) for (const end of edgeEnds(edge)) locs.add(end);
     }
   }
   return locs;
@@ -259,20 +294,21 @@ export function getConnectedComponent(
   extraEdgeIds: string[] = []
 ): Map<string, number> {
   const adj = new Map<string, string[]>();
-  const addEdge = (a: string, b: string) => {
-    if (!adj.has(a)) adj.set(a, []);
-    if (!adj.has(b)) adj.set(b, []);
-    adj.get(a)!.push(b);
-    adj.get(b)!.push(a);
+  const addEdge = (edgeId: string) => {
+    const edge = EDGE_BY_ID[edgeId];
+    if (!edge) return;
+    const ends = edgeEnds(edge);
+    for (const a of ends) {
+      if (!adj.has(a)) adj.set(a, []);
+      adj.get(a)!.push(...ends.filter((b) => b !== a));
+    }
   };
 
   for (const link of Object.values(state.links)) {
-    const edge = EDGE_BY_ID[link.edgeId];
-    if (edge) addEdge(edge.from, edge.to);
+    addEdge(link.edgeId);
   }
   for (const eid of extraEdgeIds) {
-    const edge = EDGE_BY_ID[eid];
-    if (edge) addEdge(edge.from, edge.to);
+    addEdge(eid);
   }
 
   const dist = new Map<string, number>();
@@ -303,7 +339,7 @@ export function isConnectedToAnyMerchant(
 ): boolean {
   const dist = getConnectedComponent(state, locationId, extraEdgeIds);
   for (const loc of LOCATIONS) {
-    if (loc.isMerchant && isMerchantLocationActive(state, loc.id) && dist.has(loc.id)) {
+    if (loc.isMerchant && dist.has(loc.id)) {
       return true;
     }
   }
@@ -330,7 +366,7 @@ export interface CoalSourcePlan {
  * Must take from closest connected Coal Mine(s) first (free).
  * When multiple connected mines tie at the same shortest distance, `preferredSources`
  * lets the active player choose which tied mine(s) to deplete first.
- * Any remainder must be bought from Coal Market ONLY if connected to an active Merchant.
+ * Any remainder must be bought from Coal Market ONLY if connected to a Merchant town, with or without a tile.
  */
 export function planCoalSupply(
   state: BrassState,
@@ -399,9 +435,9 @@ export function planCoalSupply(
     return { ok: true, totalCost: 0, mineSources, marketCount: 0, candidates: mines, hasTie };
   }
 
-  // Need Coal Market access -> must connect to at least one active Merchant
+  // Need Coal Market access -> must connect to at least one Merchant town
   const merchantReachable = LOCATIONS.some(
-    (loc) => loc.isMerchant && isMerchantLocationActive(state, loc.id) && bestDist.has(loc.id)
+    (loc) => loc.isMerchant && bestDist.has(loc.id)
   );
   if (!merchantReachable) {
     return {
@@ -411,7 +447,7 @@ export function planCoalSupply(
       marketCount: remaining,
       candidates: mines,
       hasTie,
-      reason: 'No connected Coal Mine or Merchant link for Coal Market.',
+      reason: `It needs coal, and no coal can get there. It comes along ${state.era === 'canal' ? 'canals' : 'railways'}, from a coal mine or from a merchant town.`,
     };
   }
 
@@ -423,6 +459,15 @@ export function planCoalSupply(
   }
 
   return { ok: true, totalCost, mineSources, marketCount: remaining, candidates: mines, hasTie };
+}
+
+/** The map and the market once this coal is gone, to plan what comes after it. */
+function withoutCoal(state: BrassState, plan: CoalSourcePlan): BrassState {
+  const boardTiles = { ...state.boardTiles };
+  for (const { locationId, slotIndex, count } of plan.mineSources) {
+    boardTiles[locationId] = boardTiles[locationId].map((t, i) => (t && i === slotIndex ? { ...t, resources: t.resources - count } : t));
+  }
+  return { ...state, boardTiles, coalMarket: { ...state.coalMarket, cubes: Math.max(0, state.coalMarket.cubes - plan.marketCount) } };
 }
 
 export interface IronSourcePlan {
@@ -495,11 +540,13 @@ export function cardMatchesBuild(
   industryType: IndustryType
 ): { ok: boolean; reason?: string } {
   if (card.kind === 'wild-location') {
-    return { ok: true };
+    return LOCATION_BY_ID[locationId]?.isFarmBrewery
+      ? { ok: false, reason: 'At a farm you need a brewery card or the joker for any building.' }
+      : { ok: true };
   }
   if (card.kind === 'location') {
     if (card.locationId === locationId) return { ok: true };
-    return { ok: false, reason: `Card is for ${card.name}, not ${LOCATION_BY_ID[locationId]?.name ?? locationId}.` };
+    return { ok: false, reason: `Your card is for ${card.name}.` };
   }
 
   // Industry or Wild Industry card -> must be in player's network (unless no presence on board)
@@ -509,14 +556,14 @@ export function cardMatchesBuild(
       (match === 'cotton-manufacturer' && (industryType === 'cotton' || industryType === 'manufacturer')) ||
       match === industryType;
     if (!typeOk) {
-      return { ok: false, reason: `${card.name} card cannot build ${INDUSTRY_META[industryType].label}.` };
+      return { ok: false, reason: `Your card is for: ${cardName(card).toLowerCase()}.` };
     }
   }
 
   if (hasAnyPresenceOnBoard(state, playerId)) {
     const net = getPlayerNetworkLocations(state, playerId);
     if (!net.has(locationId)) {
-      return { ok: false, reason: `${LOCATION_BY_ID[locationId]?.name ?? locationId} is not in your network.` };
+      return { ok: false, reason: `With this card you build where you have a building or a ${state.era === 'canal' ? 'canal' : 'railway'} already.` };
     }
   }
   return { ok: true };
@@ -532,6 +579,16 @@ export interface BuildCheckResult {
   reason?: string;
 }
 
+/** Why another person's building has to stay where it is. Null if somebody else may build over it. */
+function whyNotReplaced(state: BrassState, { ownerId, type }: BuiltTile): string | null {
+  const whose = `This is ${getPlayerById(state, ownerId).name}’s ${INDUSTRY_META[type].label.toLowerCase()}.`;
+  if (type !== 'coal' && type !== 'iron') {
+    return `${whose} You can only replace other people’s coal mines and iron works, and only when no coal or iron is left.`;
+  }
+  const left = countResourceOnBoardAndMarket(state, type);
+  return left === 0 ? null : `${whose} You can replace it only when there is no ${type} left on the map and in the market. There ${left === 1 ? 'is' : 'are'} still ${left}.`;
+}
+
 export function checkBuildLegality(
   state: BrassState,
   playerId: string,
@@ -542,58 +599,53 @@ export function checkBuildLegality(
   preferred?: { coalSources?: ResourceSourceRef[]; ironSources?: ResourceSourceRef[] }
 ): BuildCheckResult {
   const loc = LOCATION_BY_ID[locationId];
-  if (!loc || loc.isMerchant) return { ok: false, totalCost: 0, reason: 'Cannot build in a Merchant town.' };
+  if (!loc || loc.isMerchant) return { ok: false, totalCost: 0, reason: 'Nobody builds in a merchant town.' };
   const slotDef = loc.slots[slotIndex];
-  if (!slotDef) return { ok: false, totalCost: 0, reason: 'Invalid build slot.' };
+  if (!slotDef) return { ok: false, totalCost: 0, reason: 'There is no such space.' };
+  const slots = state.boardTiles[locationId] ?? [];
+  const existing = slots[slotIndex];
+  const notYours = existing && existing.ownerId !== playerId && whyNotReplaced(state, existing);
+  if (notYours) return { ok: false, totalCost: 0, reason: notYours };
 
   const cardCheck = cardMatchesBuild(state, playerId, card, locationId, industryType);
   if (!cardCheck.ok) return { ok: false, totalCost: 0, reason: cardCheck.reason };
 
   const player = getPlayerById(state, playerId);
   const tileDef = getLowestTileDef(player, industryType);
-  if (!tileDef) return { ok: false, totalCost: 0, reason: `No ${INDUSTRY_META[industryType].label} tiles left on your mat.` };
+  if (!tileDef) return { ok: false, totalCost: 0, reason: `You have no ${INDUSTRY_META[industryType].many} left in your stock.` };
 
   if (state.era === 'rail' && tileDef.canalOnly) {
-    return { ok: false, totalCost: 0, reason: `Level ${tileDef.level} ${INDUSTRY_META[industryType].label} is Canal-Era only — Develop it first!` };
+    return { ok: false, totalCost: 0, reason: `Your next one is level ${ROMAN[tileDef.level]}, and that is only for the time of the canals. Develop it away first.` };
   }
   if (state.era === 'canal' && tileDef.railOnly) {
-    return { ok: false, totalCost: 0, reason: `Level ${tileDef.level} ${INDUSTRY_META[industryType].label} is Rail-Era only.` };
+    return { ok: false, totalCost: 0, reason: `Your next one is level ${ROMAN[tileDef.level]}, and that has to wait for the railways.` };
   }
 
-  const slots = state.boardTiles[locationId] ?? [];
-  const existing = slots[slotIndex];
   let isOverbuild = false;
 
   if (!existing) {
     if (!slotDef.allowed.includes(industryType)) {
-      return { ok: false, totalCost: 0, reason: `Slot does not accept ${INDUSTRY_META[industryType].label}.` };
+      return { ok: false, totalCost: 0, reason: 'There is no free space for it here.' };
+    }
+    const ownSpaceFree = loc.slots.some(
+      (s) => s.allowed.length === 1 && s.allowed[0] === industryType && !slots[s.slotIndex]
+    );
+    if (slotDef.allowed.length > 1 && ownSpaceFree) {
+      return { ok: false, totalCost: 0, reason: `${loc.name} still has a free space just for this building.` };
     }
     if (state.era === 'canal') {
       const alreadyInCity = slots.some((t) => t && t.ownerId === playerId);
       if (alreadyInCity) {
-        return { ok: false, totalCost: 0, reason: 'Canal Era limit: max 1 industry tile per player per city.' };
+        return { ok: false, totalCost: 0, reason: 'While there are canals, you may have only one building in each city.' };
       }
     }
   } else {
     isOverbuild = true;
     if (existing.type !== industryType) {
-      return { ok: false, totalCost: 0, reason: 'Overbuilding must replace the same industry type.' };
+      return { ok: false, totalCost: 0, reason: 'The space is taken. You can only put a better building of the same kind on it.' };
     }
     if (tileDef.level <= existing.level) {
-      return { ok: false, totalCost: 0, reason: `Must build higher than Level ${existing.level} to overbuild.` };
-    }
-    if (existing.ownerId !== playerId) {
-      if (industryType !== 'coal' && industryType !== 'iron') {
-        return { ok: false, totalCost: 0, reason: 'Can only overbuild opponent Coal Mines or Iron Works.' };
-      }
-      const totalCubesOnBoard = countResourceOnBoardAndMarket(state, industryType);
-      if (totalCubesOnBoard > 0) {
-        return {
-          ok: false,
-          totalCost: 0,
-          reason: `Cannot overbuild opponent ${INDUSTRY_META[industryType].label} while ${totalCubesOnBoard} ${industryType} cube${totalCubesOnBoard === 1 ? '' : 's'} remain in play.`,
-        };
-      }
+      return { ok: false, totalCost: 0, reason: `Your next one is level ${ROMAN[tileDef.level]}. It has to be better than the level ${ROMAN[existing.level]} that is here.` };
     }
   }
 
@@ -612,7 +664,7 @@ export function checkBuildLegality(
       ironPlan,
       tileDef,
       isOverbuild,
-      reason: `Costs £${totalCost} (you have £${player.money}).`,
+      reason: `It costs £${totalCost}, and you have £${player.money}.`,
     };
   }
 
@@ -646,19 +698,19 @@ export function checkNetworkLegality(
 ): NetworkCheckResult {
   const player = getPlayerById(state, playerId);
   if (edgeIds.length === 0) {
-    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Select at least 1 link.' };
+    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Choose a link first.' };
   }
   if (state.era === 'canal' && edgeIds.length > 1) {
-    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Canal Era allows building 1 Canal per Network action.' };
+    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'You dig one canal at a time.' };
   }
   if (state.era === 'rail' && edgeIds.length > 2) {
-    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Rail Era allows building 1 or 2 Rails per Network action.' };
+    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'You build one or two railways at a time.' };
   }
   if (new Set(edgeIds).size !== edgeIds.length) {
-    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Duplicate link selected.' };
+    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'These two are the same.' };
   }
   if (player.linksRemaining < edgeIds.length) {
-    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Not enough Link tiles remaining.' };
+    return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: `You have no ${state.era === 'canal' ? 'canals' : 'railways'} left to build.` };
   }
 
   const net = getPlayerNetworkLocations(state, playerId);
@@ -668,7 +720,7 @@ export function checkNetworkLegality(
   for (let i = 0; i < edgeIds.length; i++) {
     const eid = edgeIds[i];
     const edge = EDGE_BY_ID[eid];
-    if (!edge) return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Invalid link.' };
+    if (!edge) return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'There is no such link.' };
     if (!edge.modes.includes(state.era)) {
       return {
         ok: false,
@@ -676,26 +728,25 @@ export function checkNetworkLegality(
         coalCost: 0,
         needsBeer: false,
         legalBeerSources: [],
-        reason: `Route is ${state.era === 'canal' ? 'Rail-only' : 'Canal-only'}.`,
+        reason: state.era === 'canal' ? 'Only a railway can go here, later.' : 'Only a canal could go here.',
       };
     }
     if (state.links[eid]) {
-      return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Link already built.' };
+      return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'This link is taken.' };
     }
     if (hasPresence || placedSoFar.length > 0) {
-      if (!net.has(edge.from) && !net.has(edge.to)) {
-        return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'Link must connect to your network.' };
+      if (!edgeEnds(edge).some((end) => net.has(end))) {
+        return { ok: false, totalCost: 0, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: 'It has to touch a city where you have a building or a link.' };
       }
     }
-    net.add(edge.from);
-    net.add(edge.to);
+    for (const end of edgeEnds(edge)) net.add(end);
     placedSoFar.push(eid);
   }
 
   if (state.era === 'canal') {
     const cost = 3;
     if (player.money < cost) {
-      return { ok: false, totalCost: cost, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: `Canal costs £3 (you have £${player.money}).` };
+      return { ok: false, totalCost: cost, coalCost: 0, needsBeer: false, legalBeerSources: [], reason: `A canal costs £3, and you have £${player.money}.` };
     }
     return { ok: true, totalCost: cost, coalCost: 0, needsBeer: false, legalBeerSources: [] };
   }
@@ -703,20 +754,17 @@ export function checkNetworkLegality(
   // Rail Era: 1 rail = £5 + 1 coal; 2 rails = £15 + 2 coal + 1 beer
   const baseCost = edgeIds.length === 1 ? 5 : 15;
   const edge1 = EDGE_BY_ID[edgeIds[0]]!;
-  const coal1 = planCoalSupply(state, [edge1.from, edge1.to], 1);
+  const coal1 = planCoalSupply(state, edgeEnds(edge1), 1);
   if (!coal1.ok) {
-    return { ok: false, totalCost: baseCost, coalCost: 0, needsBeer: edgeIds.length === 2, legalBeerSources: [], reason: `1st Rail needs connected Coal: ${coal1.reason}` };
+    return { ok: false, totalCost: baseCost, coalCost: 0, needsBeer: edgeIds.length === 2, legalBeerSources: [], reason: coal1.reason };
   }
 
   let totalCoalCost = coal1.totalCost;
   if (edgeIds.length === 2) {
-    // Simulate consuming coal1 before planning coal2
-    const sim = cloneState(state);
-    consumeCoalFromPlan(sim, coal1);
     const edge2 = EDGE_BY_ID[edgeIds[1]]!;
-    const coal2 = planCoalSupply(sim, [edge2.from, edge2.to], 1, [edgeIds[0]]);
+    const coal2 = planCoalSupply(withoutCoal(state, coal1), edgeEnds(edge2), 1, [edgeIds[0]]);
     if (!coal2.ok) {
-      return { ok: false, totalCost: baseCost, coalCost: totalCoalCost, needsBeer: true, legalBeerSources: [], reason: `2nd Rail needs connected Coal: ${coal2.reason}` };
+      return { ok: false, totalCost: baseCost, coalCost: totalCoalCost, needsBeer: true, legalBeerSources: [], reason: `The second railway: ${coal2.reason}` };
     }
     totalCoalCost += coal2.totalCost;
   }
@@ -727,8 +775,7 @@ export function checkNetworkLegality(
     const endpoints = new Set<string>();
     for (const eid of edgeIds) {
       const e = EDGE_BY_ID[eid]!;
-      endpoints.add(e.from);
-      endpoints.add(e.to);
+      for (const end of edgeEnds(e)) endpoints.add(end);
     }
     const connected = new Set<string>();
     for (const ep of endpoints) {
@@ -752,7 +799,7 @@ export function checkNetworkLegality(
         coalCost: totalCoalCost,
         needsBeer: true,
         legalBeerSources: [],
-        reason: 'Double Rail requires 1 Beer (your own Brewery anywhere or a connected opponent Brewery).',
+        reason: 'Two railways at once need 1 beer: from your own brewery anywhere, or from another one that is connected.',
       };
     }
     if (beerSource) {
@@ -766,7 +813,7 @@ export function checkNetworkLegality(
           coalCost: totalCoalCost,
           needsBeer: true,
           legalBeerSources,
-          reason: 'Selected Brewery is not a legal Beer source for this Double Rail.',
+          reason: 'This brewery cannot give the beer.',
         };
       }
     }
@@ -780,7 +827,7 @@ export function checkNetworkLegality(
       coalCost: totalCoalCost,
       needsBeer: edgeIds.length === 2,
       legalBeerSources,
-      reason: `Costs £${totalCost} (you have £${player.money}).`,
+      reason: `${edgeIds.length === 1 ? 'It costs' : 'Together they cost'} £${totalCost}, and you have £${player.money}.`,
     };
   }
 
@@ -893,9 +940,9 @@ export function canDevelopIndustry(
     break;
   }
   const tileDef = targetStack ? TILE_DEF_BY_ID[targetStack.tileDefId] ?? null : null;
-  if (!tileDef) return { ok: false, reason: `No ${INDUSTRY_META[industry].label} tiles left.` };
+  if (!tileDef) return { ok: false, reason: `You have no ${INDUSTRY_META[industry].many} left in your stock.` };
   if (tileDef.cannotDevelop) {
-    return { ok: false, tileDef, reason: `Pottery L${tileDef.level} has a lightbulb icon and cannot be Developed.` };
+    return { ok: false, tileDef, reason: `The ${tileName(industry, tileDef.level)} has a light bulb: it cannot be developed away, only built.` };
   }
   return { ok: true, tileDef };
 }
@@ -904,21 +951,21 @@ export function canTakeLoan(player: PlayerState): { ok: boolean; newLevel: numbe
   const currentLevel = getPlayerIncomeLevel(player);
   const newLevel = currentLevel - 3;
   if (newLevel < -10) {
-    return { ok: false, newLevel, newSpace: 0, reason: 'Income level is too low to drop 3 levels.' };
+    return { ok: false, newLevel, newSpace: 0, reason: 'Your income is too low for another loan: it cannot fall below −£10.' };
   }
   return { ok: true, newLevel, newSpace: highestSpaceForIncomeLevel(newLevel) };
 }
 
 export function canScout(state: BrassState, player: PlayerState): { ok: boolean; reason?: string } {
   if (player.hand.length < 3) {
-    return { ok: false, reason: 'Scout requires at least 3 cards in hand.' };
+    return { ok: false, reason: 'You need 3 cards for it.' };
   }
   const hasWild = player.hand.some((c) => c.kind === 'wild-location' || c.kind === 'wild-industry');
   if (hasWild) {
-    return { ok: false, reason: 'Cannot Scout while you already hold a Wild card.' };
+    return { ok: false, reason: 'You still hold a joker.' };
   }
   if (state.wildLocationSupply <= 0 || state.wildIndustrySupply <= 0) {
-    return { ok: false, reason: 'Wild card supply is currently empty.' };
+    return { ok: false, reason: 'All jokers are taken.' };
   }
   return { ok: true };
 }
@@ -929,7 +976,7 @@ export function canScout(state: BrassState, player: PlayerState): { ok: boolean;
 
 function discardCardFromHand(state: BrassState, player: PlayerState, cardId: string): CardDef {
   const idx = player.hand.findIndex((c) => c.id === cardId);
-  if (idx === -1) throw new Error(`Card ${cardId} not in ${player.name}'s hand.`);
+  if (idx === -1) throw new Error(`Card ${cardId} is not in ${player.name}’s hand.`);
   const [card] = player.hand.splice(idx, 1);
   if (card.kind === 'wild-location') {
     state.wildLocationSupply = Math.min(4, state.wildLocationSupply + 1);
@@ -941,24 +988,16 @@ function discardCardFromHand(state: BrassState, player: PlayerState, cardId: str
   return card;
 }
 
-function formatSignedPounds(amount: number): string {
-  return amount < 0 ? `-£${-amount}` : `£${amount}`;
-}
-
-function flipTile(state: BrassState, tile: BuiltTile, locationId: string, silentLog = false): void {
+/** `tell`: in a sale, the line about the sale itself says what the income of the seller is afterwards. */
+function flipTile(state: BrassState, tile: BuiltTile, locationId: string, tell: 'all' | 'no income' | 'nothing' = 'all'): void {
   if (tile.flipped) return;
   tile.flipped = true;
   const owner = getPlayerById(state, tile.ownerId);
+  const before = getPlayerIncomeLevel(owner);
   owner.incomeSpace = Math.min(99, owner.incomeSpace + tile.incomeSteps);
-  if (!silentLog) {
-    const locName = LOCATION_BY_ID[locationId]?.name ?? locationId;
-    const incLv = getPlayerIncomeLevel(owner);
-    addLog(
-      state,
-      `${owner.name}'s L${tile.level} ${INDUSTRY_META[tile.type].label} in ${locName} flipped! (+${tile.incomeSteps} income space${tile.incomeSteps === 1 ? '' : 's'} → Lv ${formatSignedPounds(incLv)}, ${tile.vp} VP at era end)`,
-      'market',
-      owner.id
-    );
+  if (tell !== 'nothing') {
+    const income = tell === 'all' ? ` (${incomeStep(before, getPlayerIncomeLevel(owner))})` : '';
+    addMore(state, `${owner.name}’s ${INDUSTRY_META[tile.type].label.toLowerCase()} in ${placeName(locationId)} is empty and turned over${income}.`, owner.id);
   }
 }
 
@@ -1022,14 +1061,11 @@ function scoreEra(state: BrassState): EraScoringEntry[] {
     indVps[p.id] = 0;
   }
 
-  // Helper: link icons at a location (sum of linkVp of flipped tiles + 2 for active merchant towns)
+  // Helper: link icons at a location (sum of linkVp of flipped tiles + the 2 printed ones of every merchant town)
   const linkIconsAt = (locId: string): number => {
     const loc = LOCATION_BY_ID[locId];
     if (!loc) return 0;
-    if (loc.isMerchant) {
-      const activeSlots = (state.merchants[locId] ?? []).filter((m) => m.demand !== 'blank');
-      return activeSlots.length > 0 ? 2 : 0;
-    }
+    if (loc.isMerchant) return 2;
     let sum = 0;
     for (const tile of state.boardTiles[locId] ?? []) {
       if (tile && tile.flipped) sum += tile.linkVp;
@@ -1041,7 +1077,7 @@ function scoreEra(state: BrassState): EraScoringEntry[] {
   for (const link of Object.values(state.links)) {
     const edge = EDGE_BY_ID[link.edgeId];
     if (!edge) continue;
-    const pts = linkIconsAt(edge.from) + linkIconsAt(edge.to);
+    const pts = edgeEnds(edge).reduce((sum, end) => sum + linkIconsAt(end), 0);
     linkVps[link.ownerId] = (linkVps[link.ownerId] ?? 0) + pts;
   }
 
@@ -1075,81 +1111,111 @@ function scoreEra(state: BrassState): EraScoringEntry[] {
   return entries;
 }
 
+/** Buildings somebody can sell to pay the interest. The least valuable ones come first. */
+export function buildingsToSell(state: BrassState, playerId: string): { locationId: string; slotIndex: number; tile: BuiltTile; value: number }[] {
+  return Object.entries(state.boardTiles)
+    .flatMap(([locationId, slots]) => slots.flatMap((tile, slotIndex) =>
+      tile?.ownerId === playerId ? [{ locationId, slotIndex, tile, value: Math.floor(tile.cost / 2) }] : []))
+    .sort((a, b) => a.tile.vp - b.tile.vp || a.tile.cost - b.tile.cost);
+}
+
+function sellBuilding(state: BrassState, row: RoundEndRow, locationId: string, slotIndex: number): { value: number; text: string } {
+  const { type, level, cost } = state.boardTiles[locationId][slotIndex]!;
+  const value = Math.floor(cost / 2);
+  state.boardTiles[locationId][slotIndex] = null;
+  row.sold.push({ type, level, locationId, value });
+  return { value, text: `${getPlayerById(state, row.playerId).name} sold the ${tileName(type, level)} in ${placeName(locationId)} for £${value} to pay the interest.` };
+}
+
+/** What is still owed after all buildings are gone costs points. What a sale has brought too much is kept. */
+function settleDebt(state: BrassState, row: RoundEndRow, owed: number): void {
+  const player = getPlayerById(state, row.playerId);
+  if (owed > 0) {
+    row.pointsLost = Math.min(player.vp, owed);
+    player.vp -= row.pointsLost;
+    addMore(state, `${player.name} could not pay £${owed}${row.pointsLost ? ` and lost ${row.pointsLost} ${row.pointsLost === 1 ? 'point' : 'points'}` : ''}.`, player.id);
+  } else {
+    player.money -= owed;
+  }
+  row.money = player.money;
+}
+
 function collectRoundIncome(state: BrassState): void {
+  const end: RoundEnd = { era: state.era, round: state.round, rows: [], order: [...state.turnOrder] };
+  const debts: NonNullable<BrassState['debts']> = [];
+  state.lastRoundEnd = end;
+  addLog(state, `Round ${state.round} is over.`, 'info');
+  let anyone = false;
   for (const pid of state.turnOrder) {
     const player = getPlayerById(state, pid);
-    const inc = getPlayerIncomeLevel(player);
-    if (inc >= 0) {
-      player.money += inc;
-      if (inc > 0) {
-        addLog(state, `${player.name} collected £${inc} income (now £${player.money}).`, 'info', player.id);
+    const income = getPlayerIncomeLevel(player);
+    const row: RoundEndRow = { playerId: pid, income, spent: player.spentThisRound, sold: [], pointsLost: 0, money: 0 };
+    end.rows.push(row);
+    if (income >= 0 || player.money >= -income) {
+      player.money += income;
+      if (income !== 0) {
+        anyone = true;
+        addMore(state, income > 0 ? `${player.name} got £${income} income.` : `${player.name} paid £${-income} interest.`, pid);
       }
     } else {
-      const owed = -inc;
-      if (player.money >= owed) {
-        player.money -= owed;
-        addLog(state, `${player.name} paid £${owed} interest on loans (now £${player.money}).`, 'info', player.id);
+      anyone = true;
+      let owed = -income - player.money;
+      addMore(state, `${player.name} owed £${-income} interest and had only £${player.money}.`, pid);
+      player.money = 0;
+      if (!player.ai && buildingsToSell(state, pid).length > 0) {
+        debts.push({ playerId: pid, owed });
       } else {
-        let shortfall = owed - player.money;
-        player.money = 0;
-        // Forced sale of own industry tiles for half cost (rounded down)
-        const ownTiles: Array<{ locId: string; slotIndex: number; tile: BuiltTile }> = [];
-        for (const [locId, slots] of Object.entries(state.boardTiles)) {
-          slots.forEach((tile, slotIndex) => {
-            if (tile && tile.ownerId === player.id) ownTiles.push({ locId, slotIndex, tile });
-          });
+        for (const { locationId, slotIndex } of buildingsToSell(state, pid)) {
+          if (owed <= 0) break;
+          const { value, text } = sellBuilding(state, row, locationId, slotIndex);
+          owed -= value;
+          addMore(state, text, pid);
         }
-        ownTiles.sort((a, b) => a.tile.vp - b.tile.vp || a.tile.cost - b.tile.cost);
-        while (shortfall > 0 && ownTiles.length > 0) {
-          const sold = ownTiles.shift()!;
-          state.boardTiles[sold.locId][sold.slotIndex] = null;
-          const value = Math.floor(sold.tile.cost / 2);
-          shortfall -= value;
-          addLog(
-            state,
-            `${player.name} liquidated L${sold.tile.level} ${INDUSTRY_META[sold.tile.type].label} in ${LOCATION_BY_ID[sold.locId]?.name} for £${value} to cover loan interest.`,
-            'market',
-            player.id
-          );
-        }
-        if (shortfall > 0) {
-          player.vp = Math.max(0, player.vp - shortfall);
-          addLog(
-            state,
-            `${player.name} suffered £${shortfall} bankruptcy shortfall (-${shortfall} VP).`,
-            'scoring',
-            player.id
-          );
-        } else if (shortfall < 0) {
-          player.money += -shortfall;
-        }
+        settleDebt(state, row, owed);
       }
     }
+    row.money = player.money;
   }
+  if (!anyone) addMore(state, 'Nobody got any income.');
+  if (debts.length) state.debts = debts;
 }
+
+/** Somebody who cannot pay the interest has chosen what to sell. */
+function payDebt(state: BrassState, action: BrassAction): void {
+  const debt = state.debts![0];
+  if (action.type !== 'sell-building' || action.playerId !== debt.playerId) throw new Error('First somebody has to pay the interest.');
+  if (state.boardTiles[action.locationId]?.[action.slotIndex]?.ownerId !== debt.playerId) throw new Error('This is not your building.');
+  const row = state.lastRoundEnd!.rows.find((r) => r.playerId === debt.playerId)!;
+  const { value, text } = sellBuilding(state, row, action.locationId, action.slotIndex);
+  addLog(state, text, 'action', debt.playerId);
+  debt.owed -= value;
+  if (debt.owed > 0 && buildingsToSell(state, debt.playerId).length > 0) return;
+  settleDebt(state, row, debt.owed);
+  state.debts!.shift();
+  if (state.debts!.length > 0) return;
+  state.debts = undefined;
+  beginNextRound(state);
+}
+
+const countText = (points: number, forWhat: string): string => `${points} ${points === 1 ? 'point' : 'points'} for ${forWhat}`;
 
 function transitionCanalToRailEra(state: BrassState): void {
   const scoring = scoreEra(state);
   state.lastCanalScoring = scoring;
 
-  addLog(
-    state,
-    `Canal Era Scoring: ${scoring
-      .map((e) => `${e.playerName} +${e.totalGained} VP (${e.linkVp} links, ${e.industryVp} industries → ${e.vpAfter} VP)`)
-      .join(' · ')}.`,
-    'scoring'
-  );
+  addLog(state, 'The canals are counted.', 'scoring');
+  for (const e of scoring) {
+    addMore(state, `${e.playerName} got ${countText(e.linkVp, 'canals')} and ${countText(e.industryVp, 'buildings')}: ${e.vpAfter} in all.`, e.playerId);
+  }
 
-  // Remove all Level 1 industries from the board
-  let removedL1 = 0;
-  for (const slots of Object.values(state.boardTiles)) {
-    for (let i = 0; i < slots.length; i++) {
-      const tile = slots[i];
-      if (tile && tile.level === 1) {
-        slots[i] = null;
-        removedL1++;
-      }
-    }
+  // All level I buildings leave the map
+  const cleared: NonNullable<BrassCutsceneEvent['cleared']> = [];
+  for (const [locationId, slots] of Object.entries(state.boardTiles)) {
+    slots.forEach((tile, i) => {
+      if (tile?.level !== 1) return;
+      cleared.push({ playerId: tile.ownerId, type: tile.type, locationId });
+      slots[i] = null;
+    });
   }
 
   // Remove all Canal links & restore link pools
@@ -1187,17 +1253,14 @@ function transitionCanalToRailEra(state: BrassState): void {
   state.lastCutscene = {
     id: state.nextUid++,
     kind: 'era-scoring',
-    title: 'Canal Era Concludes',
-    subtitle: `${removedL1} obsolete Level 1 industries cleared · Canals drained · The Rail Era dawns!`,
+    title: 'The canals are counted',
+    subtitle: `All canals and all level I buildings leave the map.`,
     era: 'canal',
     scoringEntries: scoring,
+    cleared,
   };
 
-  addLog(
-    state,
-    `Rail Era begins! ${removedL1} Level 1 tiles removed, canals cleared, merchant beer restocked, and fresh 8-card hands dealt.`,
-    'era'
-  );
+  addLog(state, `The railways begin: ${state.maxRoundsPerEra} rounds, and 8 new cards for everybody. The canals and ${cleared.length} level I ${cleared.length === 1 ? 'building' : 'buildings'} left the map. ${orderText(state)}`, 'era');
 }
 
 function finishRailEraAndGame(state: BrassState): void {
@@ -1220,19 +1283,17 @@ function finishRailEraAndGame(state: BrassState): void {
   state.lastCutscene = {
     id: state.nextUid++,
     kind: 'era-scoring',
-    title: 'Final Rail Era Scoring',
-    subtitle: `${top.name} triumphs with ${top.vp} VP to dominate the West Midlands!`,
+    title: 'The railways are counted',
+    subtitle: `${top.name} wins with ${top.vp} points.`,
     era: 'rail',
     scoringEntries: scoring,
   };
 
-  addLog(
-    state,
-    `Final Rail Era Scoring: ${scoring
-      .map((e) => `${e.playerName} +${e.totalGained} VP (${e.linkVp} links, ${e.industryVp} industries → ${e.vpAfter} VP)`)
-      .join(' · ')}. Winner: ${top.name}!`,
-    'scoring'
-  );
+  addLog(state, 'The railways are counted.', 'scoring');
+  for (const e of scoring) {
+    addMore(state, `${e.playerName} got ${countText(e.linkVp, 'railways')} and ${countText(e.industryVp, 'buildings')}: ${e.vpAfter} in all.`, e.playerId);
+  }
+  addMore(state, `${top.name} won.`, top.id);
 }
 
 function advanceAfterAction(state: BrassState): void {
@@ -1265,28 +1326,24 @@ function advanceAfterAction(state: BrassState): void {
     return;
   }
 
-  // End of Round!
-  // 1. Reorder turn order by least money spent this round (ties keep previous order)
-  const prevOrder = [...state.turnOrder];
-  state.turnOrder = [...prevOrder].sort((aId, bId) => {
-    const a = getPlayerById(state, aId);
-    const b = getPlayerById(state, bId);
-    if (a.spentThisRound !== b.spentThisRound) return a.spentThisRound - b.spentThisRound;
-    return prevOrder.indexOf(aId) - prevOrder.indexOf(bId);
-  });
+  // Whoever has spent least begins the next round. People who have spent the same keep their order.
+  const before = [...state.turnOrder];
+  const spent = (id: string) => getPlayerById(state, id).spentThisRound;
+  state.turnOrder.sort((a, b) => spent(a) - spent(b) || before.indexOf(a) - before.indexOf(b));
 
-  const isFinalRoundOfEra = state.round >= state.maxRoundsPerEra || state.players.every((p) => p.hand.length === 0);
+  if (!(state.era === 'rail' && isLastRound(state))) collectRoundIncome(state);
+  if (!state.debts) beginNextRound(state);
+}
 
-  // 2. Collect income (unless end of final Rail Era round)
-  if (!(state.era === 'rail' && isFinalRoundOfEra)) {
-    collectRoundIncome(state);
-  }
+/** No round comes after this one in the time of the canals, or of the railways. */
+const isLastRound = (state: BrassState): boolean => state.round >= state.maxRoundsPerEra || state.players.every((p) => p.hand.length === 0);
 
+function beginNextRound(state: BrassState): void {
   for (const p of state.players) {
     p.spentThisRound = 0;
   }
 
-  if (isFinalRoundOfEra) {
+  if (isLastRound(state)) {
     if (state.era === 'canal') {
       transitionCanalToRailEra(state);
     } else {
@@ -1295,7 +1352,6 @@ function advanceAfterAction(state: BrassState): void {
     return;
   }
 
-  // Next Round in current Era
   state.round += 1;
   state.activeTurnIdx = 0;
   state.actionsTakenThisTurn = 0;
@@ -1312,13 +1368,7 @@ function advanceAfterAction(state: BrassState): void {
     return;
   }
 
-  addLog(
-    state,
-    `${state.era === 'canal' ? 'Canal' : 'Rail'} Era — Round ${state.round}/${state.maxRoundsPerEra}. Turn order: ${state.turnOrder
-      .map((id) => getPlayerById(state, id).name)
-      .join(' → ')}.`,
-    'info'
-  );
+  addLog(state, `Round ${state.round} of ${state.maxRoundsPerEra} begins. ${orderText(state)}`, 'info');
 }
 
 // ---------------------------------------------------------------------------
@@ -1329,10 +1379,55 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
   if (prevState.phase === 'game-over') {
     throw new Error('Game is already over.');
   }
-
   const state = cloneState(prevState);
+  if (action.type === 'stand-in' || action.type === 'take-over') {
+    changeSeat(state, action);
+    return state;
+  }
+  play(state, action);
+  state.moves = (prevState.moves ?? 0) + 1;
+  state.lastMove = {
+    playerId: action.playerId,
+    ...changesOnMap(prevState, state),
+    stop: state.era !== prevState.era ? 'count' : state.lastCutscene?.id !== prevState.lastCutscene?.id ? 'scene' : state.round !== prevState.round ? 'round' : undefined,
+  };
+  return state;
+}
 
-  // Handle pending Gloucester Free Develop prompt first
+/** The computer plays for somebody who is away, or somebody sits down where it has played until now. Possible at any time. */
+function changeSeat(state: BrassState, action: Extract<BrassAction, { type: 'stand-in' | 'take-over' }>): void {
+  const seat = getPlayerById(state, action.playerId);
+  const tell = (text: string) => { addLog(state, text, 'info', seat.id).by = undefined; };
+  if (action.type === 'take-over') {
+    if (!seat.ai) return;
+    const before = seat.name;
+    const others = state.players.filter((p) => p !== seat).map((p) => p.name);
+    seat.name = distinctNames([...others, action.name.trim() || before]).pop()!;
+    seat.ai = false;
+    seat.standIn = undefined;
+    tell(seat.name === before ? `${seat.name} came to the table.` : `${seat.name} took over from ${before}.`);
+    return;
+  }
+  if (action.on ? seat.ai : !seat.standIn) return;
+  seat.ai = action.on;
+  seat.standIn = action.on || undefined;
+  tell(action.on ? `${seat.name} went away. The computer took over.` : `${seat.name} came back to the table.`);
+}
+
+function changesOnMap(before: BrassState, now: BrassState): Omit<NonNullable<BrassState['lastMove']>, 'playerId' | 'stop'> {
+  const tilesOf = (state: BrassState) => Object.values(state.boardTiles).flat().filter((t): t is BuiltTile => t !== null);
+  const old = new Map(tilesOf(before).map((t) => [t.uid, t]));
+  return {
+    tiles: tilesOf(now).filter((t) => !old.has(t.uid)).map((t) => t.uid),
+    flipped: tilesOf(now).filter((t) => t.flipped && !old.get(t.uid)?.flipped).map((t) => t.uid),
+    links: Object.keys(now.links).filter((id) => !before.links[id]),
+  };
+}
+
+function play(state: BrassState, action: Exclude<BrassAction, { type: 'stand-in' | 'take-over' }>): void {
+  if (state.debts) return payDebt(state, action);
+  if (action.type === 'sell-building') throw new Error('Nobody has to sell a building now.');
+
   if (state.pendingGloucesterDevelop) {
     if (action.type !== 'resolve-gloucester-develop') {
       throw new Error('Resolve the Gloucester Free Develop bonus first.');
@@ -1345,14 +1440,9 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       const check = canDevelopIndustry(player, action.industryType);
       if (!check.ok) throw new Error(check.reason ?? 'Cannot develop that industry.');
       const removed = popLowestMatTile(player, action.industryType);
-      addLog(
-        state,
-        `${player.name} used Gloucester's Merchant Bonus to Develop L${removed.level} ${INDUSTRY_META[action.industryType].label} for free.`,
-        'market',
-        player.id
-      );
+      addLog(state, `${player.name} took a ${tileName(removed.type, removed.level)} out of the stock, as a gift from Gloucester.`, 'action', player.id);
     } else {
-      addLog(state, `${player.name} declined Gloucester's free Develop bonus.`, 'info', player.id);
+      addLog(state, `${player.name} did not want the gift from Gloucester.`, 'action', player.id);
     }
 
     state.pendingGloucesterDevelop.remaining -= 1;
@@ -1360,9 +1450,11 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       state.pendingGloucesterDevelop = null;
       advanceAfterAction(state);
     }
-    return state;
+    return;
   }
 
+  /** Log lines from here on belong to this action. */
+  const before = state.nextLogId;
   const active = getActivePlayer(state);
   if (action.playerId !== active.id) {
     throw new Error(`It is ${active.name}'s turn, not ${action.playerId}.`);
@@ -1412,15 +1504,13 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       };
       state.boardTiles[action.locationId][action.slotIndex] = built;
 
-      const locName = LOCATION_BY_ID[action.locationId]?.name ?? action.locationId;
-      addLog(
-        state,
-        `${active.name} built L${built.level} ${INDUSTRY_META[built.type].label} in ${locName} for £${check.totalCost} (discarded ${card.name}).`,
-        'action',
-        active.id
-      );
+      const locName = placeName(action.locationId);
+      // The mines and works that were emptied for it are told after it.
+      const emptied = state.log.splice(0, state.nextLogId - before);
+      addLog(state, `${active.name} built a ${tileName(built.type, built.level)} in ${locName} (£${check.totalCost}, ${paidWith(card)}).`, 'action', active.id);
+      state.log.unshift(...emptied);
 
-      // Auto-sell Coal to Coal Market if connected to an active Merchant
+      // Auto-sell Coal to Coal Market if connected to a Merchant town
       if (built.type === 'coal' && built.resources > 0 && isConnectedToAnyMerchant(state, action.locationId)) {
         let earned = 0;
         let soldCount = 0;
@@ -1433,12 +1523,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         }
         if (soldCount > 0) {
           active.money += earned;
-          addLog(
-            state,
-            `${active.name} sold ${soldCount} Coal cube${soldCount === 1 ? '' : 's'} to the Coal Market for +£${earned}!`,
-            'market',
-            active.id
-          );
+          addMore(state, `${active.name} sold ${soldCount} coal to the market for £${earned}.`, active.id);
         }
         if (built.resources === 0) {
           flipTile(state, built, action.locationId);
@@ -1458,18 +1543,13 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         }
         if (soldCount > 0) {
           active.money += earned;
-          addLog(
-            state,
-            `${active.name} sold ${soldCount} Iron cube${soldCount === 1 ? '' : 's'} to the Iron Market for +£${earned}!`,
-            'market',
-            active.id
-          );
+          addMore(state, `${active.name} sold ${soldCount} iron to the market for £${earned}.`, active.id);
           if (earned >= 10) {
             state.lastCutscene = {
               id: state.nextUid++,
               kind: 'market-boom',
-              title: 'Iron Market Boom!',
-              subtitle: `${active.name}'s L${built.level} Iron Works in ${locName} flooded the Iron Exchange`,
+              title: 'The market needs iron',
+              subtitle: `${active.name} sold ${soldCount} iron from ${locName} for £${earned}.`,
               era: state.era,
               actorId: active.id,
               actorName: active.name,
@@ -1478,8 +1558,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
               industryLevel: built.level,
               locationName: locName,
               moneyGained: earned,
-              incomeGained: built.resources === 0 ? built.incomeSteps : 0,
-              bonusText: `${soldCount} Iron sold for +£${earned}`,
+              incomeGained: built.resources === 0 ? incomeSpaceToLevel(Math.min(99, active.incomeSpace + built.incomeSteps)) - getPlayerIncomeLevel(active) : 0,
             };
           }
         }
@@ -1489,7 +1568,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       }
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'network': {
@@ -1504,12 +1583,12 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       // Consume coal sequentially for Rail Era links
       if (state.era === 'rail') {
         const e1 = EDGE_BY_ID[action.edgeIds[0]]!;
-        const c1 = planCoalSupply(state, [e1.from, e1.to], 1);
+        const c1 = planCoalSupply(state, edgeEnds(e1), 1);
         consumeCoalFromPlan(state, c1);
 
         if (action.edgeIds.length === 2) {
           const e2 = EDGE_BY_ID[action.edgeIds[1]]!;
-          const c2 = planCoalSupply(state, [e2.from, e2.to], 1, [action.edgeIds[0]]);
+          const c2 = planCoalSupply(state, edgeEnds(e2), 1, [action.edgeIds[0]]);
           consumeCoalFromPlan(state, c2);
 
           const chosenBeer = action.beerSource ?? check.legalBeerSources[0];
@@ -1524,23 +1603,18 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         }
       }
 
-      const routeLabels: string[] = [];
       for (const eid of action.edgeIds) {
         state.links[eid] = { edgeId: eid, ownerId: active.id, era: state.era };
         active.linksRemaining -= 1;
-        const edge = EDGE_BY_ID[eid]!;
-        routeLabels.push(`${LOCATION_BY_ID[edge.from]?.name}–${LOCATION_BY_ID[edge.to]?.name}`);
       }
-
-      addLog(
-        state,
-        `${active.name} built ${action.edgeIds.length === 2 ? '2 Rails' : state.era === 'canal' ? 'a Canal' : 'a Rail'} (${routeLabels.join(' & ')}) for £${check.totalCost}.`,
-        'action',
-        active.id
-      );
+      const routes = action.edgeIds.map((id) => linkName(EDGE_BY_ID[id]!));
+      const what = state.era === 'canal' ? `dug the canal ${routes[0]}` : routes.length === 1 ? `built the railway ${routes[0]}` : `built two railways, ${routes.join(' and ')}`;
+      const emptied = state.log.splice(0, state.nextLogId - before);
+      addLog(state, `${active.name} ${what} (£${check.totalCost}${routes.length === 2 ? ', 1 beer' : ''}, ${paidWith(card)}).`, 'action', active.id);
+      state.log.unshift(...emptied);
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'develop': {
@@ -1560,7 +1634,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         removedDefs.push(popLowestMatTile(simPlayer, ind));
       }
 
-      const ironPlan = planIronSupply(state, action.industries.length);
+      const ironPlan = planIronSupply(state, action.industries.length, action.ironSources);
       if (active.money < ironPlan.totalCost) {
         throw new Error(`Develop requires £${ironPlan.totalCost} for Iron (you have £${active.money}).`);
       }
@@ -1572,17 +1646,17 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         popLowestMatTile(active, ind);
       }
 
+      const emptied = state.log.splice(0, state.nextLogId - before);
       addLog(
         state,
-        `${active.name} Developed ${removedDefs
-          .map((d) => `L${d.level} ${INDUSTRY_META[d.type].label}`)
-          .join(' & ')} (${ironPlan.totalCost > 0 ? `£${ironPlan.totalCost} Iron` : 'free Iron'}).`,
+        `${active.name} developed: ${listNames(removedDefs.map((d) => `a ${tileName(d.type, d.level)}`))} left the stock (${ironPlan.totalCost ? `£${ironPlan.totalCost} for iron` : 'iron for free'}, ${paidWith(card)}).`,
         'action',
         active.id
       );
+      state.log.unshift(...emptied);
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'sell': {
@@ -1593,7 +1667,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       discardCardFromHand(state, active, action.cardId);
 
       let totalVp = 0;
-      let totalIncome = 0;
+      const incomeAtFirst = getPlayerIncomeLevel(active);
       let bonusTextParts: string[] = [];
       let gloucesterCount = 0;
       let biggestSale: { tile: BuiltTile; locName: string; merchantName: string } | null = null;
@@ -1606,6 +1680,8 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         if (tile.type !== 'cotton' && tile.type !== 'manufacturer' && tile.type !== 'pottery') {
           throw new Error(`${INDUSTRY_META[tile.type].label} cannot be sold to a Merchant.`);
         }
+        const locName = placeName(sale.locationId);
+        const merchantName = placeName(sale.merchantId);
         const comp = getConnectedComponent(state, sale.locationId);
         if (!comp.has(sale.merchantId)) {
           throw new Error(`${LOCATION_BY_ID[sale.locationId]?.name} is not connected to ${LOCATION_BY_ID[sale.merchantId]?.name}.`);
@@ -1615,8 +1691,11 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
           throw new Error('Merchant does not demand this industry good.');
         }
         if (sale.beerSources.length !== tile.beerToSell) {
-          throw new Error(`Selling L${tile.level} ${INDUSTRY_META[tile.type].label} requires ${tile.beerToSell} Beer.`);
+          throw new Error(`To sell from the ${tileName(tile.type, tile.level)} takes ${tile.beerToSell} beer.`);
         }
+        const incomeBefore = getPlayerIncomeLevel(active);
+        const line = addLog(state, '', 'action', active.id);
+        if (sale !== action.sales[0]) line.more = true;
 
         // Consume beer sources
         for (const src of sale.beerSources) {
@@ -1630,7 +1709,7 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
             }
             bTile.resources -= 1;
             if (bTile.resources === 0 && !bTile.flipped) {
-              flipTile(state, bTile, src.locationId);
+              flipTile(state, bTile, src.locationId, bTile.ownerId === active.id ? 'no income' : 'all');
             }
           } else {
             if (src.merchantId !== sale.merchantId || src.merchantSlotIndex !== sale.merchantSlotIndex) {
@@ -1644,50 +1723,43 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
             const mLoc = LOCATION_BY_ID[sale.merchantId]!;
             if (mLoc.merchantBonus === 'money') {
               active.money += 5;
-              bonusTextParts.push('Warrington +£5');
-              addLog(state, `${active.name} claimed Warrington Merchant Bonus (+£5)!`, 'market', active.id);
+              bonusTextParts.push('£5');
+              addMore(state, `${active.name} used the beer in Warrington and got £5 for it.`, active.id);
             } else if (mLoc.merchantBonus === 'vp3') {
               active.vp += 3;
-              bonusTextParts.push('Nottingham +3 VP');
-              addLog(state, `${active.name} claimed Nottingham Merchant Bonus (+3 VP)!`, 'scoring', active.id);
+              bonusTextParts.push('3 points');
+              addMore(state, `${active.name} used the beer in Nottingham and got 3 points for it.`, active.id);
             } else if (mLoc.merchantBonus === 'vp4') {
               active.vp += 4;
-              bonusTextParts.push('Shrewsbury +4 VP');
-              addLog(state, `${active.name} claimed Shrewsbury Merchant Bonus (+4 VP)!`, 'scoring', active.id);
+              bonusTextParts.push('4 points');
+              addMore(state, `${active.name} used the beer in Shrewsbury and got 4 points for it.`, active.id);
             } else if (mLoc.merchantBonus === 'income2') {
               active.incomeSpace = Math.min(99, active.incomeSpace + 2);
-              bonusTextParts.push('Oxford +2 Income');
-              addLog(state, `${active.name} claimed Oxford Merchant Bonus (+2 Income spaces)!`, 'market', active.id);
+              bonusTextParts.push('more income');
+              addMore(state, `${active.name} used the beer in Oxford and got more income for it.`, active.id);
             } else if (mLoc.merchantBonus === 'develop') {
               gloucesterCount += 1;
-              bonusTextParts.push('Gloucester Free Develop');
+              bonusTextParts.push('one old tile out of the stock');
+              addMore(state, `${active.name} used the beer in Gloucester and may take an old tile out of the stock for it.`, active.id);
             }
           }
         }
 
-        flipTile(state, tile, sale.locationId, true);
+        flipTile(state, tile, sale.locationId, 'nothing');
         totalVp += tile.vp;
-        totalIncome += tile.incomeSteps;
 
-        const locName = LOCATION_BY_ID[sale.locationId]?.name ?? sale.locationId;
-        const merchantName = LOCATION_BY_ID[sale.merchantId]?.name ?? sale.merchantId;
         if (!biggestSale || tile.vp > biggestSale.tile.vp) {
           biggestSale = { tile, locName, merchantName };
         }
-        addLog(
-          state,
-          `${active.name} sold L${tile.level} ${INDUSTRY_META[tile.type].label} in ${locName} to ${merchantName} (+${tile.incomeSteps} income → Lv ${formatSignedPounds(getPlayerIncomeLevel(active))}, ${tile.vp} VP at era end).`,
-          'market',
-          active.id
-        );
+        line.text = `${active.name} sold ${INDUSTRY_META[tile.type].goods} from ${locName} to ${merchantName} (${sale === action.sales[0] ? `${paidWith(card)}, ` : ''}${incomeStep(incomeBefore, getPlayerIncomeLevel(active))}).`;
       }
 
       if (biggestSale && (totalVp >= 7 || bonusTextParts.length > 0)) {
         state.lastCutscene = {
           id: state.nextUid++,
           kind: 'merchant-sale',
-          title: 'Merchant Shipment Sold!',
-          subtitle: `${active.name} shipped ${INDUSTRY_META[biggestSale.tile.type].label} from ${biggestSale.locName} to ${biggestSale.merchantName}`,
+          title: 'Sold!',
+          subtitle: `${active.name} sold ${INDUSTRY_META[biggestSale.tile.type].goods} from ${biggestSale.locName} to ${biggestSale.merchantName}.`,
           era: state.era,
           actorId: active.id,
           actorName: active.name,
@@ -1697,8 +1769,9 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
           locationName: biggestSale.locName,
           merchantName: biggestSale.merchantName,
           vpGained: totalVp,
-          incomeGained: totalIncome,
-          bonusText: bonusTextParts.length > 0 ? bonusTextParts.join(' · ') : undefined,
+          incomeGained: getPlayerIncomeLevel(active) - incomeAtFirst,
+          bonusText: bonusTextParts.length > 0 ? listNames(bonusTextParts) : undefined,
+          sold: action.sales.map((sale) => ({ type: state.boardTiles[sale.locationId][sale.slotIndex]!.type, from: placeName(sale.locationId), to: placeName(sale.merchantId) })),
         };
       }
 
@@ -1709,18 +1782,12 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
             playerId: active.id,
             remaining: gloucesterCount,
           };
-          addLog(
-            state,
-            `${active.name} triggered Gloucester's Merchant Bonus — choose 1 free tile to Develop!`,
-            'market',
-            active.id
-          );
-          return state;
+          return;
         }
       }
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'loan': {
@@ -1734,15 +1801,10 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       active.incomeSpace = check.newSpace;
       active.loansTaken += 1;
 
-      addLog(
-        state,
-        `${active.name} took a £30 Loan (now £${active.money}, Income dropped 3 levels to ${formatSignedPounds(check.newLevel)}).`,
-        'market',
-        active.id
-      );
+      addLog(state, `${active.name} borrowed £30 (${paidWith(card)}, ${incomeStep(check.newLevel + 3, check.newLevel)}).`, 'action', active.id);
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'scout': {
@@ -1759,24 +1821,19 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
       active.hand.push(makeWildCard('wild-location', state.nextUid++));
       active.hand.push(makeWildCard('wild-industry', state.nextUid++));
 
-      addLog(
-        state,
-        `${active.name} Scouted: discarded 3 cards to acquire Wild Location & Wild Industry.`,
-        'action',
-        active.id
-      );
+      addLog(state, `${active.name} scouted: 3 cards for 2 jokers.`, 'action', active.id);
 
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     case 'pass': {
       const card = active.hand.find((c) => c.id === action.cardId);
       if (!card) throw new Error('Selected card is not in your hand.');
       discardCardFromHand(state, active, action.cardId);
-      addLog(state, `${active.name} Passed (discarded ${card.name}).`, 'info', active.id);
+      addLog(state, `${active.name} passed (${paidWith(card)}).`, 'action', active.id);
       advanceAfterAction(state);
-      return state;
+      return;
     }
 
     default:
@@ -1819,6 +1876,58 @@ export function pickDefaultBeerSourcesForSale(
   }
 
   return chosen.length === needed ? chosen : null;
+}
+
+/** One way to sell: who buys, and where the beer comes from. */
+export interface SaleChoice {
+  merchantId: string;
+  merchantSlotIndex: number;
+  beerSources: BeerSourceChoice[];
+}
+
+/**
+ * Every way to sell from this building, once the beer of the sales before it is gone. Buyers in the same town who
+ * offer the same are one. The merchant's own beer comes first, then the player's breweries, then those of others.
+ */
+export function saleChoices({ tile, matchingMerchants, breweryBeerSources }: SellableTileOption, state: BrassState, before: readonly SellTileSelection[] = []): SaleChoice[] {
+  const used = before.flatMap((sale) => sale.beerSources);
+  const breweries = [...breweryBeerSources]
+    .sort((a, b) => Number(b.isOwn) - Number(a.isOwn) || a.resources - b.resources)
+    .map(({ locationId, slotIndex, resources }) => ({
+      beer: { kind: 'brewery' as const, locationId, slotIndex },
+      left: resources - used.filter((u) => u.kind === 'brewery' && u.locationId === locationId && u.slotIndex === slotIndex).length,
+    }));
+  const buyers = new Map<string, { merchantId: string; merchantSlotIndex: number; barrel: boolean; wild: boolean }>();
+  for (const { merchantId, merchantSlotIndex, beerAvailable } of matchingMerchants) {
+    const barrel = beerAvailable && !used.some((u) => u.kind === 'merchant' && u.merchantId === merchantId && u.merchantSlotIndex === merchantSlotIndex);
+    const wild = state.merchants[merchantId]?.find((s) => s.slotIndex === merchantSlotIndex)?.demand === 'wild';
+    const same = buyers.get(`${merchantId} ${barrel}`);
+    // The barrel of somebody who buys everything can serve for more later on.
+    if (!same || (same.wild && !wild)) buyers.set(`${merchantId} ${barrel}`, { merchantId, merchantSlotIndex, barrel, wild });
+  }
+  return [...buyers.values()].flatMap(({ merchantId, merchantSlotIndex, barrel }) => {
+    const beers: { beer: BeerSourceChoice; left: number }[] = [...(barrel ? [{ beer: { kind: 'merchant' as const, merchantId, merchantSlotIndex }, left: 1 }] : []), ...breweries];
+    const plans: BeerSourceChoice[][] = tile.beerToSell === 0 ? [[]]
+      : tile.beerToSell === 1 ? beers.filter((b) => b.left > 0).map((b) => [b.beer])
+      : beers.flatMap((a, i) => beers.slice(i).filter((b) => a.left > 0 && b.left > (a === b ? 1 : 0)).map((b) => [a.beer, b.beer]));
+    return plans.map((beerSources) => ({ merchantId, merchantSlotIndex, beerSources }));
+  });
+}
+
+/** Why there is nothing to sell. Null if there is. */
+export function whyNothingToSell(state: BrassState, playerId: string): string | null {
+  if (getSellableOptions(state, playerId).length > 0) return null;
+  const waiting = Object.entries(state.boardTiles).flatMap(([locationId, slots]) =>
+    slots.flatMap((tile) => (tile?.ownerId === playerId && !tile.flipped && INDUSTRY_META[tile.type].sellable ? [{ locationId, type: tile.type }] : [])));
+  if (waiting.length === 0) return 'You have no cotton mill, manufacturer or pottery that waits for a buyer.';
+  const buyersOf = ({ locationId, type }: (typeof waiting)[number]) =>
+    [...getConnectedComponent(state, locationId).keys()].some((id) => state.merchants[id]?.some((s) => s.demand === type || s.demand === 'wild'));
+  const thirsty = waiting.find(buyersOf);
+  const { type, locationId } = thirsty ?? waiting[0];
+  const yours = `Your ${INDUSTRY_META[type].label.toLowerCase()} in ${placeName(locationId)}`;
+  return thirsty
+    ? `${yours} has a way to a buyer, but there is not enough beer for the sale.`
+    : `${yours} needs a way to a merchant town that buys ${INDUSTRY_META[type].goods}.`;
 }
 
 export function getLegalBuildTargetsForCard(
@@ -1881,10 +1990,7 @@ export function estimateCurrentEraScoring(
   const linkIconsAt = (locId: string): number => {
     const loc = LOCATION_BY_ID[locId];
     if (!loc) return 0;
-    if (loc.isMerchant) {
-      const activeSlots = (state.merchants[locId] ?? []).filter((m) => m.demand !== 'blank');
-      return activeSlots.length > 0 ? 2 : 0;
-    }
+    if (loc.isMerchant) return 2;
     let sum = 0;
     for (const tile of state.boardTiles[locId] ?? []) {
       if (tile && tile.flipped) sum += tile.linkVp;
@@ -1895,7 +2001,7 @@ export function estimateCurrentEraScoring(
   for (const link of Object.values(state.links)) {
     const edge = EDGE_BY_ID[link.edgeId];
     if (!edge) continue;
-    const pts = linkIconsAt(edge.from) + linkIconsAt(edge.to);
+    const pts = edgeEnds(edge).reduce((sum, end) => sum + linkIconsAt(end), 0);
     if (result[link.ownerId]) {
       result[link.ownerId].linkVp += pts;
     }

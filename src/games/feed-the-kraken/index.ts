@@ -9,19 +9,19 @@ const FeedTheKrakenApp = React.lazy(() =>
 export const feedTheKrakenModule: GameModule = {
   id: 'feed-the-kraken',
   name: 'Feed the Kraken',
-  shortBadge: 'DEDUCTION',
-  category: 'SOCIAL DEDUCTION • TV + PHONES',
+  shortBadge: 'Secret Teams',
+  category: 'Social deduction',
   genreGroup: 'party',
   coverImage: '/assets/hub/cover-feed-the-kraken.webp',
   architectureSummary:
-    'A big painted sea chart on the TV and a secret phone for every player (scan the code to join), 5–11P official rules (Quick & Long Journeys, Mutinies, Cult Rituals), first-time help on the phone, and computer players for empty places.',
-  playersLabel: '5–11 Players · TV + Phones & AI',
+    'The short and the long trip, every sailor, pirate and cult card, and computer players for empty places.',
+  playersLabel: '5–11 players · TV + phones',
   description:
     'Sailors, pirates and a cult share one ship, and nobody admits which team they are on. The chart is on the TV; your secrets, your cards and your guns are on your phone. New players are shown how it works as they go.',
   features: [
-    'TV board + phones: scan the code and play',
+    'Lie as much as you like: only your phone knows',
     'First time? Your phone shows you how',
-    'Secret mutinies, floggings & cult rituals',
+    'Secret votes, mutinies and cult rituals',
     'Computer players fill the empty places',
   ],
   ctaLabel: 'Play Feed the Kraken',

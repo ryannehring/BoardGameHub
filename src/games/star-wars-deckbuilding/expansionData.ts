@@ -80,24 +80,24 @@ function ship(s: ShipSpec): CardDef {
 }
 
 const R = {
-  res: (n: number): CardReward => ({ resources: n, summary: `Gain ${n} Res` }),
-  force: (n: number): CardReward => ({ force: n, summary: `Gain ${n} Force` }),
-  resForce: (r: number, f: number): CardReward => ({ resources: r, force: f, summary: `Gain ${r} Res, ${f} Force` }),
-  exile1: (): CardReward => ({ exileUpTo: 1, summary: 'Exile 1 card' }),
-  exileUpTo2: (): CardReward => ({ exileUpTo: 2, summary: 'Exile up to 2 cards' }),
-  exile2: (): CardReward => ({ exileExactly: 2, summary: 'Exile 2 cards' }),
-  free: (): CardReward => ({ freeFactionPurchase: true, summary: 'Free faction card' }),
+  res: (n: number): CardReward => ({ resources: n }),
+  force: (n: number): CardReward => ({ force: n }),
+  resForce: (r: number, f: number): CardReward => ({ resources: r, force: f }),
+  exile1: (): CardReward => ({ exileUpTo: 1 }),
+  exileUpTo2: (): CardReward => ({ exileUpTo: 2 }),
+  exile2: (): CardReward => ({ exileExactly: 2 }),
+  free: (): CardReward => ({ freeFactionPurchase: true }),
 };
 
 const CHOOSE_1 = 'Choose: Gain 1 Attack, 1 Resource, or 1 Force.';
 
 export const EXPANSION_CARDS: CardDef[] = [
   // ===================== CLONE WARS: STARTERS =====================
-  unit({ id: 'rep-shuttle', name: 'Republic Shuttle', aff: 'republic', set: 'cw', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'Starter unit. Provides +1 Resource.' }),
-  unit({ id: 'rep-clone-trooper', name: 'Clone Trooper', aff: 'republic', set: 'cw', cost: 0, atk: 2, traits: ['Trooper'], copies: 0, text: 'Starter unit. Provides +2 Attack.' }),
+  unit({ id: 'rep-shuttle', name: 'Republic Shuttle', aff: 'republic', set: 'cw', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'You start with it. It gives 1 resource.' }),
+  unit({ id: 'rep-clone-trooper', name: 'Clone Trooper', aff: 'republic', set: 'cw', cost: 0, atk: 2, traits: ['Trooper'], copies: 0, text: 'You start with it. It gives 2 attack.' }),
   unit({ id: 'rep-jedi-knight', name: 'Jedi Knight', aff: 'republic', set: 'cw', cost: 0, traits: ['Jedi'], copies: 0, effect: 'choice-inquisitor', text: CHOOSE_1 }),
-  unit({ id: 'sep-shuttle', name: 'Separatist Shuttle', aff: 'separatist', set: 'cw', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'Starter unit. Provides +1 Resource.' }),
-  unit({ id: 'sep-b1-battle-droid', name: 'B1 Battle Droid', aff: 'separatist', set: 'cw', cost: 0, atk: 2, traits: ['Droid', 'Trooper'], copies: 0, text: 'Starter unit. Provides +2 Attack.' }),
+  unit({ id: 'sep-shuttle', name: 'Separatist Shuttle', aff: 'separatist', set: 'cw', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'You start with it. It gives 1 resource.' }),
+  unit({ id: 'sep-b1-battle-droid', name: 'B1 Battle Droid', aff: 'separatist', set: 'cw', cost: 0, atk: 2, traits: ['Droid', 'Trooper'], copies: 0, text: 'You start with it. It gives 2 attack.' }),
   unit({ id: 'sep-dark-side-agent', name: 'Dark Side Agent', aff: 'separatist', set: 'cw', cost: 0, traits: ['Outcast'], copies: 0, effect: 'choice-inquisitor', text: CHOOSE_1 }),
   unit({ id: 'cwn-outer-rim-pilot', name: 'Outer Rim Pilot', aff: 'neutral', set: 'cw', cost: 2, res: 2, traits: [], copies: 0, effect: 'exile-self-for-force-1', text: 'Exile this unit to gain 1 Force.' }),
 
@@ -115,8 +115,8 @@ export const EXPANSION_CARDS: CardDef[] = [
   unit({ id: 'rep-laat-gunship', name: 'LAAT Gunship', aff: 'republic', set: 'cw', cost: 4, res: 4, traits: ['Transport'], copies: 2, target: 4, reward: R.res(4), effect: 'reveal-top-jedi-trooper-draw', text: 'Reveal the top card of your deck. If it is a Jedi or Trooper, you may draw it.' }),
   unit({ id: 'rep-anakin-skywalker', name: 'Anakin Skywalker', aff: 'republic', set: 'cw', unique: true, cost: 5, atk: 4, force: 1, traits: ['Jedi'], copies: 1, target: 5, reward: R.resForce(3, 2), effect: 'while-force-atk-3', text: 'While the Force is with you, Anakin Skywalker gains 3 Attack.' }),
   unit({ id: 'rep-padme-amidala', name: 'Padmé Amidala', aff: 'republic', set: 'cw', unique: true, cost: 5, atk: 3, res: 2, traits: ['Officer'], copies: 1, target: 5, reward: R.resForce(3, 2), effect: 'padme-draw', text: 'Draw 1 card (2 cards instead if your base is Naboo).' }),
-  unit({ id: 'rep-at-te', name: 'AT-TE', aff: 'republic', set: 'cw', cost: 6, atk: 6, traits: ['Vehicle'], copies: 1, target: 9, reward: R.free(), effect: 'unit-to-deck-top', text: 'Place another unit you have in play on top of your deck.' }),
-  unit({ id: 'rep-obi-wan-kenobi', name: 'Obi-Wan Kenobi', aff: 'republic', set: 'cw', unique: true, cost: 6, atk: 4, force: 2, traits: ['Jedi'], copies: 1, target: 9, reward: R.resForce(3, 3), effect: 'obi-wan-reveal', text: 'When you reveal Obi-Wan Kenobi from the top of your deck, add him to your hand and reveal the next card instead.' }),
+  unit({ id: 'rep-at-te', name: 'AT-TE', aff: 'republic', set: 'cw', cost: 6, atk: 6, traits: ['Vehicle'], copies: 1, target: 6, reward: R.free(), effect: 'unit-to-deck-top', text: 'Place another unit you have in play on top of your deck.' }),
+  unit({ id: 'rep-obi-wan-kenobi', name: 'Obi-Wan Kenobi', aff: 'republic', set: 'cw', unique: true, cost: 6, atk: 4, force: 2, traits: ['Jedi'], copies: 1, target: 6, reward: R.resForce(3, 3), effect: 'obi-wan-reveal', text: 'When you reveal Obi-Wan Kenobi from the top of your deck, add him to your hand and reveal the next card instead.' }),
   unit({ id: 'rep-mace-windu', name: 'Mace Windu', aff: 'republic', set: 'cw', unique: true, cost: 8, atk: 6, force: 2, traits: ['Jedi'], copies: 1, target: 8, reward: R.resForce(4, 4), effect: 'mace-reveal-atk', text: 'Reveal the top card of your deck. If the Force is with you, Mace Windu gains Attack equal to the cost of that card (to a maximum of +5 Attack).' }),
   ship({ id: 'rep-consular-cruiser', name: 'Consular-class Cruiser', aff: 'republic', set: 'cw', cost: 2, hp: 2, res: 2, copies: 2, effect: 'consular-swap-top', text: 'Swap a card in your hand with the top card of your deck.' }),
   ship({ id: 'rep-acclamator', name: 'Acclamator-class Ship', aff: 'republic', set: 'cw', cost: 5, hp: 5, res: 3, copies: 2, effect: 'ship-next-buy-to-top', text: 'Place the next card you purchase this turn on top of your deck.' }),
@@ -139,7 +139,7 @@ export const EXPANSION_CARDS: CardDef[] = [
   unit({ id: 'sep-vulture-droid', name: 'Vulture Droid', aff: 'separatist', set: 'cw', cost: 2, atk: 2, traits: ['Droid', 'Fighter'], copies: 3, target: 2, reward: R.exile1(), effect: 'vulture-droid', text: 'When you purchase this unit, add it to your hand. After this unit attacks, you must exile this card.' }),
   ship({ id: 'sep-munificent', name: 'Munificent-class Frigate', aff: 'separatist', set: 'cw', cost: 3, hp: 3, atk: 1, res: 1, copies: 2, effect: 'exile-sep-row-repair-2', text: 'Exile a Separatist card from the galaxy row. If you do, repair 2 damage from your base.' }),
   ship({ id: 'sep-droid-control-ship', name: 'Droid Control Ship', aff: 'separatist', set: 'cw', cost: 4, hp: 4, res: 2, copies: 3, effect: 'buy-droid-from-exile', text: 'Purchase a Droid from your exile pile as if it were in the galaxy row.' }),
-  ship({ id: 'sep-dreadnought', name: 'Separatist Dreadnought', aff: 'separatist', set: 'cw', cost: 6, hp: 5, atk: 4, copies: 2, text: 'No ability.' }),
+  ship({ id: 'sep-dreadnought', name: 'Separatist Dreadnought', aff: 'separatist', set: 'cw', cost: 6, hp: 5, atk: 4, copies: 2, text: 'It has no ability.' }),
 
   // ===================== CLONE WARS: NEUTRAL (30) =====================
   unit({ id: 'cwn-jar-jar-binks', name: 'Jar Jar Binks', aff: 'neutral', set: 'cw', unique: true, cost: 0, traits: ['Outcast'], copies: 1, effect: 'jar-jar', text: "When you purchase or play Jar Jar Binks, you may spend 2 Resources to gain 1 Force and place him in your opponent's discard pile." }),
@@ -159,12 +159,12 @@ export const EXPANSION_CARDS: CardDef[] = [
   unit({ id: 'cwn-fetts-firespray', name: "Fett's Firespray", aff: 'neutral', set: 'cw', unique: true, cost: 7, atk: 4, res: 3, traits: ['Transport'], copies: 1, effect: 'firespray-recover-neutral', text: 'Add a neutral unit from your discard pile to your hand. If it is a Bounty Hunter, that unit gains 2 Attack while attacking a target in the galaxy row this turn.' }),
   unit({ id: 'cwn-hondo-ohnaka', name: 'Hondo Ohnaka', aff: 'neutral', set: 'cw', unique: true, cost: 8, atk: 4, res: 4, traits: ['Scoundrel'], copies: 1, effect: 'hondo-big-buy-draw', text: 'When you purchase a card with a cost of 4 or more, draw 1 card.' }),
   ship({ id: 'cwn-aurore-freighter', name: 'Aurore-class Freighter', aff: 'neutral', set: 'cw', cost: 3, hp: 3, res: 2, copies: 2, effect: 'aurore-defeated-exile', text: 'When this card is defeated, each player may exile 1 card from their hand or discard pile.' }),
-  ship({ id: 'cwn-space-yacht', name: 'Space Yacht', aff: 'neutral', set: 'cw', cost: 4, hp: 4, res: 2, copies: 3, text: 'No ability.' }),
+  ship({ id: 'cwn-space-yacht', name: 'Space Yacht', aff: 'neutral', set: 'cw', cost: 4, hp: 4, res: 2, copies: 3, text: 'It has no ability.' }),
   ship({ id: 'cwn-dreadnought-cruiser', name: 'Dreadnought-class Cruiser', aff: 'neutral', set: 'cw', cost: 5, hp: 5, atk: 2, copies: 2, effect: 'aura-neutral-units-atk-1', text: 'While Dreadnought-class Cruiser is in play, each of your neutral units gains 1 Attack.' }),
 
   // ===================== MANDALORIAN FACTION PACK =====================
-  unit({ id: 'man-shuttle', name: 'Mandalorian Shuttle', aff: 'mandalorian', set: 'mando', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'Starter unit. Provides +1 Resource.' }),
-  unit({ id: 'man-soldier', name: 'Mandalorian Soldier', aff: 'mandalorian', set: 'mando', cost: 0, atk: 2, traits: ['Trooper'], copies: 0, text: 'Starter unit. Provides +2 Attack.' }),
+  unit({ id: 'man-shuttle', name: 'Mandalorian Shuttle', aff: 'mandalorian', set: 'mando', cost: 0, res: 1, traits: ['Transport'], copies: 0, text: 'You start with it. It gives 1 resource.' }),
+  unit({ id: 'man-soldier', name: 'Mandalorian Soldier', aff: 'mandalorian', set: 'mando', cost: 0, atk: 2, traits: ['Trooper'], copies: 0, text: 'You start with it. It gives 2 attack.' }),
   unit({ id: 'man-child-of-the-watch', name: 'Child of the Watch', aff: 'mandalorian', set: 'mando', cost: 0, traits: [], copies: 0, effect: 'choice-inquisitor', text: CHOOSE_1 }),
   unit({ id: 'man-foundling', name: 'Foundling', aff: 'mandalorian', set: 'mando', cost: 1, res: 2, traits: [], copies: 2, target: 1, reward: R.res(1), effect: 'foundling-next-to-hand', text: 'Exile this unit to add the next Bounty Hunter or Trooper you purchase this turn to your hand.' }),
   unit({ id: 'man-paz-vizsla', name: 'Paz Vizsla', aff: 'mandalorian', set: 'mando', unique: true, cost: 2, atk: 2, traits: ['Trooper'], copies: 1, target: 2, reward: R.force(1), effect: 'paz-spend-atk', text: 'Spend up to 3 Resources. Paz Vizsla gains 1 Attack for each Resource spent this way.' }),
@@ -179,8 +179,8 @@ export const EXPANSION_CARDS: CardDef[] = [
   unit({ id: 'man-grogu', name: 'Grogu', aff: 'mandalorian', set: 'mando', unique: true, cost: 5, atk: 3, force: 2, traits: [], copies: 1, target: 5, reward: R.resForce(3, 2), effect: 'grogu-draw', text: 'Draw 1 card (2 cards instead if you have The Mandalorian in play).' }),
   unit({ id: 'man-the-mandalorian', name: 'The Mandalorian', aff: 'mandalorian', set: 'mando', unique: true, cost: 5, atk: 5, traits: ['Bounty Hunter'], copies: 1, target: 5, reward: R.resForce(3, 2), effect: 'mando-bounty-discard', text: 'When The Mandalorian defeats a target in the galaxy row, choose a card in your discard pile. Place that card on top of your deck or exile it.' }),
   unit({ id: 'man-gauntlet-dropship', name: 'Gauntlet Dropship', aff: 'mandalorian', set: 'mando', cost: 5, atk: 3, res: 2, traits: ['Transport'], copies: 2, target: 5, reward: R.exile2(), effect: 'dropship-reveal-5', text: 'Reveal the top 5 cards of your deck. Add a revealed Trooper to your hand.' }),
-  unit({ id: 'man-the-armorer', name: 'The Armorer', aff: 'mandalorian', set: 'mando', unique: true, cost: 6, atk: 3, res: 3, traits: ['Trooper'], copies: 1, target: 9, reward: R.resForce(3, 3), effect: 'armorer-repair', text: 'Repair 3 damage from your base (5 damage instead if the Force marker is on the neutral space).' }),
-  unit({ id: 'man-dins-starfighter', name: "Din's Starfighter", aff: 'mandalorian', set: 'mando', unique: true, cost: 6, atk: 6, traits: ['Fighter'], copies: 1, target: 9, reward: R.resForce(3, 3), effect: 'neutral-destroy-ship', text: 'If the Force marker is on the neutral space, destroy a capital ship your opponent has in play.' }),
+  unit({ id: 'man-the-armorer', name: 'The Armorer', aff: 'mandalorian', set: 'mando', unique: true, cost: 6, atk: 3, res: 3, traits: ['Trooper'], copies: 1, target: 6, reward: R.resForce(3, 3), effect: 'armorer-repair', text: 'Repair 3 damage from your base (5 damage instead if the Force marker is on the neutral space).' }),
+  unit({ id: 'man-dins-starfighter', name: "Din's Starfighter", aff: 'mandalorian', set: 'mando', unique: true, cost: 6, atk: 6, traits: ['Fighter'], copies: 1, target: 6, reward: R.resForce(3, 3), effect: 'neutral-destroy-ship', text: 'If the Force marker is on the neutral space, destroy a capital ship your opponent has in play.' }),
   unit({ id: 'man-razorcrest', name: 'Razorcrest', aff: 'mandalorian', set: 'mando', unique: true, cost: 7, atk: 4, res: 3, traits: ['Transport'], copies: 1, target: 7, reward: R.free(), effect: 'next-bh-trooper-to-hand', text: 'Add the next Bounty Hunter or Trooper you purchase this turn to your hand.' }),
   unit({ id: 'man-bo-katan', name: 'Bo-Katan', aff: 'mandalorian', set: 'mando', unique: true, cost: 8, atk: 6, res: 2, traits: ['Trooper'], copies: 1, target: 8, reward: R.resForce(4, 4), effect: 'bo-katan-recover', text: 'If the Force marker is on the neutral space, add a Mandalorian card in your discard pile to your hand.' }),
   ship({ id: 'man-arquitens', name: 'Arquitens Command Cruiser', aff: 'mandalorian', set: 'mando', cost: 5, hp: 5, atk: 1, res: 2, copies: 2, effect: 'aura-troopers-atk-1', text: 'While Arquitens Command Cruiser is in play, each of your Trooper units gains 1 Attack.' }),
@@ -219,7 +219,7 @@ const FREE_HAND = (aff: string) =>
 
 export const EXPANSION_BASES: BaseDef[] = [
   // Republic
-  base({ id: 'base-rep-rishi', name: 'Rishi', faction: 'republic', hp: 8, start: true, text: 'Starting Base. No special ability.', colors: ['#78716c', '#e7e5e4'] }),
+  base({ id: 'base-rep-rishi', name: 'Rishi', faction: 'republic', hp: 8, start: true, text: 'You start with this base. It has no ability.', colors: ['#78716c', '#e7e5e4'] }),
   base({ id: 'base-rep-anaxes', name: 'Anaxes', faction: 'republic', hp: 10, beginner: true, ability: 'reveal-free-own-or-neutral-hand', text: `When you reveal Anaxes, ${FREE_HAND('Republic')}`, colors: ['#9a3412', '#fdba74'] }),
   base({ id: 'base-rep-christophsis', name: 'Christophsis', faction: 'republic', hp: 14, ability: 'christophsis', text: 'When you reveal Christophsis, deal 4 damage to it. When you play a Transport, repair 1 damage from this base.', colors: ['#7c3aed', '#ddd6fe'] }),
   base({ id: 'base-rep-coruscant', name: 'Coruscant', faction: 'republic', hp: 16, beginner: true, ability: 'turn-start-reveal-may-discard', text: 'When your turn begins, reveal the top card of your deck. You may discard that card.', colors: ['#b45309', '#fde68a'] }),
@@ -230,7 +230,7 @@ export const EXPANSION_BASES: BaseDef[] = [
   base({ id: 'base-rep-rodia', name: 'Rodia', faction: 'republic', hp: 14, ability: 'neutral-play-draw-1', text: 'When you play a neutral card for the first time each turn, draw 1 card.', colors: ['#3f6212', '#d9f99d'] }),
   base({ id: 'base-rep-ryloth', name: 'Ryloth', faction: 'republic', hp: 16, beginner: true, ability: 'ryloth-reveal', text: 'When you reveal Ryloth, exile 1 enemy card from the galaxy row and place 1 card from your discard pile on top of your deck.', colors: ['#a16207', '#fef08a'] }),
   // Separatists
-  base({ id: 'base-sep-xorrn', name: 'Xorrn', faction: 'separatist', hp: 8, start: true, text: 'Starting Base. No special ability.', colors: ['#57534e', '#d6d3d1'] }),
+  base({ id: 'base-sep-xorrn', name: 'Xorrn', faction: 'separatist', hp: 8, start: true, text: 'You start with this base. It has no ability.', colors: ['#57534e', '#d6d3d1'] }),
   base({ id: 'base-sep-cato-neimoidia', name: 'Cato Neimoidia', faction: 'separatist', hp: 14, ability: 'cato-neimoidia-reveal', text: "When you reveal Cato Neimoidia, discard 1 enemy card from the galaxy row. Replace it with a different enemy card from the galaxy discard pile and gain Resources equal to the latter card's cost.", colors: ['#4d7c0f', '#ecfccb'] }),
   base({ id: 'base-sep-dac', name: 'Dac', faction: 'separatist', hp: 10, beginner: true, ability: 'reveal-free-own-or-neutral-hand', text: `When you reveal Dac, ${FREE_HAND('Separatist')}`, colors: ['#1d4ed8', '#bfdbfe'] }),
   base({ id: 'base-sep-felucia', name: 'Felucia', faction: 'separatist', hp: 14, beginner: true, ability: 'felucia-droid-atk-1', text: 'While Felucia is your base, each of your Droid units gains 1 Attack.', colors: ['#be185d', '#fbcfe8'] }),
@@ -241,7 +241,7 @@ export const EXPANSION_BASES: BaseDef[] = [
   base({ id: 'base-sep-onderon', name: 'Onderon', faction: 'separatist', hp: 12, ability: 'reveal-exile-3', text: 'When you reveal Onderon, exile up to 3 cards from your hand or discard pile.', colors: ['#14532d', '#a7f3d0'] }),
   base({ id: 'base-sep-serenno', name: 'Serenno', faction: 'separatist', hp: 14, ability: 'reveal-force-4', text: 'When you reveal Serenno, gain 4 Force.', colors: ['#7f1d1d', '#fecaca'] }),
   // Mandalorians
-  base({ id: 'base-man-concord-dawn', name: 'Concord Dawn', faction: 'mandalorian', hp: 8, start: true, text: 'Starting Base. No special ability.', colors: ['#6b7280', '#e5e7eb'] }),
+  base({ id: 'base-man-concord-dawn', name: 'Concord Dawn', faction: 'mandalorian', hp: 8, start: true, text: 'You start with this base. It has no ability.', colors: ['#6b7280', '#e5e7eb'] }),
   base({ id: 'base-man-mandalore', name: 'Mandalore', faction: 'mandalorian', hp: 10, beginner: true, ability: 'reveal-free-own-or-neutral-hand', text: `When you reveal Mandalore, ${FREE_HAND('Mandalorian')}`, colors: ['#a8a29e', '#f5f5f4'] }),
   base({ id: 'base-man-nevarro', name: 'Nevarro', faction: 'mandalorian', hp: 14, beginner: true, ability: 'nevarro-defeat-draw-1', text: 'When you defeat a target in the galaxy row, draw 1 card.', colors: ['#44403c', '#fb923c'] }),
   base({ id: 'base-man-arvala-vii', name: 'Arvala-VII', faction: 'mandalorian', hp: 16, beginner: true, ability: 'arvala-turn-start', text: 'When your turn begins, if the Force marker is on the neutral space, gain 1 Resource. If it is not, move the Force marker 1 space toward neutral.', colors: ['#a16207', '#fde68a'] }),

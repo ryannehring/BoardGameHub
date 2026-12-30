@@ -40,6 +40,8 @@ export interface LobbyState {
   // Generic extensible room settings for any new game
   settings?: Record<string, unknown>;
   members: LobbyMember[];
+  /** After a match: the devices that have seen enough of the result and want the next game. */
+  again?: string[];
 }
 
 interface RoomRecord {
@@ -70,6 +72,8 @@ interface SseClient {
  * tell. So phones report every five seconds, and one that has gone quiet counts as asleep.
  */
 const ASLEEP_AFTER_MS = 14_000;
+/** Whoever loads the page again is back before this. */
+const RELOAD_MS = 7000;
 /** How many moves per match the server remembers, in case a phone sends one of them again. */
 const REMEMBERED_MOVES = 1000;
 
@@ -109,7 +113,7 @@ function defaultMaxPlayersFor(gameType: GameType): number {
     return 6;
   }
   if (gameType === 'foamhead-derby') {
-    return 8;
+    return 20;
   }
   return 4;
 }
@@ -242,10 +246,14 @@ function extractSummary(state: unknown): { playersSummary: string[]; turn: numbe
   return { playersSummary: [], turn: 1 };
 }
 
-/** What the games call it when a match has ended. */
+/** What the games call it when a match has ended. Some have no phase for it, only a mark or a winner. */
 const ENDINGS = new Set(['game_over', 'game-over', 'gameover', 'finished', 'over']);
-const isOver = (state: unknown): boolean =>
-  ENDINGS.has(String((state as { phase?: unknown } | null)?.phase).toLowerCase());
+const isOver = (state: unknown): boolean => {
+  const s = (state ?? {}) as Record<string, unknown>;
+  return ENDINGS.has(String(s.phase).toLowerCase())
+    || [s.over, s.gameOver, s.finished].includes(true)
+    || [s.winner, s.winnerIndex, s.outcome].some((end) => end !== null && end !== undefined);
+};
 
 function firstFreeBoard(members: LobbyMember[]): string | null {
   const taken = new Set(members.map((m) => m.boardId).filter(Boolean));
@@ -466,6 +474,15 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     return { here: whoIsHere(roomId), ...(asleep.length > 0 && { asleep }) };
   }
 
+  /** When a device hung up, per room. Whoever loads the page again is back within seconds, and has not left. */
+  const hungUp = new Map<string, Map<string, number>>();
+  function noteHangUp(roomId: string, who: string | null): void {
+    if (!who || !rooms.has(roomId)) return;
+    const times = hungUp.get(roomId) ?? new Map<string, number>();
+    hungUp.set(roomId, times.set(who, Date.now()));
+  }
+  const hasJustLeft = (roomId: string, who: string): boolean => Date.now() - (hungUp.get(roomId)?.get(who) ?? 0) < RELOAD_MS;
+
   const toldAsleep = new Map<string, string>();
   function tellPresence(roomId: string): void {
     const there = whoIsThere(roomId);
@@ -563,6 +580,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     const clients = subscribers.get(roomId);
     subscribers.delete(roomId);
     pollers.delete(roomId);
+    hungUp.delete(roomId);
     recent.delete(roomId);
     signals.delete(roomId);
     answerWaiting(roomId);
@@ -750,7 +768,10 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 answers.delete(answer);
                 listening.get(roomId)?.delete(answer);
                 // Hung up before the answer: the page was closed, unless it has asked again in the meantime.
-                if (!res.writableEnded && clients.get(pollId) === lease) clients.delete(pollId);
+                if (!res.writableEnded && clients.get(pollId) === lease) {
+                  clients.delete(pollId);
+                  noteHangUp(roomId, who);
+                }
               });
               return;
             }
@@ -758,7 +779,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             return;
           }
           if (!room) {
-            sendJson(res, 404, { error: 'Room not found' });
+            sendJson(res, 404, { error: 'This room has been closed. Ask for a new link, or open a new room.' });
             return;
           }
           sendJson(res, 200, buildSyncPayload(room));
@@ -807,6 +828,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
           res.on('close', () => {
             const set = subscribers.get(roomId);
             if (set?.delete(client)) {
+              noteHangUp(roomId, client.who);
               if (set.size === 0) subscribers.delete(roomId);
               tellPresence(roomId);
             }
@@ -898,7 +920,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
 
             const current = rooms.get(roomId);
             if (!current) {
-              sendJson(res, 404, { error: 'Room not found' });
+              sendJson(res, 404, { error: 'This room has been closed. Ask for a new link, or open a new room.' });
               return;
             }
 
@@ -910,7 +932,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               typeof body.instanceId === 'string' ? body.instanceId : '';
             if (claimedInstance && claimedInstance !== current.instanceId) {
               sendJson(res, 409, {
-                error: 'This table has closed. Return to the hub to choose a room.',
+                error: 'This room has been closed. Ask for a new link, or open a new room.',
               });
               return;
             }
@@ -978,7 +1000,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                     const ghost = members.findIndex((m) => isMadeUp(m.name) && m.clientId !== hostClientId && !here.includes(m.clientId));
                     if (ghost < 0) {
                       sendJson(res, 409, {
-                        error: `Lobby is full (max ${maxPlayers} players)`,
+                        error: `This room is full. It has ${maxPlayers} places.`,
                       });
                       return;
                     }
@@ -1018,7 +1040,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 (m) => m.clientId === clientId
               );
               if (!member) {
-                sendJson(res, 404, { error: 'Not in lobby' });
+                sendJson(res, 404, { error: 'You are not in this room any more.' });
                 return;
               }
 
@@ -1034,7 +1056,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   );
                   if (takenByOther) {
                     sendJson(res, 409, {
-                      error: 'That Spirit is already claimed by another player.',
+                      error: 'Somebody else has just taken that Spirit.',
                     });
                     return;
                   }
@@ -1051,7 +1073,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   );
                   if (takenByOther) {
                     sendJson(res, 409, {
-                      error: 'That Board is already claimed by another player.',
+                      error: 'Somebody else has just taken that board.',
                     });
                     return;
                   }
@@ -1068,7 +1090,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   );
                   if (takenByOther) {
                     sendJson(res, 409, {
-                      error: 'That Fighter is already drafted by the other player.',
+                      error: 'The other player has just taken that fighter.',
                     });
                     return;
                   }
@@ -1211,14 +1233,25 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
 
-            // Between two matches the same room opens up again, so people can join, leave or swap.
-            if (action === 'reopen' && room.phase === 'playing') {
-              if (room.lobby.hostClientId !== clientId) {
+            // Between two matches the same room opens up again, so people can join, leave or swap. The host can do it at
+            // any time. Otherwise the result stays up until everybody who is still here has seen enough of it.
+            if ((action === 'reopen' || action === 'again') && room.phase === 'playing') {
+              const holders = new Set(Object.values(room.seatOwners));
+              if (action === 'again' && holders.has(clientId)) {
+                const again = new Set([...(room.lobby.again ?? []), clientId]);
+                room.lobby.again = [...again];
+                const awake = whoIsAwake(roomId);
+                if ([...holders].some((who) => !again.has(who) && (awake.includes(who) || hasJustLeft(roomId, who)))) {
+                  room.version += 1;
+                  room.updatedAt = Date.now();
+                  saveRoom(room, clientId, res);
+                  return;
+                }
+              } else if (room.lobby.hostClientId !== clientId) {
                 sendJson(res, 403, { error: 'Only the host can go back to the waiting room' });
                 return;
               }
               const names = (room.state as { players?: Array<{ id?: unknown; name?: unknown }> } | null)?.players;
-              const holders = new Set(Object.values(room.seatOwners));
               const members = room.lobby.members.filter((m) => holders.has(m.clientId) || m.clientId === clientId);
               // Somebody may have picked up their seat on another phone since the match began.
               for (const [seat, owner] of Object.entries(room.seatOwners)) {
@@ -1232,6 +1265,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               }
               room.lobby.members = members.map((m) => ({ ...m, ready: false }));
               delete room.lobby.hostSeat;
+              delete room.lobby.again;
               room.phase = 'lobby';
               room.state = null;
               room.seatOwners = {};
@@ -1253,7 +1287,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               const currentOwner = room.seatOwners[playerId];
               if (currentOwner && currentOwner !== clientId && !forceTakeover) {
                 sendJson(res, 409, {
-                  error: 'Seat is currently claimed by another player.',
+                  error: 'Somebody else has just taken this seat.',
                 });
                 return;
               }
@@ -1276,7 +1310,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             }
 
             // The match has begun, or the waiting room is open again, while this was on its way: the room as it is now says more than an error.
-            if (['update_member', 'update_settings', 'kick_member', 'leave', 'start', 'reopen', 'claim_seat'].includes(action)) {
+            if (['update_member', 'update_settings', 'kick_member', 'leave', 'start', 'reopen', 'again', 'claim_seat'].includes(action)) {
               sendJson(res, 200, buildSyncPayload(current, clientId));
               return;
             }
@@ -1421,7 +1455,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             const isSeatOwner = Object.values(room.seatOwners).includes(body.clientId);
             const isDisplayHost = Boolean(room.lobby.hostAsDisplay) && room.lobby.hostClientId === body.clientId;
             if (!isSeatOwner && !isDisplayHost) {
-              sendJson(res, 403, { error: 'Claim a seat in this game before saving moves.' });
+              sendJson(res, 403, { error: 'You are only watching. To play, you need a seat.' });
               return;
             }
             const saved = saveRoom({

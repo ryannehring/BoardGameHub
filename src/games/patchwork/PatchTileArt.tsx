@@ -10,9 +10,12 @@ export interface PatchTileArtProps {
   buttonIncome?: number;
   isLeather?: boolean;
   cellSize?: number;
+  /** Room for the edge of the cloth around the patch. On a cloth, 0 lets every square lie exactly on its square. */
+  pad?: number;
   className?: string;
   showButtons?: boolean;
-  ghostTone?: 'valid' | 'invalid' | null;
+  /** It lies where it does not fit: all red. */
+  misfit?: boolean;
 }
 
 /**
@@ -27,9 +30,10 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
   buttonIncome = 0,
   isLeather = false,
   cellSize = 24,
+  pad = 3,
   className,
   showButtons = true,
-  ghostTone = null,
+  misfit = false,
 }) => {
   const uid = useId().replace(/:/g, '');
   if (cells.length === 0) return null;
@@ -40,7 +44,6 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
   const rows = Math.max(...norm.map(([r]) => r)) + 1;
   const cols = Math.max(...norm.map(([, c]) => c)) + 1;
 
-  const pad = 3;
   const w = cols * cellSize + pad * 2;
   const h = rows * cellSize + pad * 2;
   const cellSet = new Set(norm.map(([r, c]) => `${r},${c}`));
@@ -56,18 +59,8 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
       : [];
 
   const renderPatternDef = () => {
-    const baseColor =
-      ghostTone === 'valid'
-        ? '#1f8a65'
-        : ghostTone === 'invalid'
-        ? '#a82c32'
-        : color;
-    const acc =
-      ghostTone === 'valid'
-        ? '#bbf7d0'
-        : ghostTone === 'invalid'
-        ? '#fecaca'
-        : accent;
+    const baseColor = misfit ? '#a82c32' : color;
+    const acc = misfit ? '#fecaca' : accent;
 
     switch (pattern) {
       case 'gingham':
@@ -207,7 +200,7 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
       width={w}
       height={h}
       className={className}
-      style={{ display: 'block', maxWidth: '100%', maxHeight: '100%' }}
+      style={{ display: 'block', maxWidth: '100%', maxHeight: '100%', overflow: 'visible' }}
       aria-hidden="true"
     >
       <defs>{renderPatternDef()}</defs>
@@ -221,7 +214,7 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
           height={cellSize}
         />
       ) : (
-        <g opacity={ghostTone ? 0.82 : 1}>
+        <g opacity={misfit ? 0.82 : 1}>
           {norm.map(([r, c]) => (
             <rect
               key={`${r}-${c}`}
@@ -255,7 +248,7 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
               y1={seg.y1}
               x2={seg.x2}
               y2={seg.y2}
-              stroke={ghostTone === 'invalid' ? '#fecaca' : 'rgba(28, 17, 10, 0.72)'}
+              stroke={misfit ? '#fecaca' : 'rgba(28, 17, 10, 0.72)'}
               strokeWidth="1.5"
               strokeLinecap="round"
             />
@@ -269,8 +262,8 @@ export const PatchTileArt: React.FC<PatchTileArtProps> = ({
               y1={seg.y1}
               x2={seg.x2}
               y2={seg.y2}
-              stroke={ghostTone === 'invalid' ? '#fee2e2' : accent}
-              strokeOpacity={ghostTone ? 0.95 : 0.72}
+              stroke={misfit ? '#fee2e2' : accent}
+              strokeOpacity={misfit ? 0.95 : 0.72}
               strokeWidth="1.15"
               strokeDasharray="3.2 2.4"
               strokeLinecap="round"

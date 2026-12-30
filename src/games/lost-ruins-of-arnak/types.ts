@@ -114,6 +114,8 @@ export interface PlayerState {
   name: string;
   color: PlayerColor;
   isAi: boolean;
+  /** A person who is away: the computer plays for them until they are back. */
+  standIn?: boolean;
   res: Record<Res, number>;
   deck: CardInst[];
   hand: CardInst[];
@@ -138,6 +140,8 @@ export interface PlayerState {
 export interface Occupant {
   /** Player index, or -1 for the solo rival. */
   player: number;
+  /** Which of this owner's archaeologists it is, so that the eye can follow a piece that moves. */
+  n?: number;
 }
 
 export interface SiteState {
@@ -222,22 +226,46 @@ export interface RivalState {
   lastAction: string | null;
 }
 
+/** What happened, in the past tense and starting with the name of who did it: "Max went to the Sea Tower." */
 export interface LogEntry {
   n: number;
   player: number | null;
   text: string;
+  /** Entries of one turn belong together. */
+  turn?: number;
+  /** The resources this entry tells about, so that a turn can be summed up. */
+  gain?: ResBag;
+  /** It happened to this player when the round ended, not in a turn of theirs. */
+  roundEnd?: true;
+}
+
+/** What changed when a round ended. */
+export interface RoundNote {
+  /** The round that begins now; 6 after the last one. */
+  round: number;
+  /** Who was still beside a guardian, and got a Fear card. */
+  fear: { player: number; guardian: string }[];
+  /** Cards that left the row. */
+  gone: string[];
+  /** Who starts; null against the rival and after the last round. */
+  start: number | null;
 }
 
 export interface ArnakCutsceneEvent {
   seq: number;
-  kind: 'guardian_awaken' | 'guardian_defeat' | 'discover' | 'temple';
+  kind: 'guardian_awaken' | 'guardian_defeat' | 'discover' | 'temple' | 'lost_temple';
   /** Player index, or -1 for the solo rival. */
   player: number;
   siteIdx?: number;
   level?: 1 | 2;
   guardianId?: string;
+  /** The discovered site tile, and the idols that lay there. */
+  tile?: string;
+  idols?: IdolType[];
+  /** Points of a temple tile, or for reaching the Lost Temple. */
   templePoints?: number;
-  summary: string;
+  /** Lost Temple: 0 = the first to arrive. */
+  place?: number;
 }
 
 export interface ArnakState {
@@ -256,6 +284,9 @@ export interface ArnakState {
   /** Rival takes its turn when it is "rival's turn" in solo games. */
   rivalTurn: boolean;
   log: LogEntry[];
+  /** Counts the turns, for the log. */
+  turnNo?: number;
+  roundNote?: RoundNote;
   uidCounter: number;
   rng: number;
   gameOver: boolean;
@@ -298,6 +329,10 @@ export type ArnakAction =
   | { t: 'boon'; index: number }
   | { t: 'pass' }
   | { t: 'endTurn' }
+  /** The computer takes over a seat whose person is away, or gives it back. Allowed at any time. */
+  | { t: 'standIn'; player: number; on: boolean }
+  /** Somebody comes late and goes on for a computer player. */
+  | { t: 'takeOver'; player: number; name: string }
   | { t: 'answer'; value: AnswerValue };
 
 export type AnswerValue =

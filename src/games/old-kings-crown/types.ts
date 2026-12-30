@@ -101,7 +101,10 @@ export interface FactionInfo {
   shortName: string;
   color: string;
   accent: string;
+  /** What this people does, in one sentence. */
   tagline: string;
+  /** How hard it is for somebody new. */
+  forNewcomers: string;
   favourTitle: string;
   favourSeason: 'spring' | 'day' | 'autumn';
   favourText: string;
@@ -133,13 +136,17 @@ export interface CardInstance {
   tempCommands: CommandKind[]; // Temporary Commands gained for Clash / Round
   tempTraits: Trait[]; // Temporary Traits gained for Clash / Round
   usedCommandsThisRound?: CommandKind[]; // Commands already resolved on this card during this Clash / Round
-  temporaryToken?: boolean; // Synthetic virtual token (e.g., The Sword That Slept) removed in Winter cleanup
-  copiedDefId?: string; // Shapeshifter's Mirror copy target
+  temporaryToken?: boolean; // Only in matches from before: a stand-in card for The Sword That Slept
+  copiedDefId?: string; // What Shapeshifter's Mirror or Ritual of the Tooth added to this card
+  ambushFromDiscard?: boolean; // The Door in the Night paid for an Ambush from the Discard Pile
+  journeyAfterRetreat?: boolean; // Smuggler's Pass
+  usedThisRound?: boolean; // The card's own autumn action (The High Court, Gilded Wall, Bringer of the Word)
 }
 
 export interface OccupiedKingdomSlot {
   kingdomDefId: string;
-  occupyingCard: CardInstance;
+  /** Missing on the extra spaces of Islands in the Sky. */
+  occupyingCard?: CardInstance;
   isMoonshineSlot?: boolean;
   usedThisRound?: boolean;
 }
@@ -174,6 +181,10 @@ export interface PlacedRegionCard {
   ownerId: string;
   revealed: boolean;
   isAmbush?: boolean;
+  /** 0 or missing: laid for the first Clash here; 1, 2...: added to break a tie, only these count then. */
+  tieRound?: number;
+  /** How the card got here, when it was not simply laid here in spring. */
+  via?: 'ambush' | 'flank' | 'deploy' | 'swap' | 'lost';
 }
 
 export interface MapKingdomAttachment {
@@ -187,8 +198,14 @@ export interface OkcPlayerState {
   name: string;
   faction: FactionId;
   isAi: boolean;
+  /** The computer plays this seat until its person is back. */
+  standIn?: boolean;
   aiDifficulty?: 'normal' | 'veteran';
   influence: number;
+  /** Where the Influence came from; the sum is always `influence`. */
+  ledger?: Partial<Record<InfluenceSource, number>>;
+  /** Supporters put down in this turn; they can still be taken back. */
+  placedThisTurn?: Partial<Record<RegionId, number>>;
   lore: number;
   handSize: number;
   deck: CardInstance[];
@@ -237,25 +254,129 @@ export type OkcPhase =
   | 'autumn_actions'
   | 'game_over';
 
+export type InfluenceSource =
+  | 'places'
+  | 'heralds'
+  | 'relics'
+  | 'kingdom'
+  | 'people'
+  | 'lore'
+  | 'earlier'; // matches from before the ledger existed
+
 export interface PendingBidQueueItem {
   playerId: string;
   effectiveStrength: number;
 }
 
-export interface ClashSummary {
-  region: RegionId;
-  winnerId: string | null;
-  strengthByPlayer: Record<string, number>;
-  eliminatedCardTitles: string[];
+/** All bids of a year, turned over at the same moment. */
+export interface BidReport {
+  id: number;
+  round: number;
+  /** In the order in which the players choose. */
+  bids: { playerId: string; cardDefId: string; strength: number; note?: string }[];
+  /** Who set all other bids to 0 with the Royal Seal. */
+  sealedBy?: string;
 }
+
+export interface ClashReportCard {
+  uid: string;
+  defId: string;
+  copiedDefId?: string;
+  strength: number;
+  via?: PlacedRegionCard['via'];
+  /** Set when the card left the battle in the night. */
+  killedBy?: string;
+  wentTo?: 'hand' | 'discard' | 'lost';
+}
+
+export interface ClashReportSide {
+  playerId: string;
+  cards: ClashReportCard[];
+  bonuses: { label: string; amount: number }[];
+  /** The word for what halved the strength. */
+  halvedBy?: string;
+  total: number;
+}
+
+/** One battle, counted: everything a player needs to see why it was won or lost. */
+export interface ClashReport {
+  id: number;
+  round: number;
+  /** 1 to 3: which battle of the year. */
+  battle: number;
+  region: RegionId;
+  /** 1, 2...: the battle was fought again after a tie, with new cards only. */
+  tieRound: number;
+  /** No Day and no Night here (Cracked Sundial). */
+  onlyStrength?: boolean;
+  lowestWins?: boolean;
+  night: string[];
+  sides: ClashReportSide[];
+  outcome: 'won' | 'tie' | 'nobody';
+  winnerId: string | null;
+}
+
+export type OkcSeason = 'Spring' | 'Summer' | 'Autumn' | 'Winter' | 'Setup';
 
 export interface OkcLogEntry {
   id: number;
   round: number;
-  season: 'Spring' | 'Summer' | 'Autumn' | 'Winter' | 'Setup';
+  season: OkcSeason;
+  /** `{p1}` stands for a player, so that everybody can read "you" for themselves (tell.ts). */
   text: string;
   faction?: FactionId;
+  by?: string;
+  /** The players it happened to. */
+  about?: string[];
 }
+
+/** What a player picks from: a card, a place, a rival, or one of a few sentences. */
+export interface Choice {
+  id: string;
+  label: string;
+  note?: string;
+  card?: { defId: string; copiedDefId?: string };
+  kingdom?: string;
+  tactic?: string;
+  region?: RegionId;
+  place?: LocationId;
+  council?: CouncilId;
+  playerId?: string;
+  /** How good it is for the computer; 0 or less is only taken when it must be. */
+  worth?: number;
+}
+
+export interface Step {
+  ask: string;
+  /** Regions and places are also tapped on the map. */
+  kind: 'card' | 'kingdom' | 'tactic' | 'region' | 'place' | 'council' | 'supporter' | 'player' | 'option';
+  min: number;
+  max: number;
+  choices: Choice[];
+  /** Hidden cards that this player may see now. */
+  show?: Choice[];
+  /** What the button says when nothing is picked and that is allowed. */
+  nothing?: string;
+}
+
+/** A question the match waits for, often to somebody whose turn it is not. */
+export type Question = { id: number; playerId: string } & (
+  | { kind: 'royal_seal' }
+  | { kind: 'raided'; by: string; count: number }
+  | { kind: 'necropolis' }
+  | { kind: 'powder' }
+  | { kind: 'spy'; region: RegionId }
+  | { kind: 'innkeeper'; region: RegionId }
+  | { kind: 'foragers'; found: string[] }
+  | { kind: 'enchantress'; left: number }
+  | { kind: 'tourney' }
+  | { kind: 'reward'; places: LocationId[]; why: string; withInfluence: boolean }
+  | { kind: 'queen' }
+  | { kind: 'turn_order' }
+);
+
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+export type NewQuestion = WithoutId<Question>;
 
 export interface OkcConfig {
   players: {
@@ -291,13 +412,25 @@ export interface OkcState {
   regionAttachments: Record<RegionId, MapKingdomAttachment[]>;
   locationAttachments: Record<LocationId, MapKingdomAttachment[]>;
   martialLawRegions: RegionId[]; // Regions locked by Martial Law this Round
+  martialLawBy?: Partial<Record<RegionId, string>>;
   clashOrder: [RegionId, RegionId, RegionId] | null;
   currentClashIndex: number; // 0, 1, 2
   supportersUsedClashRegions: RegionId[]; // Regions that already had their first Clash this Round
   tiedPlayerIds: string[];
   tiebreakPlayed: Record<string, CardInstance | 'pass'>;
-  pendingClashWinnerId: string | null;
-  lastClashSummary: ClashSummary | null;
+  bidReport?: BidReport;
+  clashReport?: ClashReport;
+  /** Which fight about the current Region this is: 0 the first, then one more after each tie. */
+  tieRound?: number;
+  /** Strength that is not on a card (The Sword That Slept), for the current Clash only. */
+  clashBonuses?: { playerId: string; label: string; amount: number }[];
+  /** This Region is settled; the next Clash begins when all questions are answered. */
+  clashDone?: boolean;
+  questions?: Question[];
+  /** Grand Tourney: the cards chosen so far, hidden until everybody has chosen. */
+  tourney?: Record<string, string>;
+  /** Running number for questions, reports and log entries. */
+  lastId?: number;
   // Councils
   councils: Record<CouncilId, CouncilEntry[]>;
   // Kingdom's Favour
@@ -312,143 +445,37 @@ export interface OkcState {
   royalSealTriggeredBy: string | null;
   // Winner
   winnerId: string | null;
+  /** What decided between equal Influence. */
+  tieBrokenBy?: 'crown' | 'favour' | 'order';
   log: OkcLogEntry[];
 }
 
+/** 'top' is the face-up card on the Kingdom deck; 'second' and 'third' are for the owner of Old King's Eye. */
+export type RoadSpace = 'top' | 'second' | 'third' | 0 | 1 | 2;
+
 export type OkcAction =
   | { type: 'SUBMIT_BID'; playerId: string; cardUid: string }
-  | {
-      type: 'RESOLVE_BID';
-      playerId: string;
-      choice: 'take_road' | 'steal' | 'return_hand';
-      roadSlot?: 'deck_top' | 0 | 1 | 2;
-      replaceSlotIndex?: number;
-      targetLocation?: LocationId;
-      targetRegion?: RegionId;
-      stealTargetPlayerId?: string;
-      stealSlotIndex?: number;
-      useMoonshineSlot?: boolean;
-    }
-  | { type: 'ACTIVATE_ROYAL_SEAL'; playerId: string }
+  | { type: 'KEEP_BID'; playerId: string }
   | { type: 'PLACE_HERALD'; playerId: string; location: LocationId }
   | {
       type: 'SUBMIT_REGION_CARDS';
       playerId: string;
-      assignments: Record<RegionId, string>; // region -> cardUid in hand
+      assignments: Partial<Record<RegionId, string>>; // region -> cardUid in hand
     }
-  | {
-      type: 'PLACE_SUPPORTERS';
-      playerId: string;
-      region: RegionId;
-      count: number;
-    }
+  | { type: 'PLACE_SUPPORTERS'; playerId: string; region: RegionId; count: number }
+  | { type: 'TAKE_BACK_SUPPORTER'; playerId: string; region: RegionId }
   | {
       type: 'SET_CLASH_ORDER';
       playerId: string;
       order: [RegionId, RegionId, RegionId];
     }
-  | {
-      type: 'USE_COMMAND';
-      playerId: string;
-      cardUid: string;
-      command: CommandKind;
-      targetCardUid?: string;
-      secondTargetCardUid?: string;
-      targetRegion?: RegionId;
-      moveSupportersCount?: number; // Raid & Raze
-      fromDiscard?: boolean; // The Door in the Night 2nd marker
-    }
-  | {
-      type: 'USE_FAVOUR';
-      playerId: string;
-      option?: 'influence' | 'resilient'; // Nobility Regal Guard
-      targetRegion?: RegionId; // Uprising Spy Network / Clans Prophet / Gathering Moon
-      swapRegion?: RegionId;
-      swapCardUid?: string;
-      targetLocation?: LocationId; // Clans Prophet of the Waves
-      targetCardUid?: string; // Gathering Herald of the Moon
-    }
-  | {
-      type: 'USE_TACTIC';
-      playerId: string;
-      tacticDefId: string;
-      targetRegion?: RegionId;
-      targetRegion2?: RegionId;
-      targetCouncil?: CouncilId;
-      targetPlayerId?: string;
-      targetSlotIndex?: number;
-      targetCardUid?: string;
-      secondCardUid?: string;
-      thirdCardUid?: string;
-    }
-  | {
-      type: 'USE_HQ';
-      playerId: string;
-      hqDefId: string;
-      option?: 'captain' | 'influence' | 'both';
-      targetCardUid?: string;
-      roadSlot?: 'deck_top' | 0 | 1 | 2;
-      targetCouncil?: CouncilId;
-      targetRegion?: RegionId;
-      extraMarker?: boolean;
-    }
-  | {
-      type: 'USE_KINGDOM_CARD';
-      playerId: string;
-      kingdomDefId: string;
-      targetRegion?: RegionId;
-      targetLocation?: LocationId;
-      targetCouncil?: CouncilId;
-      targetCardUid?: string;
-      secondCardUid?: string;
-      targetPlayerId?: string;
-      roadSlot?: 'deck_top' | 0 | 1 | 2;
-    }
+  /** Everything that a card, a Tactic, a place... lets a player do. powers.ts asks for the picks. */
+  | { type: 'USE_POWER'; playerId: string; power: string; picks: string[][] }
   | { type: 'PASS_STEP'; playerId: string }
-  | {
-      type: 'SUBMIT_TIEBREAK';
-      playerId: string;
-      cardUid: string | null; // null = pass
-    }
-  | {
-      type: 'CLAIM_CLASH_REWARD';
-      playerId: string;
-      location: LocationId;
-      spendRelicVotes?: number;
-      // Optional Location secondary reward parameters:
-      castleCardUid?: string;
-      castleCouncil?: CouncilId;
-      wildernessCardUid?: string;
-      claimFavour?: boolean;
-      shrineCardUids?: string[];
-      necropolisDiscardUids?: string[];
-    }
-  | {
-      type: 'AUTUMN_GOVERN';
-      playerId: string;
-      cardUid: string;
-      council: CouncilId;
-    }
-  | {
-      type: 'AUTUMN_JOURNEY';
-      playerId: string;
-      cardUid: string;
-    }
-  | {
-      type: 'BUY_SITE_OF_POWER';
-      playerId: string;
-      targetId: string; // FactionCardDef.id or HqCardDef.id
-      queenCouncils?: Partial<Record<CouncilId, string>>; // The Queen Long Ago: up to 3 cards from Lost/Discard
-    }
-  | {
-      type: 'USE_COUNCIL_SECRETS';
-      playerId: string;
-      locations: LocationId[]; // 1 location per vote in Secrets
-      triggerLocation?: LocationId; // if >=4 markers, claim non-Influence reward
-      rewardCardUid?: string;
-      rewardCouncil?: CouncilId;
-    }
-  | {
-      type: 'USE_COUNCIL_OATHS';
-      playerId: string;
-    };
+  | { type: 'SUBMIT_TIEBREAK'; playerId: string; cardUid: string | null } // null = pass
+  | { type: 'AUTUMN_GOVERN'; playerId: string; cardUid: string; council: CouncilId }
+  | { type: 'AUTUMN_JOURNEY'; playerId: string; cardUid: string }
+  /** The computer plays for somebody who is gone, until they are back. */
+  | { type: 'STAND_IN'; playerId: string; on: boolean }
+  /** A person sits down where a computer played. */
+  | { type: 'TAKE_OVER'; playerId: string; name: string };

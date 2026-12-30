@@ -1,567 +1,193 @@
-import React from 'react';
-import { ArrowLeft, BookOpen, Bot, Crown, Play, Users, Wifi } from 'lucide-react';
-import { generateNumericRoomCode } from '../../../hub/lanNetwork';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Play } from 'lucide-react';
+import { savedPlayerName, savePlayerName } from '../../../hub/partyCoach';
 import { SeedInputRow } from '../../../hub/SeedControls';
-import type { useLanRoom } from '../../../hub/useLanRoom';
-import { FACTION_LIST, FACTIONS } from '../data';
-import type { FactionId, OkcState } from '../types';
-import type { InspectTarget, SeatDraft, SetupMode } from '../viewHelpers';
-import { CardInspectModal, CompendiumModal } from './OkcModals';
+import { GuideButton } from '../../../hub/tableCoach';
+import { NameInput, WaysToPlay, type Way } from '../../../hub/waysToPlay';
+import { distinctNames } from '../../../hub/words';
+import { ASSET_BASE, FACTION_LIST, FACTIONS } from '../data';
+import { OKC_GUIDE } from '../guide';
+import type { FactionId, OkcConfig, OkcState } from '../types';
 
-export interface OkcSetupProps {
-  onBackHome: () => void;
-  setupMode: SetupMode;
-  setSetupMode: (mode: SetupMode) => void;
-  playerCount: 2 | 3 | 4;
-  setPlayerCount: (count: 2 | 3 | 4) => void;
-  maxRounds: 4 | 5 | 6;
-  setMaxRounds: (rounds: 4 | 5 | 6) => void;
-  wildKingdomCount: 0 | 5 | 10 | 15;
-  setWildKingdomCount: (count: 0 | 5 | 10 | 15) => void;
-  seedInput: string;
-  setSeedInput: (seed: string) => void;
-  joinCodeInput: string;
-  setJoinCodeInput: (code: string) => void;
-  playerNameInput: string;
-  setPlayerNameInput: (name: string) => void;
-  seats: SeatDraft[];
-  setSeats: React.Dispatch<React.SetStateAction<SeatDraft[]>>;
-  updateSeatFaction: (idx: number, faction: FactionId) => void;
-  lan: ReturnType<typeof useLanRoom<OkcState>>;
-  startLanMatchFromLobby: () => void;
-  startLocalOrAiMatch: () => void;
-  showCatalogModal: boolean;
-  setShowCatalogModal: (show: boolean) => void;
-  catalogTab: 'rules' | 'factions' | 'kingdom' | 'wild';
-  setCatalogTab: (tab: 'rules' | 'factions' | 'kingdom' | 'wild') => void;
-  inspectTarget: InspectTarget | null;
-  setInspectTarget: (target: InspectTarget | null) => void;
+export const AI_NAMES = ['Marta', 'Oswin', 'Linnea'];
+
+type Level = 'normal' | 'veteran';
+export const LEVELS: readonly { id: Level; label: string; text: string }[] = [
+  { id: 'normal', label: 'Easy', text: 'Right for a first game.' },
+  { id: 'veteran', label: 'Strong', text: 'It plans ahead and rarely wastes a card.' },
+];
+export const YEARS: readonly { id: OkcConfig['maxRounds']; label: string; text: string }[] = [
+  { id: 4, label: '4 years', text: 'The shortest. A year takes 10 to 15 minutes.' },
+  { id: 5, label: '5 years', text: 'The usual length. A year takes 10 to 15 minutes.' },
+  { id: 6, label: '6 years', text: 'For a long evening. A year takes 10 to 15 minutes.' },
+];
+export const WILD: readonly { id: 0 | 5 | 10 | 15; label: string; text: string }[] = [
+  { id: 0, label: 'None', text: 'Only the usual Kingdom cards. Right for a first game.' },
+  { id: 5, label: '5', text: 'Wild cards are Kingdom cards with bigger and stranger effects. A few of them are in the deck.' },
+  { id: 10, label: '10', text: 'Every third Kingdom card is a Wild card, with a bigger and stranger effect.' },
+  { id: 15, label: 'All 15', text: 'Half of the Kingdom cards are Wild cards. For people who know the game.' },
+];
+
+export interface SetupChoices {
+  way: Way;
+  name: string;
+  opponents: number;
+  level: Level;
+  /** Everybody who shares this device. */
+  people: string[];
+  /** The people of each seat; the computer players take what is left. */
+  factions: FactionId[];
+  years: OkcConfig['maxRounds'];
+  wild: 0 | 5 | 10 | 15;
+  seed: string;
 }
 
-export const OkcSetup: React.FC<OkcSetupProps> = ({
-  onBackHome,
-  setupMode,
-  setSetupMode,
-  playerCount,
-  setPlayerCount,
-  maxRounds,
-  setMaxRounds,
-  wildKingdomCount,
-  setWildKingdomCount,
-  seedInput,
-  setSeedInput,
-  joinCodeInput,
-  setJoinCodeInput,
-  playerNameInput,
-  setPlayerNameInput,
-  seats,
-  setSeats,
-  updateSeatFaction,
-  lan,
-  startLanMatchFromLobby,
-  startLocalOrAiMatch,
-  showCatalogModal,
-  setShowCatalogModal,
-  catalogTab,
-  setCatalogTab,
-  inspectTarget,
-  setInspectTarget,
-}) => {
+export const firstChoices = (): SetupChoices => ({
+  way: 'friends', name: savedPlayerName(), opponents: 1, level: 'normal', people: ['', ''], factions: [...FACTION_LIST], years: 5, wild: 0, seed: '',
+});
+
+const nameless = (i: number) => `Player ${i + 1}`;
+
+/** Who sits at the table in a match without a room. */
+export function localSeats({ way, name, opponents, level, people, factions }: SetupChoices): OkcConfig['players'] {
+  const persons = way === 'device' ? people.map((p, i) => p.trim() || nameless(i)) : [name.trim() || 'You'];
+  const names = [...persons, ...AI_NAMES.slice(0, way === 'device' ? 0 : opponents)];
+  return distinctNames(names).map((n, i) => ({
+    id: `p${i + 1}`, name: n, faction: factions[i], isAi: i >= persons.length, aiDifficulty: level,
+  }));
+}
+
+/** For another game with the same people. The page may have been reloaded since they typed their names. */
+export function choicesOf({ players, maxRounds, wildKingdomCount }: OkcState): Partial<SetupChoices> {
+  const computers = players.filter((p) => p.isAi && !p.standIn);
+  const taken = players.map((p) => p.faction);
+  return {
+    years: maxRounds, wild: wildKingdomCount, factions: [...taken, ...FACTION_LIST.filter((f) => !taken.includes(f))],
+    ...(computers.length
+      ? { way: 'computer', opponents: computers.length, level: computers[0].aiDifficulty ?? 'normal' }
+      : { way: 'device', people: players.map((p, i) => (p.name === nameless(i) ? '' : p.name)) }),
+  };
+}
+
+/** Whoever takes the people of somebody else gives them the old one. */
+const swapTo = (factions: FactionId[], seat: number, to: FactionId) =>
+  factions.map((f, i) => (i === seat ? to : f === to ? factions[seat] : f));
+
+/** The four peoples, with what each one does. `takenBy`: who has it already. */
+export const PeoplePicker: React.FC<{ value: FactionId; takenBy?: Partial<Record<FactionId, string>>; onPick: (people: FactionId) => void }> = ({ value, takenBy = {}, onPick }) => {
+  const people = FACTIONS[value];
   return (
-    <div className="okc-root">
-      <div className="okc-topbar">
-        <div className="okc-brand">
-          <button className="okc-btn" onClick={onBackHome}>
-            <ArrowLeft size={15} /> Hub
+    <section className="okc-peoples">
+      <h2>Your people</h2>
+      <div role="group" aria-label="Your people">
+        {FACTION_LIST.map((id) => (
+          <button key={id} type="button" aria-pressed={id === value} disabled={Boolean(takenBy[id])} style={{ '--c': FACTIONS[id].color } as React.CSSProperties} onClick={() => onPick(id)}>
+            <img src={`${ASSET_BASE}/sliced/${id}_cards/13.webp`} alt="" />
+            <b>{FACTIONS[id].shortName}</b>
+            {takenBy[id] && <small>{takenBy[id]}</small>}
           </button>
-          <Crown size={19} color="#f6cd68" />
-          <span className="okc-title">The Old King’s Crown</span>
-        </div>
-        <button
-          className="okc-btn"
-          onClick={() => {
-            setCatalogTab('rules');
-            setShowCatalogModal(true);
-          }}
+        ))}
+      </div>
+      <p><b>{people.forNewcomers}</b> {people.tagline}</p>
+    </section>
+  );
+};
+
+export function Choice<T extends string | number>({ label, options, value, onPick }: {
+  label: string; options: readonly { id: T; label: string; text?: string }[]; value: T; onPick: (id: T) => void;
+}) {
+  const text = options.find((o) => o.id === value)?.text;
+  return (
+    <section className="okc-choice">
+      <h2>{label}</h2>
+      <div role="group" aria-label={label}>
+        {options.map((o) => <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.label}</button>)}
+      </div>
+      {text && <p>{text}</p>}
+    </section>
+  );
+}
+
+const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i, label: String(from + i) }));
+
+interface OkcSetupProps {
+  choices: SetupChoices;
+  onChoose: (patch: Partial<SetupChoices>) => void;
+  error: string | null;
+  /** A match on this device that can go on. */
+  unfinished: React.ReactNode;
+  onOpenRoom: () => Promise<unknown>;
+  onJoin: (code: string) => Promise<unknown>;
+  onStart: () => void;
+  onRules: () => void;
+  onBackHome: () => void;
+}
+
+/** The first page: with whom, and how long. */
+export const OkcSetup: React.FC<OkcSetupProps> = ({ choices, onChoose, error, unfinished, onOpenRoom, onJoin, onStart, onRules, onBackHome }) => {
+  const { way, name, people, factions } = choices;
+  // Whoever has typed a code looks at it. On a phone the top of the page is out of sight then.
+  const [typedCode, setTypedCode] = useState(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { note.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  const problem = error && <p ref={note} className="okc-err" role="alert">{error}</p>;
+  return (
+    <div className="okc-setup">
+      <div>
+        <header className="okc-hero tc-theme" data-theme="temple">
+          <img src={`${ASSET_BASE}/cover.webp`} alt="" />
+          <div>
+            <h1>The Old King’s Crown</h1>
+            <p>The king is dead. Bid, bluff and fight for his crown.</p>
+          </div>
+          <GuideButton guide={OKC_GUIDE} onRules={onRules} rulesLabel="Rules and all cards" />
+        </header>
+
+        {!typedCode && problem}
+        {unfinished}
+
+        <WaysToPlay
+          gameType="old-kings-crown" theme="temple" ways={['friends', 'computer', 'device']} way={way} onWay={(next) => onChoose({ way: next })}
+          name={name} onName={(next) => onChoose({ name: next })} onOpen={onOpenRoom} onJoin={(code) => { setTypedCode(true); return onJoin(code); }} computersInRooms
         >
-          <BookOpen size={15} /> Rulebook & Card Compendium
-        </button>
-      </div>
-
-      <div className="okc-setup-wrap">
-        <div className="okc-setup-hero">
-          <div
-            style={{
-              fontSize: '0.76rem',
-              fontWeight: 800,
-              letterSpacing: '0.12em',
-              color: '#f7cf70',
-              textTransform: 'uppercase',
-              marginBottom: 6,
-            }}
-          >
-            Eerie Idol Games • Designed & Illustrated by Pablo Clark
-          </div>
-          <h1
-            style={{
-              fontSize: '1.9rem',
-              fontWeight: 900,
-              margin: '0 0 8px',
-              color: '#fff6df',
-            }}
-          >
-            The Old King’s Crown
-          </h1>
-          <p
-            style={{
-              maxWidth: 620,
-              margin: 0,
-              color: '#d9d3c4',
-              fontSize: '0.93rem',
-              lineHeight: 1.5,
-            }}
-          >
-            An ancient throne lies vacant. Bid along the Great Road, deploy
-            Heralds and hidden warbands across the Highlands, Plateau, and
-            Lowlands, sway the Three Councils, and awaken your Site of Power
-            before Winter claims the realm.
-          </p>
-        </div>
-
-        <div className="okc-panel">
-          <div
-            style={{
-              display: 'flex',
-              gap: 8,
-              marginBottom: 16,
-              flexWrap: 'wrap',
-            }}
-          >
-            <button
-              className={`okc-btn ${setupMode === 'ai' ? 'okc-btn-gold' : ''}`}
-              onClick={() => setSetupMode('ai')}
-            >
-              <Bot size={15} /> Solo vs AI Factions
-            </button>
-            <button
-              className={`okc-btn ${setupMode === 'local' ? 'okc-btn-gold' : ''}`}
-              onClick={() => setSetupMode('local')}
-            >
-              <Users size={15} /> Local Pass & Play (2–4P)
-            </button>
-            <button
-              className={`okc-btn ${setupMode === 'lan' ? 'okc-btn-gold' : ''}`}
-              onClick={() => setSetupMode('lan')}
-            >
-              <Wifi size={15} /> LAN Multiplayer (2–4P)
-            </button>
-          </div>
-
-          {setupMode === 'lan' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {!lan.roomId ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                  }}
-                >
-                  <input
-                    value={playerNameInput}
-                    onChange={(e) => setPlayerNameInput(e.target.value)}
-                    placeholder="Your Name"
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: '1px solid rgba(240,196,90,0.35)',
-                      background: '#0c1322',
-                      color: '#fff',
-                    }}
-                  />
-                  <button
-                    className="okc-btn okc-btn-gold"
-                    onClick={() =>
-                      lan.createLobby(
-                        joinCodeInput || generateNumericRoomCode('CROWN', 100, 900),
-                        playerNameInput || 'Host',
-                      )
-                    }
-                  >
-                    Host New LAN Room
-                  </button>
-                  <input
-                    value={joinCodeInput}
-                    onChange={(e) => setJoinCodeInput(e.target.value)}
-                    placeholder="Room Code"
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      width: 130,
-                      border: '1px solid rgba(240,196,90,0.35)',
-                      background: '#0c1322',
-                      color: '#fff',
-                    }}
-                  />
-                  <button
-                    className="okc-btn"
-                    onClick={() =>
-                      lan.joinRoom(joinCodeInput, playerNameInput || 'Guest')
-                    }
-                  >
-                    Join Room
-                  </button>
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'rgba(10,16,28,0.8)',
-                    border: '1px solid rgba(240,196,90,0.35)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: 10,
-                    }}
-                  >
-                    <strong>
-                      LAN Room Code:{' '}
-                      <span style={{ color: '#fbbf24' }}>{lan.roomId}</span> (
-                      {lan.lobby?.members.length ?? 1}/4 Joined)
-                    </strong>
-                    <button className="okc-btn" onClick={() => lan.leaveRoom()}>
-                      Leave Room
-                    </button>
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                      marginBottom: 12,
-                    }}
-                  >
-                    {lan.lobby?.members.map((m, idx) => {
-                      const myFac =
-                        (m.meta?.faction as FactionId) ??
-                        FACTION_LIST[idx % 4];
-                      return (
-                        <div
-                          key={m.clientId}
-                          className="okc-lan-row"
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '6px 10px',
-                            borderRadius: 8,
-                            background: 'rgba(25,35,54,0.8)',
-                          }}
-                        >
-                          <span>
-                            {m.name}{' '}
-                            {m.clientId === lan.clientId ? '(You)' : ''}
-                          </span>
-                          {m.clientId === lan.clientId ? (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              {FACTION_LIST.map((f) => (
-                                <button
-                                  key={f}
-                                  className="okc-btn"
-                                  style={{
-                                    borderColor:
-                                      myFac === f
-                                        ? '#fbbf24'
-                                        : 'rgba(255,255,255,0.15)',
-                                    background:
-                                      myFac === f
-                                        ? FACTIONS[f].color
-                                        : 'rgba(15,22,36,0.9)',
-                                  }}
-                                  onClick={() =>
-                                    lan.updateMember({
-                                      meta: { ...m.meta, faction: f },
-                                    })
-                                  }
-                                >
-                                  {FACTIONS[f].shortName}
-                                </button>
-                              ))}
-                            </div>
-                          ) : (
-                            <span style={{ color: FACTIONS[myFac].accent }}>
-                              {FACTIONS[myFac].name}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {lan.lobby?.hostClientId === lan.clientId && (
-                    <button
-                      className="okc-btn okc-btn-gold"
-                      onClick={startLanMatchFromLobby}
-                    >
-                      <Play size={15} /> Launch LAN Succession War
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                  gap: 12,
-                  marginBottom: 14,
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      color: '#d4c39b',
-                      marginBottom: 5,
-                    }}
-                  >
-                    FACTIONS IN PLAY
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {([2, 3, 4] as const).map((cnt) => (
-                      <button
-                        key={cnt}
-                        className={`okc-btn ${playerCount === cnt ? 'okc-btn-gold' : ''}`}
-                        onClick={() => setPlayerCount(cnt)}
-                      >
-                        {cnt} Players
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div
-                    style={{
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      color: '#d4c39b',
-                      marginBottom: 5,
-                    }}
-                  >
-                    GAME LENGTH
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {(
-                      [
-                        [4, 'Short (4 Yr)'],
-                        [5, 'Standard (5 Yr)'],
-                        [6, 'Extended (6 Yr)'],
-                      ] as const
-                    ).map(([yr, label]) => (
-                      <button
-                        key={yr}
-                        className={`okc-btn ${maxRounds === yr ? 'okc-btn-gold' : ''}`}
-                        onClick={() => setMaxRounds(yr)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div
-                    style={{
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      color: '#d4c39b',
-                      marginBottom: 5,
-                    }}
-                  >
-                    WILD KINGDOM EXPANSION
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {([0, 5, 10, 15] as const).map((wk) => (
-                      <button
-                        key={wk}
-                        className={`okc-btn ${wildKingdomCount === wk ? 'okc-btn-gold' : ''}`}
-                        onClick={() => setWildKingdomCount(wk)}
-                      >
-                        {wk === 0 ? 'Base 51' : `+${wk} Wild`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
-                  gap: 10,
-                  marginBottom: 12,
-                }}
-              >
-                {seats.slice(0, playerCount).map((seat, idx) => {
-                  const fInfo = FACTIONS[seat.faction];
-                  return (
-                    <div
-                      key={idx}
-                      style={{
-                        borderRadius: 10,
-                        padding: 10,
-                        background: `linear-gradient(155deg, ${fInfo.color}33, rgba(13,19,32,0.92))`,
-                        border: `1px solid ${fInfo.color}`,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 6,
-                        }}
-                      >
-                        <input
-                          value={seat.name}
-                          onChange={(e) =>
-                            setSeats((prev) =>
-                              prev.map((s, i) =>
-                                i === idx ? { ...s, name: e.target.value } : s,
-                              ),
-                            )
-                          }
-                          style={{
-                            background: 'rgba(0,0,0,0.35)',
-                            border: '1px solid rgba(255,255,255,0.18)',
-                            borderRadius: 6,
-                            color: '#fff',
-                            padding: '4px 8px',
-                            fontWeight: 700,
-                            width: '62%',
-                          }}
-                        />
-                        {setupMode === 'ai' && idx > 0 && (
-                          <button
-                            className="okc-btn"
-                            style={{ padding: '3px 7px', fontSize: '0.72rem' }}
-                            onClick={() =>
-                              setSeats((prev) =>
-                                prev.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        aiDifficulty:
-                                          s.aiDifficulty === 'veteran'
-                                            ? 'normal'
-                                            : 'veteran',
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                          >
-                            {seat.aiDifficulty === 'veteran'
-                              ? 'Veteran AI'
-                              : 'Normal AI'}
-                          </button>
-                        )}
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          gap: 4,
-                          flexWrap: 'wrap',
-                          marginBottom: 6,
-                        }}
-                      >
-                        {FACTION_LIST.map((fid) => (
-                          <button
-                            key={fid}
-                            type="button"
-                            className="okc-btn"
-                            style={{
-                              padding: '3px 8px',
-                              fontSize: '0.73rem',
-                              background:
-                                seat.faction === fid
-                                  ? FACTIONS[fid].color
-                                  : 'rgba(12,18,30,0.8)',
-                              borderColor:
-                                seat.faction === fid
-                                  ? '#fde68a'
-                                  : 'rgba(255,255,255,0.14)',
-                            }}
-                            onClick={() => updateSeatFaction(idx, fid)}
-                          >
-                            {FACTIONS[fid].shortName}
-                          </button>
-                        ))}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '0.75rem',
-                          color: '#dcd4c2',
-                          lineHeight: 1.35,
-                        }}
-                      >
-                        <strong style={{ color: fInfo.accent }}>
-                          {fInfo.name}:
-                        </strong>{' '}
-                        {fInfo.tagline}
-                      </div>
+          <div className="wp-card">
+            {way === 'computer' && (
+              <>
+                <NameInput label="Your name" value={name} onChange={(next) => { onChoose({ name: next }); savePlayerName(next); }} />
+                <PeoplePicker value={factions[0]} onPick={(to) => onChoose({ factions: swapTo(factions, 0, to) })} />
+                <Choice label="How many computer players?" options={upTo(1, 3)} value={choices.opponents} onPick={(opponents) => onChoose({ opponents })} />
+                <Choice label="How good is the computer?" options={LEVELS} value={choices.level} onPick={(level) => onChoose({ level })} />
+              </>
+            )}
+            {way === 'device' && (
+              <>
+                <Choice label="How many of you?" options={upTo(2, 4)} value={people.length} onPick={(n) => onChoose({ people: Array.from({ length: n }, (_, i) => people[i] ?? '') })} />
+                <div className="okc-seats">
+                  {people.map((p, i) => (
+                    <div key={i} style={{ '--c': FACTIONS[factions[i]].color } as React.CSSProperties}>
+                      <NameInput label={nameless(i)} value={p} onChange={(next) => onChoose({ people: people.map((q, j) => (j === i ? next : q)) })} />
+                      <label>
+                        <span>People</span>
+                        <select value={factions[i]} onChange={(e) => onChoose({ factions: swapTo(factions, i, e.target.value as FactionId) })}>
+                          {FACTION_LIST.map((f) => <option key={f} value={f}>{FACTIONS[f].name}</option>)}
+                        </select>
+                        <small>{FACTIONS[factions[i]].forNewcomers}</small>
+                      </label>
                     </div>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <Choice label="How long?" options={YEARS} value={choices.years} onPick={(years) => onChoose({ years })} />
+            <Choice label="Wild cards" options={WILD} value={choices.wild} onPick={(wild) => onChoose({ wild })} />
+            <button type="button" className="wp-go" onClick={onStart}><Play size={19} aria-hidden="true" /> Start the game</button>
+            <SeedInputRow value={choices.seed} onChange={(seed) => onChoose({ seed })} style={{ marginTop: 0 }} />
+          </div>
+        </WaysToPlay>
+        {typedCode && problem}
 
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-              <div
-                className="okc-setup-cta"
-                style={{
-                  marginTop: 16,
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                }}
-              >
-                <button
-                  className="okc-btn okc-btn-gold"
-                  style={{ padding: '10px 22px', fontSize: '0.94rem' }}
-                  onClick={startLocalOrAiMatch}
-                >
-                  <Crown size={17} /> Claim the Old King’s Crown
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <button type="button" className="okc-btn" onClick={onBackHome}><ArrowLeft size={17} aria-hidden="true" /> All games</button>
       </div>
-
-      {showCatalogModal && (
-        <CompendiumModal
-          tab={catalogTab}
-          setTab={setCatalogTab}
-          onClose={() => setShowCatalogModal(false)}
-          onInspect={setInspectTarget}
-        />
-      )}
-      {inspectTarget && (
-        <CardInspectModal
-          target={inspectTarget}
-          onClose={() => setInspectTarget(null)}
-        />
-      )}
     </div>
   );
 };

@@ -182,7 +182,7 @@ describe('board spaces', () => {
     s = { ...s, active: 5, turn: { ...s.turn!, seat: 5 } };
     s.players[5]!.hand = [{ uid: 'h0', id: 'dagger' }];
     s.players[5]!.solari = 6;
-    expect(checkSend(s, 5, 'h0', 'swordmaster').reason).toContain('Occupied');
+    expect(checkSend(s, 5, 'h0', 'swordmaster').reason).toContain('is there already');
     s.agents = {};
     expect(checkSend(s, 5, 'h0', 'swordmaster').ok).toBe(true);
   });
@@ -196,7 +196,7 @@ describe('board spaces', () => {
     s.posts = { researchRefinery: [2], sietchResearch: [2] };
     s.players[2]!.spies = 1;
     s = send(s, 'researchStation', 'a1', { recall: 'researchRefinery' });
-    expect(s.prompt!.title).toBe('Gather Intelligence?');
+    expect(s.prompt!.title).toBe('Take back your Spy?');
     s = pick(s, 'sietchResearch');
     expect(s.players[2]!.hand).toHaveLength(3);
     expect(s.players[2]!.spies).toBe(3);
@@ -230,7 +230,7 @@ describe('cards', () => {
   it('Shaddam’s ring stops deployment, including units recruited with it', () => {
     let s = turnFor(3, ['emperorSignetRing']);
     s = open(send(s, 'arrakeen', 'left'));
-    s = press(s, 'Gain 1 Solari; Recruit 1 troop');
+    s = press(s, 'Gain 1 Solari and recruit 1 troop');
     expect(s.players[5]!.garrison).toBe(5);
     expect(s.players[5]!.troops).toBe(0);
     expect(s.active).toBe(4);
@@ -264,7 +264,7 @@ describe('cards', () => {
   });
   it('Jessica flips into Reverend Mother, who can repeat a space', () => {
     let s = turnFor(4, ['diplomacy'], (x) => { x.players[4]!.memories = 2; x.players[4]!.supply = 7; });
-    s = press(send(s, 'secrets'), 'Return them');
+    s = press(send(s, 'secrets'), 'turn over');
     expect(s.players[4]!.reverendMother).toBe(true);
     expect(s.players[4]!.hand).toHaveLength(2);
     let t = turnFor(4, ['diplomacy'], (x) => { x.players[4]!.reverendMother = true; });
@@ -275,7 +275,7 @@ describe('cards', () => {
 });
 
 describe('Influence and Alliances', () => {
-  it('passes the Alliance only to a player who goes higher, with its Victory Point', () => {
+  it('passes the Alliance only to a player who goes higher, with its point', () => {
     let s = turnFor(2, ['diplomacy'], (x) => { x.players[1]!.influence.guild = 4; x.alliances.guild = 1; x.players[2]!.influence.guild = 3; });
     s = send(s, 'deliverSupplies');
     expect(s.alliances.guild).toBe(1);
@@ -368,6 +368,18 @@ describe('reveal and combat', () => {
   });
 });
 
+describe('who plays a seat', () => {
+  it('changes at any time, also while somebody else is asked', () => {
+    const start = createSixGame({ seed: 5, seats: SEATS.map((i) => ({ name: i === 0 ? 'Ida' : '', human: i === 0 })) });
+    expect(start.prompt!.seat).toBe(3);
+    const away = applyAction(start, { type: 'stand-in', seat: 0, on: true });
+    expect(away.players[0]).toMatchObject({ human: true, standIn: true });
+    const joined = applyAction(away, { type: 'take-over', seat: 3, name: 'Ida' });
+    expect(joined.players[3]).toMatchObject({ human: true, name: 'Ida 2' });
+    expect(joined.prompt).toEqual(start.prompt);
+  });
+});
+
 describe('full games', () => {
   const play = (seed: number, leaders: Partial<Record<Seat, LeaderId>>, next: (s: SixState) => ReturnType<typeof chooseAction>) => {
     let s = createSixGame(setup(seed, leaders));
@@ -381,7 +393,9 @@ describe('full games', () => {
       for (const p of after.players) {
         if (!p.commander && p.supply + p.garrison + p.troops + p.memories !== 12) throw new Error('Troops went missing');
         if (Math.min(p.solari, p.spice, p.water, p.swords, p.vp, p.spies) < 0) throw new Error('Something went below zero');
+        if (Object.values(p.points!).reduce((x, y) => x + y, 0) !== p.vp) throw new Error('The list of points is wrong');
       }
+      if (after.round > s.round && after.round > 1 && after.combat?.round !== s.round) throw new Error('The last fight is gone');
       s = after;
     }
     expect(s.final!.winners.length).toBeGreaterThan(0);
@@ -402,5 +416,15 @@ describe('full games', () => {
     let s = createSixGame(setup(8));
     for (let i = 0; i < 60; i++) s = applyAction(s, chooseAction(s));
     expect(s.log.length).toBeGreaterThan(20);
+  });
+  it('the fast AI finishes seeds 203 and 213 without stalling on disabled menu groups', () => {
+    for (const seed of [203, 213]) {
+      let s = createSixGame(setup(seed, { 0: 'muaddib', 1: 'feyd', 2: 'gurney', 3: 'shaddam', 4: 'amber', 5: 'margot' }));
+      for (let i = 0; s.phase !== 'over'; i++) {
+        expect(i).toBeLessThan(2000);
+        s = applyAction(s, chooseAction(s, 'fast'));
+      }
+      expect(s.final!.winners.length).toBeGreaterThan(0);
+    }
   });
 });

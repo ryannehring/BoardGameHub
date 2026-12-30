@@ -39,7 +39,6 @@ export interface DrillerCardDef {
   fuelCost: number;
   vp: number;
   effect: CardEffect;
-  description: string;
   copiesInShop: number;
 }
 
@@ -70,7 +69,6 @@ export interface BarrierTile {
   drillCost: number;
   vp: number;
   hasBattery?: boolean;
-  revealText: string;
   bonusCredits?: number;
   expandsAdvancedShop?: boolean;
   broken: boolean;
@@ -79,10 +77,11 @@ export interface BarrierTile {
 export interface MineFloor {
   level: number;
   name: string;
-  strataColor: string;
   revealed: boolean;
   barrier: BarrierTile | null;
   minerals: MineralType[];
+  /** A number of its own for every piece of ore, so that the table can show where it goes. */
+  oreIds?: number[];
   corridors: CorridorTile[];
   endgameFloorPenalty?: number;
   floorRuleText?: string;
@@ -92,22 +91,18 @@ export interface MechDef {
   id: MechId;
   mechColor: MechColor;
   name: string;
-  subtitle: string;
   color: string;
-  spriteUrl: string;
-  torsoTitle: string;
-  torsoDescription: string;
   startFuelCap: number;
   startCargoCap: number;
+  /** What only this digger can do. */
+  ability: { gain: string; price: string; text: string };
 }
 
 export interface MilestoneDef {
   id: string;
-  name: string;
   vp: number;
-  progressThreshold?: number;
-  otherPlayersCredits?: number;
-  description: string;
+  progressThreshold: number;
+  otherPlayersCredits: number;
 }
 
 export interface MilestoneState {
@@ -131,6 +126,8 @@ export interface DrillerPlayer {
   mechId: MechId;
   color: string;
   isAI: boolean;
+  /** The computer plays this seat while its person is away. */
+  standIn?: boolean;
   isCorpBot: boolean;
   floor: number;
   fuel: number;
@@ -138,6 +135,7 @@ export interface DrillerPlayer {
   cargoCapLevel: number;
   credits: number;
   cargo: MineralType[];
+  cargoIds?: number[];
   market: Record<MineralType, number>;
   overflow: MineralType[];
   progressTiles: ProgressTile[];
@@ -150,7 +148,8 @@ export interface DrillerPlayer {
   discard: DrillerCardInstance[];
   permanents: DrillerCardInstance[];
   torsoUsedThisTurn: boolean;
-  freeMoveUpUsedThisTurn: boolean;
+  /** Free moves up that were used in this turn: one for each Mag-Lev Ascent Winch. */
+  winchesUsed?: number;
   overdriveUsedThisTurn: boolean;
   deepestFloorReached: number;
   barriersBroken: number;
@@ -165,6 +164,8 @@ export interface ActionPool {
   remoteSells: number;
   surfaceRepairedPaid: boolean;
   surfaceFreeRepairUsed: boolean;
+  /** Where this player drove last in this turn. A computer player does not run up and down for nothing. */
+  drove?: 'up' | 'down';
 }
 
 export interface DrillerSettings {
@@ -172,12 +173,31 @@ export interface DrillerSettings {
   progressTrackLength: number;
 }
 
+/** Something big, which every device shows as a scene. */
+export type DrillerMoment =
+  | { kind: 'tunnel'; tileId: string }
+  | { kind: 'barrier'; tileId: string }
+  | { kind: 'milestone'; milestoneId: string }
+  | { kind: 'last-round'; allDug: boolean };
+
 export interface DrillerLogEntry {
   id: number;
   turn: number;
   playerName: string;
   category: 'system' | 'ops' | 'mine' | 'surface' | 'milestone';
+  /** With a playerId it goes on after the name: "dug Silver Seam". */
   text: string;
+  /** Whose move it was. Missing for what happened by itself, and in matches saved before this field came. */
+  playerId?: string;
+  /** The computer moved for somebody who is away, or a person sat down or left. */
+  by?: 'computer' | 'seat';
+  /** Where in the mine it happened. */
+  floor?: number;
+  moment?: DrillerMoment;
+  /** A piece of ore was taken. */
+  ore?: true;
+  /** Something was sold, bought or built. */
+  deal?: true;
 }
 
 export interface DrillerScoreBreakdown {
@@ -217,6 +237,8 @@ export interface DrillersState {
   damageSupply: number;
   milestones: MilestoneState[];
   pool: ActionPool;
+  /** MAYDAY's turn goes step by step, so that people can follow it: the step that comes next. */
+  corpNext?: 'move' | 'dig' | 'ore' | 'more-ore' | 'end';
   holdUids: string[];
   endgameTriggeredBy: string | null;
   finalTurnsRemaining: number | null;

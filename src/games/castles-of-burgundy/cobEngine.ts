@@ -1,6 +1,8 @@
 import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
+import { distinctNames, listNames } from '../../hub/words';
 import {
   ALL_BUILDINGS,
+  AREA_WORDS,
   ANIMAL_META,
   BUILDING_META,
   CATEGORY_META,
@@ -11,7 +13,7 @@ import {
   getColorBonusVp,
   getNeighborKeys,
   getRegionSizeVp,
-  GOODS_META,
+  goodsWord,
   KNOWLEDGE_TILES,
   PHASE_COMPLETION_BONUS,
   PHASE_LETTERS,
@@ -31,16 +33,24 @@ import {
   EstateHexDef,
   EstateMapDef,
   FinalScoreBreakdown,
+  GoodsColor,
+  GoodsTile,
   HexTile,
   PhaseLetter,
+  PointKind,
   ShieldKind,
   TileCategory,
   TileKind,
 } from './types';
 
+const DEPOTS = [1, 2, 3, 4, 5, 6] as const;
+
 function clone<T>(v: T): T {
   return structuredClone(v);
 }
+
+/** "1 worker", "2 workers" */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function rollD6(rng: () => number): 1 | 2 | 3 | 4 | 5 | 6 {
   return (Math.floor(rng() * 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6;
@@ -100,7 +110,7 @@ function gainWorkers(state: CobGameState, player: CobPlayerState, amount: number
   for (const other of state.players) {
     if (other.id === player.id || !hasShield(other, 2)) continue;
     other.workers += amount;
-    addLog(state, 'bonus', `Shared Labor Shield: ${other.name} also gained +${amount} ${amount === 1 ? 'Worker' : 'Workers'}.`);
+    addLog(state, 'bonus', `${other.name} also got ${count(amount, 'worker')} with the Shared Labor shield.`, { by: other.id, auto: true });
   }
 }
 
@@ -139,7 +149,7 @@ export function getPlaceContext(
 
 export function describeTile(tile: HexTile): string {
   if (tile.category === 'castle') return 'Castle';
-  if (tile.category === 'mine') return 'Silver Mine';
+  if (tile.category === 'mine') return 'Mine';
   if (tile.category === 'ship') return 'Ship';
   if (tile.category === 'animal' && tile.animalType) {
     return `${tile.animalCount ?? 2} ${ANIMAL_META[tile.animalType].name}`;
@@ -148,15 +158,28 @@ export function describeTile(tile: HexTile): string {
     return BUILDING_META[tile.buildingType].name;
   }
   if (tile.category === 'knowledge' && tile.knowledgeId) {
-    return `Knowledge #${tile.knowledgeId} (${KNOWLEDGE_TILES[tile.knowledgeId]?.name ?? ''})`;
+    return KNOWLEDGE_TILES[tile.knowledgeId]?.name ?? 'Yellow tile';
   }
   return CATEGORY_META[tile.category].name;
 }
 
+/** The tile in the middle of a sentence: "a ship", "3 sheep", "a Bank", "the yellow tile Bridge". */
+export function tileWords(tile: HexTile): string {
+  const name = describeTile(tile);
+  if (tile.category === 'animal') return name.toLowerCase();
+  if (tile.category === 'building') return `a ${name}`;
+  if (tile.category === 'knowledge') return `the yellow tile ${name}`;
+  return `${tile.category === 'inn' ? 'an' : 'a'} ${name.toLowerCase()}`;
+}
+
+type LogDetails = Omit<Partial<CobLogEntry>, 'id' | 'phase' | 'round' | 'category' | 'message'>;
+
+/** Messages about a player begin with the name and tell what happened, so that "You" fits in its place. */
 function addLog(
   state: CobGameState,
   category: CobLogEntry['category'],
-  message: string
+  message: string,
+  details: LogDetails = {}
 ): void {
   state.seq += 1;
   state.log.unshift({
@@ -165,8 +188,23 @@ function addLog(
     round: state.roundInPhase,
     category,
     message,
+    ...details,
   });
   if (state.log.length > 180) state.log.length = 180;
+}
+
+/** Every point made during the match goes through here, so that each one has a reason. */
+function award(
+  state: CobGameState,
+  player: CobPlayerState,
+  kind: PointKind,
+  points: number,
+  message: string,
+  details: LogDetails & { why: string }
+): void {
+  player.vp += points;
+  player.pointsFrom = { ...player.pointsFrom, [kind]: (player.pointsFrom?.[kind] ?? 0) + points };
+  addLog(state, 'score', message, { by: player.id, points, ...details });
 }
 
 function queuePending(state: CobGameState, action: CobPendingAction, front = false): void {
@@ -205,7 +243,7 @@ function restockPhaseDepots(state: CobGameState): void {
   // Official rulebook scaling: 2 tiles/depot in 2P, 3 in 3P, 4 in 4P
   const tilesPerDepot = Math.max(2, Math.min(4, numPlayers));
 
-  for (const num of [1, 2, 3, 4, 5, 6] as const) {
+  for (const num of DEPOTS) {
     const recipe = DEPOT_CATEGORY_RECIPES[num];
     const fresh: HexTile[] = [];
     for (let i = 0; i < tilesPerDepot; i++) {
@@ -261,8 +299,8 @@ function startNewRound(state: CobGameState, rng: () => number): void {
   addLog(
     state,
     'system',
-    `Phase ${getPhaseLetter(state)} • Round ${state.roundInPhase}/5 — White Die rolled [${state.whiteDie}]${
-      nextGood ? ` (${GOODS_META[nextGood.colorIndex].name} added to Depot ${state.whiteDie})` : ''
+    `Round ${state.roundInPhase}${
+      nextGood ? `: new ${goodsWord(nextGood.colorIndex)} in depot ${state.whiteDie}` : ''
     }. ${firstPlayer.name} ${firstPlayer.name === 'You' ? 'go' : 'goes'} first.`
   );
 }
@@ -279,13 +317,14 @@ export function createCobGame(
   const numPlayers = Math.max(2, Math.min(4, config.players.length));
   const totalPhases: 3 | 5 = config.totalPhases ?? 5;
 
+  const names = distinctNames(config.players.map((cfg, idx) => cfg.name.trim() || `Player ${idx + 1}`));
   const players: CobPlayerState[] = config.players.slice(0, numPlayers).map((cfg, idx) => {
     const estate = getEstateMap(cfg.estateId);
     // The Border Posts duchy has no fixed start: its owner picks a Castle space first
     const startHex = estate.hexes.find((h) => h.isStartCastle);
 
     // Starting goods: 3 random Goods tiles per player (official setup!)
-    const initialGoodsSlots: { colorIndex: 1 | 2 | 3 | 4 | 5 | 6; count: number }[] = [];
+    const initialGoodsSlots: { colorIndex: GoodsColor; count: number }[] = [];
     for (let g = 0; g < 3; g++) {
       const tile = goodsBag.shift();
       if (!tile) break;
@@ -311,11 +350,12 @@ export function createCobGame(
 
     return {
       id: `cob_p_${idx + 1}`,
-      name: cfg.name.trim() || `Player ${idx + 1}`,
+      name: names[idx],
       color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
       isAi: Boolean(cfg.isAi),
       estateId: estate.id,
       vp: 0,
+      pointsFrom: {},
       silverlings: 1,
       workers: idx + 1,
       dice: [],
@@ -383,7 +423,7 @@ export function createCobGame(
   const stateRng = customRng ?? (() => nextStateRandom(state));
   if (expansions.shields) {
     const shields = createShields(stateRng);
-    ([1, 2, 3, 4, 5, 6] as const).forEach((n, i) => {
+    DEPOTS.forEach((n, i) => {
       state.depots[n].shields = shields.splice(0, SHIELDS_PER_DEPOT[numPlayers][i]);
     });
     for (const p of state.players) {
@@ -396,9 +436,7 @@ export function createCobGame(
   addLog(
     state,
     'system',
-    `The Castles of Burgundy begins (${totalPhases} Phases • Seed #${seed})! Players: ${players
-      .map((p) => p.name)
-      .join(', ')}.`
+    `The match begins: ${listNames(names)}. ${totalPhases} phases of 5 rounds each.`
   );
   startNewRound(state, stateRng);
   for (const pid of state.turnOrder) {
@@ -465,6 +503,7 @@ export function getLegalPlacementHexes(
   return results;
 }
 
+/** `sourceLabel` ends the sentence "Rose took a ship ...": "from depot 4 for 1 worker". */
 function addTileToStorageOrPrompt(
   state: CobGameState,
   player: CobPlayerState,
@@ -472,12 +511,10 @@ function addTileToStorageOrPrompt(
   sourceLabel: string
 ): void {
   const emptyIdx = player.storage.findIndex((s) => s === null);
-  if (emptyIdx !== -1) {
-    player.storage[emptyIdx] = tile;
-    addLog(state, 'action', `${player.name} stored ${describeTile(tile)} (${sourceLabel}).`);
-  } else if (hasShield(player, 4)) {
-    player.storage.push(tile);
-    addLog(state, 'action', `${player.name} stored ${describeTile(tile)} (${sourceLabel}).`);
+  if (emptyIdx !== -1 || hasShield(player, 4)) {
+    if (emptyIdx !== -1) player.storage[emptyIdx] = tile;
+    else player.storage.push(tile);
+    addLog(state, 'action', `${player.name} took ${tileWords(tile)} ${sourceLabel}.`, { by: player.id, did: 'take', tile });
   } else {
     queuePending(
       state,
@@ -494,7 +531,7 @@ function addTileToStorageOrPrompt(
 
 export function canStoreGoodsColor(
   player: CobPlayerState,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6
+  colorIndex: GoodsColor
 ): boolean {
   return (
     player.goodsStorage.some((s) => s.colorIndex === colorIndex) ||
@@ -504,7 +541,7 @@ export function canStoreGoodsColor(
 
 function addGoodsToPlayer(
   player: CobPlayerState,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6
+  colorIndex: GoodsColor
 ): boolean {
   const existing = player.goodsStorage.find((s) => s.colorIndex === colorIndex);
   if (existing) {
@@ -527,7 +564,7 @@ export function getSellSilver(player: CobPlayerState, tileCount: number): number
 function executeSellGoodsColor(
   state: CobGameState,
   player: CobPlayerState,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6
+  colorIndex: GoodsColor
 ): boolean {
   const idx = player.goodsStorage.findIndex((s) => s.colorIndex === colorIndex);
   if (idx === -1) return false;
@@ -543,16 +580,17 @@ function executeSellGoodsColor(
   const silverGain = getSellSilver(player, slot.count);
   const workerGain = hasKnowledge(player, 4) ? 1 : 0;
 
-  player.vp += vpGain;
   player.silverlings += silverGain;
   gainWorkers(state, player, workerGain);
 
-  addLog(
+  const what = goodsWord(colorIndex, slot.count);
+  award(
     state,
-    'score',
-    `${player.name} sold ${slot.count}× ${GOODS_META[colorIndex].name} for +${vpGain} VP, +${silverGain} Silverling${
-      silverGain > 1 ? 's' : ''
-    }${workerGain ? ', +1 Worker' : ''}!`
+    player,
+    'goods',
+    vpGain,
+    `${player.name} sold ${what} for ${vpGain} points${workerGain ? `, ${silverGain} silver and 1 worker` : ` and ${silverGain} silver`}.`,
+    { did: 'sell', goods: colorIndex, why: `${what} sold, ${vpPerTile} points each` }
   );
   return true;
 }
@@ -584,13 +622,21 @@ function scoreLivestock(
   // Geese in the pasture always score with whatever livestock is placed
   const geeseVp = worth('goose');
   const total = animalType === 'goose' ? geeseVp : worth(animalType) + geeseVp;
-  player.vp += total;
-  addLog(
+  const scored = [...new Set([animalType, 'goose' as const])].flatMap((type) => {
+    const animals = tiles.reduce((sum, t) => sum + (t.animalType === type ? t.animalCount ?? 0 : 0), 0);
+    return animals ? [{ animals, words: `${animals} ${ANIMAL_META[type].name.toLowerCase()}` }] : [];
+  });
+  const extra = total - scored.reduce((sum, s) => sum + s.animals, 0);
+  const why = `${scored.map((s) => s.words).join(' and ')} in ${hasShield(player, 1) ? 'your pastures' : 'this pasture'}`;
+  award(
     state,
-    'score',
-    `${player.name === 'You' ? 'Your' : `${player.name}'s`} Pasture scored +${total} VP (${ANIMAL_META[animalType].name}${
-      animalType !== 'goose' && geeseVp ? ` + ${geeseVp} Geese` : ''
-    }${perTile ? ', incl. Husbandry' : ''})!`
+    player,
+    'animals',
+    total,
+    `${player.name} got ${total} points for ${scored.map((s) => s.words).join(' and ')} in ${hasShield(player, 1) ? 'all pastures' : 'one pasture'}${
+      extra ? `, ${extra} of them with Animal Husbandry` : ''
+    }.`,
+    { why: extra ? `${why}, and ${extra} for Animal Husbandry` : why }
   );
 
   if (animalType === 'goose') {
@@ -600,81 +646,96 @@ function scoreLivestock(
   }
 }
 
+const BUILDING_TAKES: Record<'workshop' | 'church' | 'market', { categories: TileCategory[]; none: string }> = {
+  workshop: { categories: ['building'], none: 'no building in the depots' },
+  church: { categories: ['mine', 'knowledge', 'castle'], none: 'no castle, mine or yellow tile in the depots' },
+  market: { categories: ['ship', 'animal'], none: 'no ship or animal tile in the depots' },
+};
+
+/** The Goods a Ship could take from a depot. Kinds that are stored already always fit, new kinds need one of the 3 places. */
+export function getShipLoad(player: CobPlayerState, goods: GoodsTile[]): { fits: GoodsColor[]; newKinds: GoodsColor[]; room: number } {
+  const kinds = [...new Set(goods.map((g) => g.colorIndex))];
+  const isStored = (c: GoodsColor) => player.goodsStorage.some((s) => s.colorIndex === c);
+  const newKinds = kinds.filter((c) => !isStored(c));
+  const room = Math.max(0, 3 - player.goodsStorage.length);
+  return { fits: room ? kinds : kinds.filter(isStored), newKinds, room };
+}
+
+/** Why the bonus of a tile that has just been placed is lost: "no goods to sell". Null if it is not. */
+export function findLostBonus(state: CobGameState, player: CobPlayerState, category: TileKind, building?: BuildingType): string | null {
+  if (category === 'ship') {
+    const loads = DEPOTS.map((n) => getShipLoad(player, state.depots[n].goods));
+    if (loads.some((l) => l.fits.length > 0)) return null;
+    return loads.some((l) => l.newKinds.length > 0) ? 'no room for new kinds of goods' : 'no goods in the depots';
+  }
+  switch (building) {
+    case 'warehouse':
+      return player.goodsStorage.length > 0 ? null : 'no goods to sell';
+    case 'workshop':
+    case 'church':
+    case 'market':
+      return hasAnyDepotTileOf(state, BUILDING_TAKES[building].categories) ? null : BUILDING_TAKES[building].none;
+    case 'city_hall':
+      return player.storage.some((t) => t && getLegalPlacementHexes(player, t).length > 0) ? null : 'no other stored tile fits anywhere';
+    default:
+      return null;
+  }
+}
+
+/** The same question before the tile is placed, so that nobody gives a bonus away without knowing. */
+export function getLostBonus(state: CobGameState, playerId: string, storageIndex: number, hexId: string): string | null {
+  const player = getPlayer(state, playerId);
+  const tile = player.storage[storageIndex];
+  if (!tile) return null;
+  const after = {
+    ...player,
+    storage: player.storage.map((t, i) => (i === storageIndex ? null : t)),
+    estateTiles: { ...player.estateTiles, [hexId]: tile },
+  };
+  const lost = findLostBonus(state, after, tile.category, tile.buildingType);
+  if (!lost) return null;
+  return tile.category === 'ship' ? `The ship brings you nothing now: ${lost}.` : `You get nothing from the ${describeTile(tile)} now: ${lost}.`;
+}
+
 /** Runs a building's printed effect. The Crane calls this for a building that was not placed. */
 function triggerBuildingEffect(
   state: CobGameState,
   player: CobPlayerState,
   buildingType: BuildingType
 ): void {
+  const lost = findLostBonus(state, player, 'building', buildingType);
+  if (lost) {
+    addLog(state, 'bonus', `${player.name} got nothing from the ${BUILDING_META[buildingType].name}: ${lost}.`, { by: player.id, auto: true });
+    return;
+  }
   switch (buildingType) {
     case 'boarding_house':
       gainWorkers(state, player, 4);
-      addLog(state, 'bonus', `Boarding House: ${player.name} gained +4 Workers!`);
+      addLog(state, 'bonus', `${player.name} got 4 workers from the Boarding House.`, { by: player.id });
       break;
     case 'bank':
       player.silverlings += 2;
-      addLog(state, 'bonus', `Bank: ${player.name} gained +2 Silverlings!`);
+      addLog(state, 'bonus', `${player.name} got 2 silver from the Bank.`, { by: player.id });
       break;
     case 'watchtower':
-      player.vp += 4;
-      addLog(state, 'score', `Watchtower: ${player.name} scored +4 VP!`);
+      award(state, player, 'watchtowers', 4, `${player.name} got 4 points for the Watchtower.`, { why: 'Watchtower' });
       break;
     case 'warehouse':
-      if (player.goodsStorage.length > 0) {
-        queuePending(state, {
-          type: 'building_warehouse_sell',
-          playerId: player.id,
-        });
-      }
+      queuePending(state, { type: 'building_warehouse_sell', playerId: player.id });
       break;
-    case 'workshop': {
-      const cats: TileCategory[] = ['building'];
-      if (hasAnyDepotTileOf(state, cats)) {
-        queuePending(state, {
-          type: 'building_take_tile',
-          playerId: player.id,
-          buildingType: 'workshop',
-          allowedCategories: cats,
-        });
-      }
+    case 'workshop':
+    case 'church':
+    case 'market':
+      queuePending(state, {
+        type: 'building_take_tile',
+        playerId: player.id,
+        buildingType,
+        allowedCategories: BUILDING_TAKES[buildingType].categories,
+      });
       break;
-    }
-    case 'church': {
-      const cats: TileCategory[] = ['mine', 'knowledge', 'castle'];
-      if (hasAnyDepotTileOf(state, cats)) {
-        queuePending(state, {
-          type: 'building_take_tile',
-          playerId: player.id,
-          buildingType: 'church',
-          allowedCategories: cats,
-        });
-      }
+    case 'city_hall':
+      queuePending(state, { type: 'building_city_hall_place', playerId: player.id });
       break;
-    }
-    case 'market': {
-      const cats: TileCategory[] = ['ship', 'animal'];
-      if (hasAnyDepotTileOf(state, cats)) {
-        queuePending(state, {
-          type: 'building_take_tile',
-          playerId: player.id,
-          buildingType: 'market',
-          allowedCategories: cats,
-        });
-      }
-      break;
-    }
-    case 'city_hall': {
-      const canPlaceAny = player.storage.some(
-        (st) => st !== null && getLegalPlacementHexes(player, st).length > 0
-      );
-      if (canPlaceAny) {
-        queuePending(state, {
-          type: 'building_city_hall_place',
-          playerId: player.id,
-        });
-      }
-      break;
-    }
     case 'white_castle':
       queuePending(state, { type: 'white_die_action', playerId: player.id });
       break;
@@ -688,14 +749,17 @@ function placeTileAndTriggerEffects(
   state: CobGameState,
   player: CobPlayerState,
   tile: HexTile,
-  hexId: string
+  hexId: string,
+  workersPaid = 0
 ): void {
   const estate = getEstateMap(player.estateId);
   const hex = estate.hexes.find((h) => h.id === hexId);
   if (!hex) return;
 
   player.estateTiles[hexId] = tile;
-  addLog(state, 'action', `${player.name} built ${describeTile(tile)} on [${hex.dieValue}].`);
+  addLog(state, 'action', `${player.name} placed ${tileWords(tile)}${workersPaid ? ` for ${count(workersPaid, 'worker')}` : ''}.`, {
+    by: player.id, did: 'place', tile,
+  });
 
   // 1. Tile-specific immediate effect
   if (tile.category === 'animal' && tile.animalType && tile.animalCount) {
@@ -704,15 +768,10 @@ function placeTileAndTriggerEffects(
     const maxStack = Math.max(0, ...state.players.map((p) => p.shipStackOrder));
     player.shipTrackPos += 1;
     player.shipStackOrder = maxStack + 1;
-    addLog(
-      state,
-      'bonus',
-      `${player.name} sailed forward on Turn Order (pos ${player.shipTrackPos})!`
-    );
-    const anyGoodsOnBoard = ([1, 2, 3, 4, 5, 6] as const).some(
-      (n) => state.depots[n].goods.length > 0
-    );
-    if (anyGoodsOnBoard) {
+    const lost = findLostBonus(state, player, 'ship');
+    if (lost) {
+      addLog(state, 'bonus', `${player.name} got no goods with the ship: ${lost}.`, { by: player.id, auto: true });
+    } else {
       queuePending(state, {
         type: 'ship_choose_depot',
         playerId: player.id,
@@ -721,18 +780,13 @@ function placeTileAndTriggerEffects(
       if (hasShield(player, 5)) queuePending(state, { type: 'ship_choose_color', playerId: player.id });
     }
   } else if (tile.category === 'castle') {
-    addLog(state, 'bonus', `${player.name === 'You' ? 'Your' : `${player.name}'s`} Castle grants 1 FREE bonus action (any die value)!`);
+    addLog(state, 'bonus', `${player.name} got one extra action from the castle.`, { by: player.id });
     queuePending(state, {
       type: 'castle_free_action',
       playerId: player.id,
     });
   } else if (tile.category === 'building' && tile.buildingType) {
     triggerBuildingEffect(state, player, tile.buildingType);
-  } else if (tile.category === 'knowledge' && tile.knowledgeId) {
-    const km = KNOWLEDGE_TILES[tile.knowledgeId];
-    if (km) {
-      addLog(state, 'bonus', `${player.name} unlocked Knowledge #${km.id}: ${km.name} — ${km.description}`);
-    }
   }
 
   syncCopiedKnowledge(state);
@@ -748,12 +802,16 @@ function placeTileAndTriggerEffects(
       const size = Math.min(8, regionHexes.length + (hasInn ? 1 : 0));
       const sizeVp = getRegionSizeVp(size);
       const phaseVp = PHASE_COMPLETION_BONUS[getPhaseLetter(state)];
-      const total = sizeVp + phaseVp;
-      player.vp += total;
-      addLog(
+      const area = AREA_WORDS[hex.category].one;
+      const letter = getPhaseLetter(state);
+      const spaces = `${count(regionHexes.length, 'space')}${hasInn ? ' and an inn' : ''}`;
+      award(
         state,
-        'score',
-        `Region Complete! ${player.name} finished a ${regionHexes.length}-hex ${CATEGORY_META[hex.category].shortName} region${hasInn ? ` (size ${size} with its Inn)` : ''}: +${sizeVp} (size) + ${phaseVp} (Phase ${getPhaseLetter(state)}) = +${total} VP!`
+        player,
+        'areas',
+        sizeVp + phaseVp,
+        `${player.name} filled a ${area}: ${count(sizeVp, 'point')} for ${spaces} and ${phaseVp} for phase ${letter}.`,
+        { why: `Full ${area}: ${sizeVp} for ${spaces}, ${phaseVp} for phase ${letter}` }
       );
     }
   }
@@ -766,26 +824,16 @@ function placeTileAndTriggerEffects(
   );
   if (allColorFilled && !alreadyClaimedColor) {
     const avail = state.bonusTilesAvailable[hex.category];
-    if (avail.large) {
-      avail.large = false;
-      const vp = getColorBonusVp(state.players.length, 'large') * (hasShield(player, 7) ? 2 : 1);
-      player.vp += vp;
-      player.claimedBonusTiles.push({ category: hex.category, size: 'large', vp });
-      addLog(
-        state,
-        'score',
-        `LARGE BONUS TILE! ${player.name} filled every ${CATEGORY_META[hex.category].name} hex first (+${vp} VP)!`
-      );
-    } else if (avail.small) {
-      avail.small = false;
-      const vp = getColorBonusVp(state.players.length, 'small') * (hasShield(player, 7) ? 2 : 1);
-      player.vp += vp;
-      player.claimedBonusTiles.push({ category: hex.category, size: 'small', vp });
-      addLog(
-        state,
-        'score',
-        `Small Bonus Tile! ${player.name} filled every ${CATEGORY_META[hex.category].name} hex second (+${vp} VP)!`
-      );
+    const size = avail.large ? 'large' : avail.small ? 'small' : null;
+    if (size) {
+      avail[size] = false;
+      const vp = getColorBonusVp(state.players.length, size) * (hasShield(player, 7) ? 2 : 1);
+      player.claimedBonusTiles.push({ category: hex.category, size, vp });
+      const { all } = AREA_WORDS[hex.category];
+      const place = size === 'large' ? 'first' : 'second';
+      award(state, player, 'colors', vp, `${player.name} was the ${place} to fill all ${all}: ${vp} points.`, {
+        why: `The ${place} to fill all ${all}`,
+      });
     }
   }
 }
@@ -808,18 +856,19 @@ function checkBorderPosts(state: CobGameState, player: CobPlayerState): void {
     state.borderBonusAvailable = avail;
     bonus = getColorBonusVp(state.players.length, size);
   }
-  player.vp += phaseVp + bonus;
-  addLog(
+  const parts = `${phaseVp} for phase ${getPhaseLetter(state)}`;
+  award(
     state,
-    'score',
-    `Border Posts! ${player.name} connected ${now} posts: +${phaseVp} (Phase ${getPhaseLetter(state)})${
-      bonus ? ` + ${bonus} (bonus)` : ''
-    } = +${phaseVp + bonus} VP!`
+    player,
+    'areas',
+    phaseVp + bonus,
+    `${player.name} connected ${now} border posts: ${phaseVp} points for phase ${getPhaseLetter(state)}${bonus ? ` and ${bonus} for all three` : ''}.`,
+    { why: `${now} border posts connected: ${parts}${bonus ? `, ${bonus} for all three` : ''}` }
   );
 }
 
 function hasAnyDepotTileOf(state: CobGameState, cats: TileKind[]): boolean {
-  return ([1, 2, 3, 4, 5, 6] as const).some((n) =>
+  return DEPOTS.some((n) =>
     state.depots[n].tiles.some((t) => cats.includes(t.category))
   );
 }
@@ -886,13 +935,11 @@ export function useDieTakeTile(
 
   spendDieSource(next, player, dieId, source, workersCost);
   const [tile] = depot.tiles.splice(tileIdx, 1);
-  const origin =
-    dieId === 'castle_free' ? 'Castle Free Action • ' : dieId === 'white_die' ? 'White Castle • ' : '';
   addTileToStorageOrPrompt(
     next,
     player,
     tile,
-    `${origin}Depot ${depotNumber}${workersCost > 0 ? `, -${workersCost}W` : ''}`
+    `from depot ${depotNumber}${workersCost > 0 ? ` for ${count(workersCost, 'worker')}` : ''}`
   );
   return next;
 }
@@ -916,7 +963,7 @@ export function useDiePlaceTile(
 
   spendDieSource(next, player, dieId, source, match.workersNeeded);
   clearStorageSlot(player, storageIndex);
-  placeTileAndTriggerEffects(next, player, tile, hexId);
+  placeTileAndTriggerEffects(next, player, tile, hexId, match.workersNeeded);
   return next;
 }
 
@@ -924,7 +971,7 @@ export function useDieSellGoods(
   state: CobGameState,
   playerId: string,
   dieId: string,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6
+  colorIndex: GoodsColor
 ): CobGameState {
   const source = getDieSource(state, playerId, dieId);
   if (!source) return state;
@@ -958,7 +1005,8 @@ export function useDieTakeWorkers(
   addLog(
     next,
     'action',
-    `${player.name} took +${wGain} Workers${sGain ? ' & +1 Silverling' : ''}.`
+    `${player.name} took ${wGain} workers${sGain ? ' and 1 silver' : ''}.`,
+    { by: player.id }
   );
   gainWorkers(next, player, wGain);
   return next;
@@ -986,7 +1034,7 @@ export function buyWorkers(state: CobGameState, playerId: string): CobGameState 
   const next = clone(state);
   const player = getPlayer(next, playerId);
   player.silverlings -= 1;
-  addLog(next, 'action', `${player.name} hired 2 Workers for 1 Silverling.`);
+  addLog(next, 'action', `${player.name} bought 2 workers for 1 silver.`, { by: player.id });
   gainWorkers(next, player, 2);
   return next;
 }
@@ -1035,9 +1083,10 @@ export function takeShield(
   addLog(
     next,
     'action',
-    `${player.name} spent both dice to take the ${SHIELD_META[shield.kind].name} Shield from Depot ${depotNumber}${
-      replaced ? `, replacing ${SHIELD_META[replaced.kind].name}` : ''
-    }.`
+    `${player.name} used both dice${cost ? ` and ${count(cost, 'worker')}` : ''} to take the ${SHIELD_META[shield.kind].name} shield from depot ${depotNumber}${
+      replaced ? `, in place of ${SHIELD_META[replaced.kind].name}` : ''
+    }.`,
+    { by: player.id }
   );
   syncCopiedKnowledge(next);
   if (shield.kind === 6) queuePending(next, { type: 'shield_choose_player', playerId });
@@ -1071,7 +1120,7 @@ export function chooseShieldPlayer(
   if (target) {
     const player = getPlayer(next, playerId);
     player.shieldCopyPlayerId = target.id;
-    addLog(next, 'bonus', `${player.name} now ${player.name === 'You' ? 'share' : 'shares'} the Knowledge tiles of ${target.name}.`);
+    addLog(next, 'bonus', `${player.name} got a share in the yellow tiles of ${target.name}.`, { by: player.id });
     syncCopiedKnowledge(next);
   }
   return next;
@@ -1107,17 +1156,12 @@ export function resolveShieldTribute(
   player.workers -= workersPaid;
   player.silverlings -= silver;
   player.shields = Object.fromEntries(keep.map((id) => [id, held[id]]));
-  const paid = [
-    silver ? `${silver} ${silver === 1 ? 'Silverling' : 'Silverlings'}` : '',
-    workersPaid ? `${workersPaid} ${workersPaid === 1 ? 'Worker' : 'Workers'}` : '',
+  const paid = [silver ? `${silver} silver` : '', workersPaid ? count(workersPaid, 'worker') : ''].filter(Boolean);
+  const done = [
+    keep.length ? `paid ${listNames(paid)} to keep ${count(keep.length, 'shield')}` : '',
+    lost.length ? `gave up the ${lost.length === 1 ? 'shield' : 'shields'} ${listNames(lost.map((id) => SHIELD_META[held[id].kind].name))}` : '',
   ].filter(Boolean);
-  addLog(
-    next,
-    'action',
-    `Shield tribute: ${player.name} paid ${paid.join(' & ') || 'nothing'}${
-      lost.length ? ` and gave up ${lost.map((id) => SHIELD_META[held[id].kind].name).join(', ')}` : ''
-    }.`
-  );
+  addLog(next, 'action', `${player.name} ${done.join(' and ')}.`, { by: player.id });
   syncCopiedKnowledge(next);
   advancePending(next);
   queueStorageTrim(next, player);
@@ -1137,7 +1181,7 @@ export function resolveStorageTrim(
   const next = clone(state);
   const player = getPlayer(next, playerId);
   player.storage.splice(storageIndex, 1);
-  addLog(next, 'action', `${player.name} discarded ${describeTile(tile)} (storage is back to 3).`);
+  addLog(next, 'action', `${player.name} gave up ${tileWords(tile)}.`, { by: player.id });
   if (player.storage.length <= 3) {
     advancePending(next);
     finishTributeIfDone(next, customRng);
@@ -1156,7 +1200,7 @@ export function resolveCrane(
   advancePending(next);
   if (buildingType !== 'skip') {
     const player = getPlayer(next, playerId);
-    addLog(next, 'bonus', `Crane: ${player.name} used the ${BUILDING_META[buildingType].name} effect.`);
+    addLog(next, 'bonus', `${player.name} used the Crane as a ${BUILDING_META[buildingType].name}.`, { by: player.id });
     triggerBuildingEffect(next, player, buildingType);
   }
   return next;
@@ -1176,8 +1220,10 @@ export function resolveGeese(
   if (!option) return state;
   const next = clone(state);
   const player = getPlayer(next, playerId);
-  player.vp += option.vp;
-  addLog(next, 'score', `Geese: ${player.name} also scored the ${ANIMAL_META[animalType].name} for +${option.vp} VP!`);
+  const kind = ANIMAL_META[animalType].name.toLowerCase();
+  award(next, player, 'animals', option.vp, `${player.name} got ${option.vp} points for the ${kind} once more, thanks to the geese.`, {
+    why: `The ${kind} once more, thanks to the geese`,
+  });
   advancePending(next);
   return next;
 }
@@ -1186,7 +1232,7 @@ export function resolveGeese(
 export function resolveShipChooseColor(
   state: CobGameState,
   playerId: string,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6 | 'skip'
+  colorIndex: GoodsColor | 'skip'
 ): CobGameState {
   if (state.pending?.type !== 'ship_choose_color' || state.pending.playerId !== playerId) return state;
   const next = clone(state);
@@ -1194,7 +1240,7 @@ export function resolveShipChooseColor(
   if (colorIndex !== 'skip') {
     let taken = 0;
     if (!canStoreGoodsColor(player, colorIndex)) return state;
-    for (const n of [1, 2, 3, 4, 5, 6] as const) {
+    for (const n of DEPOTS) {
       const depot = next.depots[n];
       const matching = depot.goods.filter((g) => g.colorIndex === colorIndex).length;
       for (let i = 0; i < matching; i++) addGoodsToPlayer(player, colorIndex);
@@ -1202,7 +1248,9 @@ export function resolveShipChooseColor(
       taken += matching;
     }
     if (taken === 0) return state;
-    addLog(next, 'bonus', `Goods Fleet Shield: ${player.name} took ${taken}× ${GOODS_META[colorIndex].name} from the Depots.`);
+    addLog(next, 'bonus', `${player.name} took ${goodsWord(colorIndex, taken)} from all depots with the Goods Fleet shield.`, {
+      by: player.id, goods: colorIndex,
+    });
   }
   advancePending(next);
   return next;
@@ -1220,7 +1268,7 @@ export function chooseStartCastle(state: CobGameState, playerId: string, hexId: 
     player.completedRegions.push(hex.regionId);
   }
   player.borderPostsConnected = 0;
-  addLog(next, 'system', `${player.name} placed the starting Castle on [${hex.dieValue}].`);
+  addLog(next, 'action', `${player.name} placed the first castle.`, { by: player.id });
   advancePending(next);
   return next;
 }
@@ -1257,11 +1305,7 @@ export function buyBlackMarketTile(
     next,
     player,
     tile,
-    source === 'black'
-      ? 'Black Market • -2 Silverlings'
-      : source === 'inn'
-      ? 'Inn • -2 Silverlings'
-      : `Open Markets • Depot ${source} • -2 Silverlings`
+    `from ${typeof source === 'number' ? `depot ${source}` : 'the Black Market'} for 2 silver`
   );
   return next;
 }
@@ -1281,14 +1325,15 @@ export function resolveStorageReplace(
   const player = getPlayer(next, playerId);
 
   if (slotIndex === 'discard_new') {
-    addLog(next, 'action', `${player.name} discarded incoming ${describeTile(pending.incomingTile)}.`);
+    addLog(next, 'action', `${player.name} had no room for ${tileWords(pending.incomingTile)} and gave it up.`, { by: player.id });
   } else if (slotIndex >= 0 && slotIndex < 3) {
     const old = player.storage[slotIndex];
     player.storage[slotIndex] = pending.incomingTile;
     addLog(
       next,
       'action',
-      `${player.name} replaced ${old ? describeTile(old) : 'empty slot'} with ${describeTile(pending.incomingTile)}.`
+      `${player.name} took ${tileWords(pending.incomingTile)} ${pending.sourceLabel}${old ? ` and gave up ${tileWords(old)}` : ''}.`,
+      { by: player.id, did: 'take', tile: pending.incomingTile }
     );
   } else {
     return state;
@@ -1298,10 +1343,18 @@ export function resolveStorageReplace(
   return next;
 }
 
+/** "2 wine and 1 honey" */
+function goodsList(goods: GoodsTile[]): string {
+  const kinds = [...new Set(goods.map((g) => g.colorIndex))];
+  return listNames(kinds.map((c) => goodsWord(c, goods.filter((g) => g.colorIndex === c).length)));
+}
+
+/** `keep` names the new kinds to take when the depot has more of them than there is room for. The rest stays there. */
 export function resolveShipChooseDepot(
   state: CobGameState,
   playerId: string,
-  depotNumber: 1 | 2 | 3 | 4 | 5 | 6 | 'done'
+  depotNumber: 1 | 2 | 3 | 4 | 5 | 6 | 'done',
+  keep: GoodsColor[] = []
 ): CobGameState {
   if (state.pending?.type !== 'ship_choose_depot' || state.pending.playerId !== playerId) {
     return state;
@@ -1322,36 +1375,26 @@ export function resolveShipChooseDepot(
   }
 
   const depot = next.depots[depotNumber];
+  const { fits, newKinds, room } = getShipLoad(player, depot.goods);
+  if (fits.length === 0) return state;
   // Official rule: take all goods that fit into your 3 color slots; any goods that don't fit stay on the depot!
-  const leftBehind = [];
-  let takenCount = 0;
-  for (const g of depot.goods) {
-    if (addGoodsToPlayer(player, g.colorIndex)) {
-      takenCount += 1;
-    } else {
-      leftBehind.push(g);
-    }
-  }
-  depot.goods = leftBehind;
-
-  if (takenCount > 0) {
-    addLog(
-      next,
-      'bonus',
-      `${player.name} loaded ${takenCount} Goods ${takenCount === 1 ? 'tile' : 'tiles'} from Depot ${depotNumber}${
-        leftBehind.length > 0 ? ` (${leftBehind.length} left on Depot — storage full)` : ''
-      }.`
-    );
-  } else if (leftBehind.length > 0) {
-    addLog(
-      next,
-      'bonus',
-      `${player.name === 'You' ? 'Your' : `${player.name}'s`} Goods storage is full — all ${leftBehind.length} ${leftBehind.length === 1 ? 'tile' : 'tiles'} remained on Depot ${depotNumber}.`
-    );
-  }
+  const mustChoose = room > 0 && newKinds.length > room;
+  if (mustChoose && (new Set(keep).size !== room || keep.some((c) => !newKinds.includes(c)))) return state;
+  const left = mustChoose ? newKinds.filter((c) => !keep.includes(c)) : room > 0 ? [] : newKinds;
+  const taken = depot.goods.filter((g) => !left.includes(g.colorIndex));
+  depot.goods = depot.goods.filter((g) => left.includes(g.colorIndex));
+  for (const g of taken) addGoodsToPlayer(player, g.colorIndex);
+  addLog(
+    next,
+    'bonus',
+    `${player.name} took ${goodsList(taken)} from depot ${depotNumber} with the ship${
+      depot.goods.length ? ` and had no room for ${goodsList(depot.goods)}` : ''
+    }.`,
+    { by: player.id, goods: taken[0].colorIndex, depot: depotNumber }
+  );
 
   if (pending.canTakeAdjacent && pending.firstDepotChosen === undefined) {
-    const adjNums = ([1, 2, 3, 4, 5, 6] as const).filter(
+    const adjNums = DEPOTS.filter(
       (n) =>
         circularDieDistance(depotNumber, n) === 1 &&
         next.depots[n].goods.some((g) => canStoreGoodsColor(player, g.colorIndex))
@@ -1397,7 +1440,7 @@ export function resolveBuildingTakeTile(
     next,
     player,
     tile,
-    `${BUILDING_META[pending.buildingType].name} Bonus`
+    `from depot ${depotNumber} with the ${BUILDING_META[pending.buildingType].name}`
   );
   return next;
 }
@@ -1435,7 +1478,7 @@ export function resolveCityHallPlace(
 export function resolveWarehouseSell(
   state: CobGameState,
   playerId: string,
-  colorIndex: 1 | 2 | 3 | 4 | 5 | 6 | 'skip'
+  colorIndex: GoodsColor | 'skip'
 ): CobGameState {
   if (
     state.pending?.type !== 'building_warehouse_sell' ||
@@ -1515,7 +1558,6 @@ function finishTributeIfDone(state: CobGameState, customRng?: () => number): voi
 }
 
 function completePhase(next: CobGameState, rng: () => number): void {
-  const phaseLetter = getPhaseLetter(next);
   for (const p of next.players) {
     const mines = Object.values(p.estateTiles).filter((t) => t.category === 'mine').length;
     if (mines > 0) {
@@ -1525,9 +1567,8 @@ function completePhase(next: CobGameState, rng: () => number): void {
       addLog(
         next,
         'bonus',
-        `End of Phase ${phaseLetter} Mines: ${p.name} earned +${silver} ${silver === 1 ? 'Silverling' : 'Silverlings'}${
-          bonusWorkers ? ` & +${bonusWorkers} Worker(s)` : ''
-        }.`
+        `${p.name} got ${silver} silver${bonusWorkers ? ` and ${count(bonusWorkers, 'worker')}` : ''} from ${count(mines, 'mine')}.`,
+        { by: p.id, auto: true }
       );
       gainWorkers(next, p, bonusWorkers);
     }
@@ -1541,7 +1582,7 @@ function completePhase(next: CobGameState, rng: () => number): void {
     addLog(
       next,
       'system',
-      `=== Phase ${getPhaseLetter(next)} Begins! Depots & Black Market restocked. ===`
+      `Phase ${getPhaseLetter(next)} begins: new tiles in every depot. Filling an area now gives ${PHASE_COMPLETION_BONUS[getPhaseLetter(next)]} extra points.`
     );
     startNewRound(next, rng);
   } else {
@@ -1624,7 +1665,7 @@ function finishGame(state: CobGameState): void {
   const scores = computeFinalScoring(state);
   scores.sort((a, b) => {
     if (b.totalVp !== a.totalVp) return b.totalVp - a.totalVp;
-    if (a.emptyEstateHexes !== b.emptyEstateHexes) return a.emptyEstateHexes - b.emptyEstateHexes;
+    if (b.emptyEstateHexes !== a.emptyEstateHexes) return b.emptyEstateHexes - a.emptyEstateHexes;
     return state.turnOrder.indexOf(b.playerId) - state.turnOrder.indexOf(a.playerId);
   });
 
@@ -1642,13 +1683,37 @@ function finishGame(state: CobGameState): void {
   state.gameOver = true;
   state.finalScores = scores;
   state.winnerIds = winners;
-  addLog(
-    state,
-    'system',
-    `Game Over! ${winners
-      .map((id) => getPlayer(state, id).name)
-      .join(' & ')} wins with ${best.totalVp} Victory Points!`
-  );
+  addLog(state, 'system', `${best.name} ${best.name === 'You' ? 'win' : 'wins'} with ${best.totalVp} points.`);
+}
+
+/** What is placed now still counts, and nothing comes after it. */
+export function isLastRound(state: CobGameState): boolean {
+  return state.phaseIndex === state.totalPhases - 1 && state.roundInPhase === 5;
+}
+
+/** The computer decides next: it is its turn, or it has a bonus to use. */
+export function isComputersMove(state: CobGameState): boolean {
+  if (state.gameOver) return false;
+  return (state.pending ? getPlayer(state, state.pending.playerId) : getActivePlayer(state)).isAi;
+}
+
+/** Hands a seat to the computer and back. `name`: somebody else plays it from now on. */
+export function setStandIn(state: CobGameState, playerId: string, on: boolean, name?: string): CobGameState {
+  const seat = state.players.find((p) => p.id === playerId);
+  if (!seat || state.gameOver || (name === undefined && (on ? seat.isAi : !seat.standIn))) return state;
+  const next = clone(state);
+  const player = getPlayer(next, playerId);
+  player.isAi = on;
+  player.standIn = on || undefined;
+  if (name === undefined) {
+    addLog(next, 'system', on ? `The computer plays for ${player.name} now.` : `${player.name} took over again.`);
+    return next;
+  }
+  const before = player.name;
+  const others = next.players.filter((p) => p !== player).map((p) => p.name);
+  player.name = distinctNames([...others, name.trim() || before]).at(-1)!;
+  if (player.name !== before) addLog(next, 'system', `${player.name} plays for ${before} now.`);
+  return next;
 }
 
 // === SMART TACTICAL AI BOT ===
@@ -1748,11 +1813,11 @@ export function runCobAiStep(
       return resolveGeese(state, p.id, best.animalType);
     }
     if (pendingType === 'ship_choose_color') {
-      const counts = ([1, 2, 3, 4, 5, 6] as const)
+      const counts = DEPOTS
         .filter((c) => canStoreGoodsColor(p, c))
         .map((c) => ({
           c,
-          n: ([1, 2, 3, 4, 5, 6] as const).reduce(
+          n: DEPOTS.reduce(
             (sum, d) => sum + state.depots[d].goods.filter((g) => g.colorIndex === c).length,
             0
           ),
@@ -1775,20 +1840,24 @@ export function runCobAiStep(
       return plans[0].exec();
     }
     if (state.pending.type === 'storage_replace') {
-      return resolveStorageReplace(state, p.id, 0);
+      const worth = (t: HexTile | null) => (t ? scoreCandidateTile(p, t, state.phaseIndex) : -Infinity);
+      const worst = [0, 1, 2].sort((a, b) => worth(p.storage[a]) - worth(p.storage[b]))[0];
+      return resolveStorageReplace(state, p.id, worth(state.pending.incomingTile) > worth(p.storage[worst]) ? worst : 'discard_new');
     }
     if (state.pending.type === 'ship_choose_depot') {
       const pending = state.pending;
-      const candidates = ([1, 2, 3, 4, 5, 6] as const).filter((n) => {
-        if (state.depots[n].goods.length === 0) return false;
-        if (pending.firstDepotChosen !== undefined) {
-          return circularDieDistance(pending.firstDepotChosen, n) === 1;
-        }
-        return true;
+      const loads = DEPOTS.flatMap((n) => {
+        if (pending.firstDepotChosen !== undefined && circularDieDistance(pending.firstDepotChosen, n) !== 1) return [];
+        const { goods } = state.depots[n];
+        const { fits, newKinds, room } = getShipLoad(p, goods);
+        const tilesOf = (c: GoodsColor) => goods.filter((g) => g.colorIndex === c).length;
+        const keep = newKinds.length > room ? [...newKinds].sort((a, b) => tilesOf(b) - tilesOf(a)).slice(0, room) : newKinds;
+        const taken = fits.filter((c) => !newKinds.includes(c) || keep.includes(c)).reduce((sum, c) => sum + tilesOf(c), 0);
+        return taken ? [{ n, keep, taken }] : [];
       });
-      if (candidates.length === 0) return resolveShipChooseDepot(state, p.id, 'done');
-      candidates.sort((a, b) => state.depots[b].goods.length - state.depots[a].goods.length);
-      return resolveShipChooseDepot(state, p.id, candidates[0]);
+      if (loads.length === 0) return resolveShipChooseDepot(state, p.id, 'done');
+      const best = loads.sort((a, b) => b.taken - a.taken)[0];
+      return resolveShipChooseDepot(state, p.id, best.n, best.keep);
     }
     if (state.pending.type === 'building_warehouse_sell') {
       if (p.goodsStorage.length === 0) return resolveWarehouseSell(state, p.id, 'skip');
@@ -1797,7 +1866,7 @@ export function runCobAiStep(
     }
     if (state.pending.type === 'building_take_tile') {
       let bestChoice: { dep: 1 | 2 | 3 | 4 | 5 | 6; tileId: string; sc: number } | null = null;
-      for (const n of [1, 2, 3, 4, 5, 6] as const) {
+      for (const n of DEPOTS) {
         for (const t of state.depots[n].tiles) {
           if (!state.pending.allowedCategories.includes(t.category)) continue;
           const sc = scoreCandidateTile(p, t, state.phaseIndex);
@@ -1823,7 +1892,7 @@ export function runCobAiStep(
         return useDiePlaceTile(state, p.id, 'castle_free', bestPlace.slotIndex, bestPlace.hexId);
       }
       let bestTake: { dep: 1 | 2 | 3 | 4 | 5 | 6; tileId: string; sc: number } | null = null;
-      for (const n of [1, 2, 3, 4, 5, 6] as const) {
+      for (const n of DEPOTS) {
         for (const t of state.depots[n].tiles) {
           const sc = scoreCandidateTile(p, t, state.phaseIndex);
           if (!bestTake || sc > bestTake.sc) bestTake = { dep: n, tileId: t.id, sc };
@@ -1877,7 +1946,7 @@ export function runCobAiStep(
     ([id, t]) => t.category === 'castle' && !active.shields?.[id]
   );
   if (freeCastle && active.silverlings > Object.keys(active.shields ?? {}).length) {
-    for (const n of [1, 2, 3, 4, 5, 6] as const) {
+    for (const n of DEPOTS) {
       const cost = getShieldWorkerCost(state, active.id, n);
       if (cost === null || cost > Math.min(1, active.workers)) continue;
       const best = [...state.depots[n].shields!].sort(
@@ -1929,7 +1998,7 @@ function planDieActions(
 
   // B. Take a tile from depot (if storage has room)
   if (active.storage.some((s) => s === null) || hasShield(active, 4)) {
-    for (const n of [1, 2, 3, 4, 5, 6] as const) {
+    for (const n of DEPOTS) {
       const wNeeded = getWorkersNeededForDie(active, dieValue, n, 'depot');
       if (wNeeded > active.workers) continue;
       for (const t of state.depots[n].tiles) {

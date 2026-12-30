@@ -18,6 +18,12 @@ html {
   text-size-adjust: 100%;
 }
 
+/* The button under a finger (src/hub/taps.ts). */
+[data-pressed] {
+  translate: 0 2px;
+  filter: brightness(1.2);
+}
+
 @media (hover: none) and (pointer: coarse) {
   html,
   body {
@@ -74,14 +80,6 @@ html {
     min-height: 40px;
   }
 
-  /* Sticky :hover after a tap should not leave shared cards lifted. */
-  .hub-game-card:hover {
-    transform: none;
-  }
-
-  .hub-game-card:hover .hub-card-media img {
-    transform: none;
-  }
 }
 
 /* --------------------------------------------------------------------------

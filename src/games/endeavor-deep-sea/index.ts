@@ -2,23 +2,21 @@ import React from 'react';
 import { Compass } from 'lucide-react';
 import type { GameModule } from '../../hub/types';
 
-const EndeavorDeepSeaApp = React.lazy(() =>
-  import('./EndeavorApp').then((m) => ({ default: m.EndeavorDeepSeaApp }))
-);
+const EndeavorDeepSeaApp = React.lazy(() => import('./EndeavorApp').then((m) => ({ default: m.EndeavorDeepSeaApp })));
 
 export const endeavorDeepSeaModule: GameModule = {
   id: 'endeavor-deep-sea',
   name: 'Endeavor: Deep Sea',
   shortBadge: 'DEEP SEA',
-  category: 'OCEAN EXPLORATION',
+  category: 'Exploration',
   genreGroup: 'euro',
   coverImage: '/assets/hub/cover-endeavor-deep-sea.webp',
-  architectureSummary: 'Modular Ocean Discovery + Specialist Engine + 1–4P Competitive / Co-op / Solo & LAN',
-  playersLabel: '1–4 Players · LAN / Co-op / Solo / AI',
+  architectureSummary: 'An ocean that grows with every discovery, a crew of specialists, journals, and ten missions.',
+  playersLabel: '1–4 players',
   description:
-    'Lead a marine research institute across 10 official Missions. Recruit & promote Specialists, pilot submersibles into abyssal zones, publish Journals, and build positive Ocean Impact.',
-  features: ['10 Official Missions', 'Competitive, Co-op & Solo', 'Official Retail TTS Art', '1–4P LAN & AI'],
-  ctaLabel: 'Launch Deep Sea Expedition',
+    'You lead a team of ocean researchers. Hire a crew, sail your submarines to places nobody has seen, and protect what you find. The most points win, or you reach the goals together.',
+  features: ['Ten missions, and a different ocean every time', 'Your crew grows and gets better', 'Against each other or as one team', 'Online, on one device, or against the computer'],
+  ctaLabel: 'Play Endeavor: Deep Sea',
   turnLabel: 'Round',
   playersSeparator: ' · ',
   maxPlayers: 4,

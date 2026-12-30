@@ -33,7 +33,7 @@ Whenever combat, direct damage, a siege, a duel, an area ravage, or a major scor
 
 ### Mandatory Settings Toggle (`Cutscenes: ON / OFF`)
 - Every game that displays combat, damage, or scoring cutscene pop-ups MUST expose a persistent **`Cutscenes: ON / OFF`** toggle inside `<GameMenu />` using `useCutscenesPreference(gameId)` from `src/hub/useTabletopPreferences.ts`.
-- Default: **`ON`** (respecting `prefers-reduced-motion: reduce` automatically).
+- Default: **`ON`**, also with `prefers-reduced-motion: reduce`: a scene tells a result, so it stands still there but it is never left out.
 - When **`OFF`**:
   - Skip non-blocking cutscene/spotlight pop-ups and dice/impact fanfare delays.
   - Still **always** show required player-agency choice prompts (e.g., choosing a Combat Card, allocating Hunt Damage, choosing an optional Power target)—never silently auto-resolve decisions!
@@ -75,6 +75,8 @@ Every BoardGameHub game should be comfortably playable from the keyboard to redu
 ### Always Reuse `src/hub/CombatCutsceneShell.tsx`
 Instead of writing bespoke modal CSS or Peek Board bars for each game, import directly from `src/hub/CombatCutsceneShell.tsx`:
 - **`CombatCutsceneModal`**: Renders side-by-side Attacker vs. Defender artwork/miniatures, HP bars, status stamps (`DESTROYED`, `VICTORIOUS`, `SHIELD`), optional custom children (e.g. `RollingCustomDie` tray or clash notes), mandatory **`Peek Board` (`P`)** floating top pill bar, **`Turn Combat Cutscenes Off`** quick link, and `Enter`/`Esc` keyboard handlers.
+- **The result comes after the dice**: `CombatCutsceneModal` hides stamps, health bars and texts that tell the result while hub dice inside it still roll. A game that reads its dice one after another passes `rolling` until it is done, and children that tell the result are a function of `rolling`. Nothing outside the scene (score, board, log line) may give the result away earlier.
+- **The clock starts with the result**: a scene closes by itself 2 seconds after the last die, later when there is more to read (`readingMs`). Hand-made scenes use `useAutoCloseCutscene(rolling ? null : id, onClose, readingMs(text))`. Never shorten a roll or a reveal to make a scene fit.
 - **`HotkeysGuideModal`**: Renders the standardized `?` Keyboard Controls modal (`shortcuts: HotkeySpec[]`).
 - **Automatic `createPortal(..., document.body)`**: Both modals portal directly to `document.body` so `position: fixed` overlays never shrink flex/grid board containers or get trapped by parent `transform`/`backdrop-filter` containing blocks.
 

@@ -1,543 +1,327 @@
-import React from 'react';
-import { Info, RotateCcw, RotateCw } from 'lucide-react';
-import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Coffee, Info, RotateCcw, RotateCw, ShoppingBag } from 'lucide-react';
+import { RollingCustomDie } from '../../../hub/RollingDie';
 import {
-  BOARD_ART,
-  CASTLE_TOWER_ART,
-  FACTION_CARD_ART,
-  FACTION_FIG_ART,
-  MADNESS_CHIP_ART,
-  REGION_ART,
-  SHIELD_ART,
-  STARTING_BATTLE_ART,
-  TEA_CLOTH_BOARD_ART,
-  WONDER_FIG_ART,
-  WONDERLAND_MAP_CANVAS_ART,
+  CASTLE_TOWER_ART, FACTION_FIG_ART, MADNESS_CHIP_ART, MADNESS_SHARD_ART, REGION_ART, SHARD_FACES, SHIELD_ART, STARTING_BATTLE_ART, TEA_CLOTH_BOARD_ART,
+  WONDER_FIG_ART, WONDERLAND_MAP_CANVAS_ART,
 } from '../assets';
-import {
-  FACTION_COLOR,
-  FACTION_NAME,
-  FORGE_SPACES,
-  REGION_NAME,
-  REGION_ORDER,
-  rewardLabel,
-  wonderById,
-} from '../data';
-import { breakdown, crossesHead, moveDir, unitsInRegion } from '../engine';
-import type { Action, Chip, FactionId, RegionId, TeaCard, WonderState } from '../types';
-import { ChipToken, TeaPlateCard, type ZoomItem } from '../WonderlandVisuals';
-import { ringPlateStyle, ringStandeeStyle, spot, type BattleFx } from '../viewHelpers';
+import { count, FACTION_COLOR, FORGE_SPACES, REGION_NAME, REGION_SHORT, REGION_TEXT, wonderById } from '../data';
+import { canVisitHead, hazardCost, moveDir, pastHead, unitsInRegion } from '../engine';
+import { gainText, valueOf, who } from '../tell';
+import type { Player, RegionId, WonderState } from '../types';
+import type { HelpTarget } from '../WonderlandHelpCard';
+import { ChipToken, Cup, Pawn } from '../WonderlandVisuals';
+import { cellStyle, HIGH_RING, isWar, standStyle, warOrder, WIDE_RING } from '../viewHelpers';
 
-export function TeaTable({
-  game,
-  picked,
-  locked,
-  isPhone,
-  setupAnim,
-  onPick,
-  onZoom,
-}: {
+const colorOf = (player: Player): React.CSSProperties => ({ '--fc': FACTION_COLOR[player.faction] } as React.CSSProperties);
+
+// ---- The tea party ----
+
+/** For each cup that a leader passes: slow enough to go with the eye. */
+const WALK_MS = 350;
+
+/** The next place on the way. -1 is the Head of the table, where everybody stops. */
+function nextPlace(from: number, to: number, dir: 1 | -1, places: number): number {
+  if (from === to) return from;
+  if (from < 0) return dir === 1 ? 0 : places - 1;
+  const next = from + dir;
+  return next >= places ? -1 : next;
+}
+
+/** Leaders walk from cup to cup. A page that has just been opened shows where they are. */
+export function useWalk(game: WonderState): { at: readonly number[]; walking: boolean } {
+  const party = `${game.seed}-${game.round}`;
+  const [shown, setShown] = useState({ party, at: game.players.map(({ pos }) => pos) });
+  const fresh = shown.party === party ? shown.at : game.players.map(({ pos }) => pos);
+  if (shown.party !== party) setShown({ party, at: fresh });
+  const target = game.players.map(({ pos }) => pos).join();
+  const walking = fresh.join() !== target;
+  const due = useRef(0);
+  useEffect(() => {
+    if (!walking) {
+      due.current = 0;
+      return;
+    }
+    const step = (n: number) => setShown({
+      party, at: game.players.map((player, i) => {
+        let place = fresh[i];
+        for (let k = 0; k < n && place !== player.pos; k += 1) place = nextPlace(place, player.pos, moveDir(player.faction), game.plates.length);
+        return place;
+      }),
+    });
+    // Nobody sees a page in the background, and its clock hardly runs.
+    if (document.hidden) return step(game.plates.length + 1);
+    due.current = (due.current || performance.now()) + WALK_MS;
+    const timer = window.setTimeout(() => {
+      // A slow device takes longer steps, so that it is not behind everybody else.
+      const missed = Math.max(0, Math.floor((performance.now() - due.current) / WALK_MS));
+      due.current += missed * WALK_MS;
+      step(1 + missed);
+    }, Math.max(0, due.current - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [walking, fresh.join(), target, party]);
+  return { at: fresh, walking };
+}
+
+export interface ShardRoll { id: number; seat: number; n: number; inAir: boolean }
+
+export const TeaTable: React.FC<{
   game: WonderState;
-  picked: number | null;
-  locked: boolean;
-  isPhone: boolean;
-  setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
-  onPick: (index: number) => void;
-  onZoom: (item: ZoomItem) => void;
-}) {
+  you: number | null;
+  /** This device chooses a cup now. */
+  choosing: boolean;
+  picked: number | 'head' | null;
+  wide: boolean;
+  shortWords?: boolean;
+  at: readonly number[];
+  roll: ShardRoll | null;
+  className: string;
+  onPick: (place: number | 'head') => void;
+  onHelp: (target: HelpTarget) => void;
+}> = ({ game, you, choosing, picked, wide, shortWords = false, at, roll, className, onPick, onHelp }) => {
+  const ring = wide ? WIDE_RING : HIGH_RING;
   const active = game.players[game.active];
-  const isPoisonPending = game.pending?.kind === 'poison';
-  const canPickPlate = !locked && ((game.phase === 'tea' && !game.pending) || isPoisonPending);
-  const ccw = active ? moveDir(active.faction) === -1 : false;
-
+  const poisoning = game.pending?.kind === 'poison';
+  // The cup stays where it is until the leader has come to it.
+  const shownPlates = useRef(game.plates);
+  const plates = game.plates.map((plate, i) => (
+    !plate.card && game.players.some((player) => !player.ventured && player.pos === i && at[player.id] !== i) ? shownPlates.current[i] ?? plate : plate
+  ));
+  useEffect(() => { shownPlates.current = plates; });
+  const atHead = game.players.filter((player) => !player.ventured && at[player.id] < 0);
+  const toHead = choosing && canVisitHead(game);
+  const roller = roll && who(game.players[roll.seat], you);
   return (
-    <div className={`ww-table ww-tea-stage ${setupAnim ? setupAnim.waveClass('tea', 'slide') : ''}`}>
-      <div className="ww-tea-backdrop" aria-hidden="true">
-        <img src={TEA_CLOTH_BOARD_ART} alt="" />
-        <div className="ww-tea-scrim" />
-      </div>
-
-      <div className="ww-head-badge" title="Crossing the Head refills empty cups and rolls the Shard Die">
-        <span>{isPhone ? 'Head' : 'Head of Table'}</span>
-      </div>
-
-      {active ? (
-        <div
-          className="ww-dir-badge"
-          style={{ borderColor: FACTION_COLOR[active.faction] }}
-          title={ccw ? 'Alice walks counter-clockwise' : 'Walks clockwise around the Tea Party table'}
-        >
-          {ccw ? <RotateCcw size={13} /> : <RotateCw size={13} />}
-          <span>
-            {isPhone ? '' : `${FACTION_NAME[active.faction]} · `}
-            {ccw ? 'Counter-Clockwise' : 'Clockwise'}
-          </span>
+    <section className={`ww-tea ${wide ? 'is-wide' : ''} ${className}`} aria-label="The tea table" style={{ '--cols': ring.cols, '--rows': ring.rows } as React.CSSProperties}>
+      <img className="ww-cloth" src={TEA_CLOTH_BOARD_ART} alt="" />
+      <div className="ww-ring">
+        <button type="button" className="ww-head" style={cellStyle(ring.head)} data-reach={toHead || undefined} aria-pressed={picked === 'head'} aria-label="Head of the table: new cups, and 1 to 3 shards" onClick={() => (toHead ? onPick('head') : onHelp({ kind: 'rules', part: 'tea' }))}>
+          <span className="ww-sign"><img src={MADNESS_SHARD_ART} alt="" /><b>1–3</b></span>
+          {wide ? 'Head of the table' : 'Head'}
+        </button>
+        {plates.map((plate, i) => (
+          <Cup
+            key={`${i}-${plate.card?.id ?? ''}`} plate={plate} round={game.round} wide={wide && !shortWords} style={cellStyle(ring.cups[i])} late={i}
+            reach={!choosing || !plate.card || (poisoning && plate.poison) ? null : poisoning || !pastHead(game, active, i) ? 'now' : 'past'}
+            poisoning={poisoning} chosen={picked === i} onTap={() => (choosing && !(poisoning && plate.poison) ? onPick(i) : onHelp({ kind: 'cup', plate: i }))}
+          />
+        ))}
+        <div className="ww-tray" style={cellStyle(ring.tray)}>
+          <Coffee aria-hidden="true" />
+          <span>{game.tray.length ? `${game.tray.length} more` : 'no more cups'}</span>
         </div>
-      ) : null}
-
-      <div className="ww-plates">
-        {game.plates.map((plate, index) => {
-          const crosses =
-            !!active &&
-            !!plate.card &&
-            crossesHead(active.pos, index, moveDir(active.faction), game.plates.length);
-          const isLegal = canPickPlate && Boolean(plate.card) && (!isPoisonPending || !plate.poison);
+        <div className="ww-center">
+          {roll && roller ? (
+            <div className="ww-roll" role="status">
+              <RollingCustomDie value={String(roll.n) as '1' | '2' | '3'} allFaces={['1', '2', '3']} faceImages={SHARD_FACES} rollKey={roll.id} durationMs={1000} size={wide ? 84 : 62} />
+              <strong>{roll.inAir ? `${roller.name} ${roller.me ? 'roll' : 'rolls'} for shards` : `${count(roll.n, 'shard')}: minus ${count(roll.n, 'point')}`}</strong>
+            </div>
+          ) : (
+            <>
+              <p className="ww-way" style={colorOf(active)}>
+                {moveDir(active.faction) === -1 ? <RotateCcw aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
+                <span>{active.id === you ? 'You walk' : `${active.name} walks`} this way</span>
+              </p>
+              <h2>Wonderlandians</h2>
+              {wide && <small>A cup with a dark card brings you one of them.</small>}
+              <div className="ww-offer">
+                {game.market.map((raw) => {
+                  const wonder = wonderById(raw.id) ?? raw;
+                  return (
+                    <button key={wonder.id} type="button" onClick={() => onHelp({ kind: 'wonder', id: wonder.id })} aria-label={`${wonder.name}, strength ${wonder.strength}. ${wonder.blurb}`}>
+                      <img src={WONDER_FIG_ART[wonder.id]} alt="" />
+                      <b>{wonder.strength}</b>
+                      <span>{wonder.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+        {game.players.map((player) => {
+          const first = atHead.indexOf(player);
+          const shift = first < 0 ? 0 : (first - (atHead.length - 1) / 2) * Math.min(wide ? 0.24 : 0.36, 1.1 / atHead.length);
           return (
-            <TeaPlateCard
-              key={index}
-              card={plate.card}
-              round={game.round}
-              poison={plate.poison}
-              picked={picked === index}
-              crosses={crosses}
-              locked={!isLegal}
-              legal={isLegal}
-              poisonMode={isPoisonPending}
-              style={isPhone ? ringPlateStyle(index) : spot(index, game.plates.length)}
-              tapInspect={isPhone}
-              onPick={() => plate.card && onPick(index)}
-              onZoom={onZoom}
-            />
+            <div key={player.id} className="ww-stand" data-active={(player.id === game.active && !isWar(game)) || undefined} data-head={at[player.id] < 0 || undefined} data-gone={player.ventured || undefined} style={{ ...standStyle(ring, at[player.id], shift), ...colorOf(player) }}>
+              <img src={FACTION_FIG_ART[player.faction]} alt={player.ventured ? '' : player.name} title={player.name} data-glide-spot={`leader-${player.id}`} />
+            </div>
           );
         })}
       </div>
-
-      {game.players.map((player, index) => {
-        const atHead = player.pos < 0;
-        const posStyle = isPhone
-          ? atHead
-            ? { left: `${29 + index * 10.5}%`, top: '58%' }
-            : ringStandeeStyle(player.pos)
-          : atHead
-          ? { left: `${40 + index * 6.5}%`, top: '49%' }
-          : spot(player.pos, game.plates.length);
-        const offsetX = atHead ? 0 : (index - 1.5) * 9;
-        return (
-          <div
-            key={player.id}
-            className={`ww-standee${atHead ? ' is-at-head' : ''}${player.id === game.active ? ' is-active' : ''}`}
-            style={{
-              ...posStyle,
-              marginLeft: `${offsetX}px`,
-              '--fc': FACTION_COLOR[player.faction],
-            } as React.CSSProperties}
-            title={`${player.name} (${FACTION_NAME[player.faction]})`}
-          >
-            <img src={FACTION_FIG_ART[player.faction]} alt={player.name} />
-          </div>
-        );
-      })}
-    </div>
+    </section>
   );
-}
+};
 
-export function WarTable({
-  game,
-  battleFx,
-  onInspectChip,
-  onInspectRegion,
-}: {
-  game: WonderState;
-  battleFx: BattleFx | null;
-  onInspectChip: (chip: Chip, ownerFaction?: FactionId) => void;
-  onInspectRegion: (region: RegionId) => void;
-}) {
-  const battle = game.battle;
-  const region = battle?.region ?? game.token;
-  const tile = region ? game.tiles[region] : null;
-  const regionBg = region ? REGION_ART[region] : BOARD_ART;
+// ---- The war ----
 
+/** Everybody sees their own row first. The order around the table stays the same. */
+const fromMe = (seats: readonly number[], me: number | null): number[] => {
+  const at = me === null ? -1 : seats.indexOf(me);
+  return at < 0 ? [...seats] : [...seats.slice(at), ...seats.slice(0, at)];
+};
+
+const Fighter: React.FC<{ game: WonderState; player: Player; you: number | null; told: boolean; onHelp: (target: HelpTarget) => void }> = ({ game, player, you, told, onHelp }) => {
+  const battle = game.battle!;
+  const { id, faction } = player;
+  const out = battle.busted.includes(id);
+  const stopped = battle.halted.includes(id);
+  const over = battle.done;
+  const strength = battle.strength[id] ?? 0;
+  const units = unitsInRegion(player, battle.region);
+  const { pending } = game;
+  const asked = (pending?.kind === 'shield' || pending?.kind === 'soldier') && pending.seat === id ? pending.chip : null;
+  const now = !over && (pending ? pending.seat === id : battle.opening ? battle.queue[0]?.seat === id : battle.pulse === id && game.phase === 'battle');
+  const result = game.phase === 'report' || game.phase === 'forge' ? game.report?.rows.find((row) => row.seat === id) : undefined;
+  const start = battle.start?.[id];
+  /** Madness does not stay in the row: it goes to the sign that says what the next one costs. */
+  const lastMadness = player.madnessTrack[player.madnessTrack.length - 1];
+  const figures = player.wonders.filter(({ region }) => region === battle.region);
+  const state = out ? 'out' : told && result ? 'done' : now ? 'now' : stopped ? 'stopped' : 'in';
+  const text = told && result ? gainText(result)
+    : out ? 'out of this battle'
+    : `${now ? (battle.opening ? 'first chip' : id === you ? 'draw or stop' : 'choosing') : stopped ? 'stopped' : 'still in'}, ${count(units, 'unit')}`;
   return (
-    <div className="ww-table ww-war-stage">
-      <div className="ww-war-bg" aria-hidden="true">
-        <img src={regionBg} alt="" />
-        <div className="ww-war-scrim" />
-      </div>
-
-      <div className="ww-war">
-        <div className="ww-war-head">
-          <div>
-            <p className="ww-kicker">
-              {battle ? `War Battle in ${REGION_NAME[battle.region]}` : 'Preparing Next Battle'}
-            </p>
-            <div className="ww-war-title-row">
-              <h2 className="ww-region-name">{region ? REGION_NAME[region] : 'War Phase'}</h2>
-              {region ? (
-                <button
-                  type="button"
-                  className="ww-btn ww-btn-sm"
-                  onClick={() => onInspectRegion(region)}
-                  aria-label={`Inspect ${REGION_NAME[region]}`}
-                >
-                  <Info size={13} /> Region Info
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="ww-war-head-right">
-            {battleFx ? (
-              <div className={`ww-draw-callout is-${battleFx.tone}`} role="status">
-                {battleFx.label}
-              </div>
-            ) : null}
-
-            {tile ? (
-              <div className="ww-tile-badge" title="Region VP by Round (I / II / III)">
-                {tile.map((value, index) => (
-                  <span key={index} className={index === game.round - 1 ? 'is-now' : ''}>
-                    <small>{index === 0 ? 'I' : index === 1 ? 'II' : 'III'}</small>
-                    <b>{value}</b>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {battle ? (
-          <>
-            <div className="ww-track" aria-label="Battle track">
-              {Array.from({ length: 26 }, (_, strength) => {
-                const here = battle.participants.filter((seat) => (battle.strength[seat] ?? 0) === strength);
-                const isForge = FORGE_SPACES.includes(strength);
-                return (
-                  <div key={strength} className={isForge ? 'ww-cell is-forge' : 'ww-cell'}>
-                    <span className="ww-cell-num">{strength}</span>
-                    {isForge ? <span className="ww-forge-dot" title="Forge space">⚒</span> : null}
-                    <span className="ww-dots">
-                      {here.map((seat) => {
-                        const f = game.players[seat]?.faction ?? 'alice';
-                        return (
-                          <img
-                            key={seat}
-                            src={FACTION_FIG_ART[f]}
-                            alt={game.players[seat]?.name ?? ''}
-                            className="ww-track-fig"
-                            style={{ borderColor: FACTION_COLOR[f] }}
-                            title={`${game.players[seat]?.name}: ${strength}`}
-                          />
-                        );
-                      })}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="ww-fighters">
-              {battle.participants.map((seat) => {
-                const player = game.players[seat];
-                if (!player) return null;
-                const busted = battle.busted.includes(seat);
-                const halted = battle.halted.includes(seat);
-                const isActiveDrawer = battle.pulse === seat && !busted && !halted;
-                const isJustBusted = battleFx?.bustSeat === seat;
-                const status = busted ? 'BUST' : halted ? 'HALTED' : isActiveDrawer ? 'DRAWING' : 'READY';
-                return (
-                  <div
-                    key={seat}
-                    className={[
-                      'ww-fighter',
-                      busted ? 'is-bust' : halted ? 'is-halt' : '',
-                      isActiveDrawer ? 'is-pulse-turn' : '',
-                      isJustBusted ? 'is-just-busted' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    style={{ '--fc': FACTION_COLOR[player.faction] } as React.CSSProperties}
-                  >
-                    <div className="ww-fighter-id">
-                      <img src={FACTION_FIG_ART[player.faction]} alt={player.name} className="ww-fighter-fig" />
-                      <div>
-                        <strong style={{ color: FACTION_COLOR[player.faction] }}>{player.name}</strong>
-                        <span className={`ww-status-pill is-${status.toLowerCase()}`}>{status}</span>
-                      </div>
-                    </div>
-
-                    <div className="ww-fighter-str">
-                      <b>{battle.strength[seat] ?? 0}</b>
-                      <small>STR</small>
-                    </div>
-
-                    <div className="ww-fighter-meta">
-                      <span className="ww-mad-meter" title="Madness Track (4 = Bust)">
-                        <img src={MADNESS_CHIP_ART[1]} alt="Madness" />
-                        <span>{player.madnessTrack.length}/4</span>
-                      </span>
-                      <span className="ww-shield-pill" title={`Shield ${player.shield}`}>
-                        <img src={SHIELD_ART[player.shield]} alt={player.shield} />
-                      </span>
-                    </div>
-
-                    <div className="ww-fighter-chips">
-                      {player.active.length === 0 ? (
-                        <span className="ww-sub">No active chips drawn yet</span>
-                      ) : (
-                        player.active.map((chip) => (
-                          <ChipToken
-                            key={chip.id}
-                            chip={chip}
-                            players={game.players}
-                            fallbackFaction={player.faction}
-                            size="md"
-                            className={battleFx?.chipId === chip.id ? 'is-just-drawn' : ''}
-                            onClick={() => onInspectChip(chip, player.faction)}
-                          />
-                        ))
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-export function RegionStrip({
-  game,
-  locked,
-  setupAnim,
-  onRegion,
-  onInspectRegion,
-}: {
-  game: WonderState;
-  locked: boolean;
-  setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
-  onRegion: (region: RegionId) => void;
-  onInspectRegion: (region: RegionId) => void;
-}) {
-  const choosing =
-    game.pending?.kind === 'supporters' ||
-    game.pending?.kind === 'figure' ||
-    game.pending?.kind === 'castle' ||
-    (game.phase === 'venture' && !game.pending);
-
-  const targetActionTag =
-    game.pending?.kind === 'supporters'
-      ? 'Deploy Supporters'
-      : game.pending?.kind === 'figure'
-        ? 'Place Wonder'
-        : game.pending?.kind === 'castle'
-          ? 'Build Castle'
-          : game.phase === 'venture' && !game.pending
-            ? 'Deploy Leader'
-            : null;
-
-  return (
-    <div
-      className="ww-regions ww-map-cloth-frame"
-      style={{ backgroundImage: `url(${WONDERLAND_MAP_CANVAS_ART})` }}
-    >
-      {REGION_ORDER.map((region, regionIdx) => {
-        const quiet = game.closed === region;
-        const tile = game.tiles[region];
-        const castleSeat = game.pending?.kind === 'castle' ? game.pending.seat : null;
-        const castleBlocked =
-          castleSeat != null &&
-          (game.players[castleSeat]?.castles.includes(region) ||
-            (game.players[castleSeat]?.castles.length ?? 0) >= 5);
-        const isCurrent = game.battle?.region === region || game.token === region;
-        const clickable = choosing && !quiet && !castleBlocked && !locked;
-
-        return (
-          <div
-            key={region}
-            className={`ww-region-cell ${setupAnim ? setupAnim.waveClass('regions', 'drop') : ''}`}
-            style={setupAnim?.itemStyle('regions', regionIdx, 85)}
-          >
-            <button
-              type="button"
-              className={[
-                'ww-region',
-                quiet ? 'is-quiet' : '',
-                isCurrent ? 'is-now' : '',
-                clickable ? 'is-target' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              disabled={!clickable}
-              onClick={() => onRegion(region)}
-            >
-              <div className="ww-region-art">
-                <img src={REGION_ART[region]} alt={REGION_NAME[region]} loading="lazy" />
-                <div className="ww-region-scrim" />
-                {game.token === region ? (
-                  <img
-                    src={STARTING_BATTLE_ART}
-                    alt="Starting Battle"
-                    className="ww-start-sword"
-                    title="Starting Battle Region"
-                  />
-                ) : null}
-                {clickable && targetActionTag ? (
-                  <span className="ww-region-cta-pill">{targetActionTag}</span>
-                ) : null}
-                {tile && !quiet ? (
-                  <span className="ww-region-vp" title="VP for Rounds I / II / III">
-                    {tile.map((v, i) => (
-                      <b key={i} className={i === game.round - 1 ? 'is-cur' : ''}>
-                        {v}
-                      </b>
-                    ))}
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="ww-region-body">
-                <strong>{REGION_NAME[region]}</strong>
-                {quiet ? (
-                  <span className="ww-region-quiet">Quiet (&lt;5P)</span>
-                ) : (
-                  <div className="ww-region-presence">
-                    {game.players.map((player) => {
-                      const units = unitsInRegion(player, region);
-                      const castle = player.castles.includes(region);
-                      const hasLeader = player.leaderRegion === region;
-                      const wondersHere = player.wonders.filter((w) => w.region === region);
-                      if (!units && !castle && !hasLeader && wondersHere.length === 0) return null;
-                      return (
-                        <span
-                          key={player.id}
-                          className="ww-presence-pill"
-                          style={{ borderColor: FACTION_COLOR[player.faction] }}
-                          title={`${player.name}: ${units} total units${hasLeader ? ', Leader' : ''}${castle ? ', Castle' : ''}`}
-                        >
-                          {hasLeader ? (
-                            <img src={FACTION_FIG_ART[player.faction]} alt="Leader" className="ww-p-fig" />
-                          ) : (
-                            <i className="ww-p-dot" style={{ background: FACTION_COLOR[player.faction] }} />
-                          )}
-                          <span>{units}</span>
-                          {castle ? (
-                            <img
-                              src={CASTLE_TOWER_ART}
-                              alt="Castle"
-                              className="ww-p-castle ww-inline-tok"
-                            />
-                          ) : null}
-                          {wondersHere.map((w) => (
-                            <img
-                              key={w.id}
-                              src={WONDER_FIG_ART[w.id]}
-                              alt={w.id}
-                              className="ww-p-fig"
-                              title={wonderById(w.id)?.name}
-                            />
-                          ))}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="ww-region-info-btn"
-              aria-label={`Inspect ${REGION_NAME[region]} details`}
-              title={`Inspect ${REGION_NAME[region]}`}
-              onClick={() => onInspectRegion(region)}
-            >
-              <Info size={12} />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export function TeaConfirm({
-  card,
-  hatter,
-  refill,
-  setRefill,
-  isPhone,
-  onTake,
-}: {
-  card: TeaCard;
-  hatter: boolean;
-  refill: boolean;
-  setRefill: (value: boolean) => void;
-  isPhone: boolean;
-  onTake: (action: Extract<Action, { type: 'take' | 'hatter' }>) => void;
-}) {
-  const halves: Array<0 | 1 | undefined> = card.choice ? [0, 1] : [undefined];
-  const corrupts: Array<boolean | undefined> = card.corrupt ? [true, false] : [undefined];
-  return (
-    <>
-      {hatter ? (
-        <label className="ww-check">
-          <input type="checkbox" checked={refill} onChange={(event) => setRefill(event.target.checked)} />
-          Hatter Power: Refill &amp; take free
-        </label>
-      ) : null}
-      {halves.flatMap((half) =>
-        corrupts.map((corrupt) => {
-          const label = [
-            half != null && isPhone && card.choice
-              ? card.choice[half].map(rewardLabel).join(' + ')
-              : half == null ? 'Draft This Cup' : half === 0 ? 'Take First Choice' : 'Take Second Choice',
-            corrupt == null ? '' : corrupt ? '+ Roll Shards' : '(No Shards)',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          return (
-            <button
-              key={`${half ?? 'x'}-${String(corrupt)}`}
-              type="button"
-              className="ww-go ww-battle-btn"
-              onClick={() => onTake({ type: refill && hatter ? 'hatter' : 'take', plate: 0, half, corrupt })}
-            >
-              {label}
-            </button>
-          );
-        })
-      )}
-    </>
-  );
-}
-
-export function ScoreSheet({ game, onAgain }: { game: WonderState; onAgain: () => void }) {
-  return (
-    <div className="ww-score ww-card">
-      <h2>Final Scores — Ruler of Wonderland</h2>
-      <div className="ww-score-rows">
-        {game.ranking.map((row, index) => {
-          const player = game.players[row.seat];
-          const score = breakdown(game, row.seat);
-          if (!player) return null;
-          return (
-            <article key={row.seat} className={index === 0 ? 'is-winner' : ''}>
-              <div className="ww-score-who">
-                <img src={FACTION_CARD_ART[player.faction]} alt={FACTION_NAME[player.faction]} />
-                <div>
-                  <strong>
-                    #{index + 1} {player.name}
-                  </strong>
-                  <small>{FACTION_NAME[player.faction]}</small>
-                </div>
-              </div>
-              <span>{score.vp} battles</span>
-              <span>
-                {score.castles} × {score.castleValue} castles
-              </span>
-              <span>{score.quests} quests</span>
-              <span className="is-neg">−{score.shards} shards</span>
-              <b className="ww-score-total">{score.total} VP</b>
-            </article>
-          );
-        })}
-      </div>
-      <button type="button" className="ww-go" onClick={onAgain}>
-        Play Again
+    <article className="ww-fighter" data-state={state} data-won={(told && game.report?.winner === id && Boolean(result)) || undefined} style={colorOf(player)}>
+      <button type="button" className="ww-fighter-who" onClick={() => onHelp({ kind: 'player', seat: id })} aria-label={`${who(player, you).name}: ${text}`}>
+        <img src={FACTION_FIG_ART[faction]} alt="" data-glide-spot={`leader-${id}`} />
+        <span>
+          <strong>{who(player, you).name}</strong>
+          <small key={text}>{text}</small>
+        </span>
       </button>
-    </div>
+      {!out && !over && (() => {
+        const hasMadness = player.bag.some((chip) => chip.kind === 'madness');
+        const hasPoison = player.bag.some((chip) => chip.kind === 'poison');
+        const cost = hazardCost(player, { kind: 'madness', madness: 1 });
+        const title = hasMadness
+          ? `The next Madness chip costs ${count(cost, 'unit')}`
+          : hasPoison ? 'No Madness is left in the bag. Poison costs 1 unit.' : 'No Madness is left in the bag';
+        return (
+          <span className="ww-danger" data-none={!hasMadness || undefined} title={title} aria-label={title}>
+            <img src={MADNESS_CHIP_ART[1]} alt="" data-glide={lastMadness && `chip-${lastMadness.id}`} data-glide-from={`bag-${id}`} />
+            <b>{hasMadness ? `−${cost}` : '–'}</b>
+          </span>
+        );
+      })()}
+      {!out && !over && <img className="ww-shield" src={SHIELD_ART[player.shield]} alt={player.shield === 'ready' ? 'Shield ready' : 'Shield used'} title={player.shield === 'ready' ? 'The shield can block one Madness' : 'The shield is used in this battle'} />}
+      <b className="ww-strength" key={strength} aria-label={`Strength ${strength}`}>{out ? '–' : strength}</b>
+      <div className="ww-fighter-chips">
+        {start && !out && (
+          <>
+            {start.leader > 0 && <span className="ww-part">Leader <b>{start.leader}</b></span>}
+            {start.castle > 0 && <span className="ww-part">Castle <b>{start.castle}</b></span>}
+            {start.wonders > 0 && <span className="ww-part">{figures.length === 1 ? wonderById(figures[0].id)?.name : 'Figures'} <b>{start.wonders}</b></span>}
+          </>
+        )}
+        {player.active.map((chip) => <ChipToken key={chip.id} chip={chip} faction={faction} from={`bag-${id}`} onClick={() => onHelp({ kind: 'chip', chip, faction })} />)}
+        {asked && <ChipToken key={asked.id} chip={asked} faction={faction} from={`bag-${id}`} className="is-asked" />}
+        {out && lastMadness && <ChipToken chip={lastMadness} faction={faction} from={`bag-${id}`} onClick={() => onHelp({ kind: 'chip', chip: lastMadness, faction })} />}
+        <span className="ww-bag-sign" title={`${count(player.bag.length, 'chip')} in the bag`} data-glide-spot={`bag-${id}`}><ShoppingBag aria-hidden="true" />{player.bag.length}</span>
+      </div>
+    </article>
   );
-}
+};
+
+export const WarTable: React.FC<{
+  game: WonderState;
+  me: number | null;
+  you: number | null;
+  /** The result may be seen here. */
+  told: boolean;
+  onHelp: (target: HelpTarget) => void;
+}> = ({ game, me, you, told, onHelp }) => {
+  const { battle } = game;
+  if (!battle) return null;
+  const value = valueOf(game);
+  const alone = battle.participants.length === 1;
+  return (
+    <section className="ww-war" aria-label={`The battle for ${REGION_TEXT[battle.region]}`}>
+      <img className="ww-war-art" src={REGION_ART[battle.region]} alt="" />
+      <header>
+        <h2>{REGION_NAME[battle.region]}</h2>
+        <p><b>{count(value, 'point')}</b> {alone ? 'or a castle' : `and a castle for the strongest, ${Math.ceil(value / 2)} for second place`}</p>
+      </header>
+      <div className="ww-track" aria-label="Strength">
+        {Array.from({ length: 26 }, (_, strength) => (
+          <span key={strength} data-gold={FORGE_SPACES.includes(strength) || undefined}>
+            <i>{strength}</i>
+            {battle.participants.filter((seat) => !battle.busted.includes(seat) && (battle.strength[seat] ?? 0) === strength).map((seat, i) => (
+              <img key={seat} src={FACTION_FIG_ART[game.players[seat].faction]} alt={`${game.players[seat].name}: ${strength}`} data-glide={`track-${seat}`} data-glide-from={`leader-${seat}`} style={{ ...colorOf(game.players[seat]), '--i': i } as React.CSSProperties} />
+            ))}
+          </span>
+        ))}
+      </div>
+      <div className="ww-fighters" style={{ '--n': battle.participants.length } as React.CSSProperties}>
+        {fromMe(battle.participants, me).map((seat) => <Fighter key={seat} game={game} player={game.players[seat]} you={you} told={told} onHelp={onHelp} />)}
+      </div>
+    </section>
+  );
+};
+
+// ---- The map, under both ----
+
+export const RegionMap: React.FC<{
+  game: WonderState;
+  you: number | null;
+  /** This device chooses a region now: what happens there, "Place 2 supporters in". */
+  choose: string | null;
+  className: string;
+  onChoose: (region: RegionId) => void;
+  onHelp: (target: HelpTarget) => void;
+}> = ({ game, you, choose, className, onChoose, onHelp }) => {
+  const order = warOrder(game);
+  const war = isWar(game);
+  const { battle, pending } = game;
+  return (
+    <section className={`ww-map ${className}`} aria-label="The regions" style={{ backgroundImage: `url(${WONDERLAND_MAP_CANVAS_ART})` }}>
+      {order.map((region, i) => {
+        const now = battle?.region === region;
+        const done = war && !now && !game.regionQueue.includes(region);
+        const builder = pending?.kind === 'castle' ? game.players[pending.seat] : null;
+        const open = choose !== null && !builder?.castles.includes(region);
+        const value = game.tiles[region]?.[game.round - 1] ?? 0;
+        return (
+          <div key={region} className="ww-land" data-now={now || undefined} data-done={done || undefined} data-open={open || undefined}>
+            <button
+              type="button" className="ww-land-tap" onClick={() => (open ? onChoose(region) : onHelp({ kind: 'region', region }))}
+              aria-label={open ? `${choose} ${REGION_TEXT[region]}` : `${REGION_NAME[region]}, ${count(value, 'point')}`}
+            >
+              <span className="ww-land-art"><img src={REGION_ART[region]} alt="" /></span>
+              <span className="ww-land-head">
+                <span className="ww-land-nth">{done ? <Check aria-label="fought" /> : now ? 'now' : `${i + 1}.`}</span>
+                <b title={`${count(value, 'point')} in this round`}>{value}</b>
+              </span>
+              <strong>{REGION_SHORT[region]}</strong>
+              <span className="ww-land-units">
+                {game.players.map((player) => {
+                  const supporters = player.supporters[region];
+                  const figures = player.wonders.filter((figure) => figure.region === region);
+                  const leader = player.leaderRegion === region;
+                  const castle = player.castles.includes(region);
+                  if (!supporters && !figures.length && !leader && !castle) return null;
+                  const home = `leader-${player.id}`;
+                  return (
+                    <span key={player.id} className="ww-army" data-you={player.id === you || undefined} style={colorOf(player)} title={`${who(player, you).name}: ${count(unitsInRegion(player, region), 'unit')}${castle ? ' and a castle' : ''}`}>
+                      {supporters > 0 && (
+                        <span className="ww-supporters">
+                          <span>{Array.from({ length: supporters }, (_, n) => <Pawn key={n} glide={`sup-${player.id}-${region}-${n}`} from={home} />)}</span>
+                          {supporters}
+                        </span>
+                      )}
+                      {leader && <img src={FACTION_FIG_ART[player.faction]} alt="leader" data-glide={home} data-glide-from={home} />}
+                      {figures.map(({ id }) => <img key={id} src={WONDER_FIG_ART[id]} alt={wonderById(id)?.name} data-glide={`wonder-${id}`} data-glide-from={home} />)}
+                      {castle && <img src={CASTLE_TOWER_ART} alt="castle" className="is-castle" data-glide={`castle-${player.id}-${region}`} data-glide-from={home} />}
+                    </span>
+                  );
+                })}
+              </span>
+            </button>
+            {i === 0 && !war && <img className="ww-land-first" src={STARTING_BATTLE_ART} alt="" title="The first battle is here" />}
+            {open && <button type="button" className="ww-land-info" onClick={() => onHelp({ kind: 'region', region })} aria-label={`About ${REGION_TEXT[region]}`}><Info size={17} /></button>}
+          </div>
+        );
+      })}
+    </section>
+  );
+};

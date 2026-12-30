@@ -221,6 +221,8 @@ export interface PlayerState {
   name: string;
   color: string;
   isAi: boolean;
+  /** The computer plays for a person who is away. */
+  standIn?: boolean;
   leaderId: LeaderId;
   vp: number;
   spice: number;
@@ -421,6 +423,11 @@ export interface SetupPlayerConfig {
 }
 
 export type DuneAction =
+  | {
+      type: 'STAND_IN';
+      playerId: string;
+      on: boolean;
+    }
   | {
       type: 'SEND_AGENT';
       playerId: string;

@@ -10,9 +10,34 @@
   color: #f4ece0;
 }
 
+/* Beside the code: the words. Below both: the buttons. */
 .bgh-jb-card.is-compact {
-  padding: 14px 16px;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  padding: 12px 14px;
+  gap: 4px 14px;
+}
+
+.is-compact > .bgh-jb-details {
+  display: contents;
+}
+
+.is-compact > .bgh-jb-qr-wrap {
+  grid-row: 1 / span 4;
+}
+
+.is-compact :is(.bgh-jb-kicker, .bgh-jb-qr-caption, .bgh-jb-code-label, .bgh-jb-url-host) {
+  display: none;
+}
+
+.is-compact .bgh-jb-title {
+  align-self: end;
+}
+
+.is-compact :is(.bgh-jb-url-row, .bgh-jb-iface-row, .bgh-jb-warn) {
+  grid-column: 1 / -1;
+  margin-top: 6px;
 }
 
 .bgh-jb-qr-wrap {
@@ -139,6 +164,19 @@
   transition: background 0.15s ease, transform 0.12s ease;
 }
 
+.is-compact .bgh-jb-copy-btn {
+  flex: 1 1 130px;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.bgh-jb-copy-btn.is-send {
+  border-color: transparent;
+  background: #e2b866;
+  color: #1d1300;
+}
+
 .bgh-jb-copy-btn:hover {
   background: rgba(226, 184, 102, 0.25);
 }
@@ -167,12 +205,11 @@
 }
 
 @media (max-width: 640px) {
-  .bgh-jb-card {
+  .bgh-jb-card:not(.is-compact) {
     flex-direction: column;
     text-align: center;
   }
-  .bgh-jb-code-row,
-  .bgh-jb-url-row {
+  .bgh-jb-card:not(.is-compact) :is(.bgh-jb-code-row, .bgh-jb-url-row) {
     justify-content: center;
   }
 }

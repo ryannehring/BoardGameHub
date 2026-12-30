@@ -10,6 +10,7 @@ const BASE = '/assets/cob';
 
 export const COIN_IMAGE_URL = COB_CUTOUT_ASSETS.tokens.silverling;
 export const WORKER_IMAGE_URL = COB_CUTOUT_ASSETS.tokens.worker;
+export const WORKER_CARD_IMAGE_URL = `${BASE}/worker.webp`;
 export const HEX_BACK_STANDARD_URL = COB_CUTOUT_ASSETS.tokens.hexBackStandard;
 export const HEX_BACK_BLACK_URL = COB_CUTOUT_ASSETS.tokens.hexBackBlack;
 

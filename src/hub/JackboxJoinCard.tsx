@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Smartphone, Tv, Wifi } from 'lucide-react';
+import { Check, Copy, Send, Smartphone, Tv, Wifi } from 'lucide-react';
 import {
   buildJackboxJoinUrl,
   fetchLanAddresses,
@@ -20,7 +20,12 @@ export interface JackboxJoinCardProps {
   compact?: boolean;
   title?: string;
   subtitle?: string;
+  /** For the message that goes out with the link. */
+  gameName?: string;
 }
+
+/** Phones and tablets can hand the link to a chat app. Computers copy it. */
+const canSend = (): boolean => typeof navigator !== 'undefined' && 'share' in navigator && window.matchMedia('(pointer: coarse)').matches;
 
 /**
  * Reusable Jackbox-style TV join card showing the Room Code, scannable LAN QR code,
@@ -34,6 +39,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
   compact = false,
   title = 'Join on Your Phone',
   subtitle = 'Scan the QR code or open the link below on your phone.',
+  gameName,
 }) => {
   const [lanAddresses, setLanAddresses] = useState<string[]>([]);
   const [selectedHost, setSelectedHost] = useState<string>('');
@@ -83,6 +89,10 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
     window.setTimeout(() => setLinkCopyState(null), 2200);
   };
 
+  const sendLink = () =>
+    navigator.share({ text: `Come and play${gameName ? ` ${gameName}` : ''} with me!`, url: joinUrl })
+      .catch((e: Error) => { if (e.name !== 'AbortError') void copyLink(); });
+
   return (
     <div className={`bgh-jb-card${compact ? ' is-compact' : ''}`}>
       <div className="bgh-jb-qr-wrap">
@@ -97,7 +107,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
           {view ? <Tv size={13} /> : <Smartphone size={13} />} {view ? 'PLAY ON YOUR PHONE' : 'PLAY FROM ANY DEVICE'}
         </div>
         <h3 className="bgh-jb-title">{title}</h3>
-        {!compact && <p className="bgh-jb-sub">{subtitle}</p>}
+        <p className="bgh-jb-sub">{subtitle}</p>
 
         <div className="bgh-jb-code-row">
           <span className="bgh-jb-code-label">ROOM CODE</span>
@@ -110,24 +120,24 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
           <span className="bgh-jb-url-host" title={joinUrl}>
             <Wifi size={13} /> {displayOrigin}
           </span>
-          <button
-            type="button"
-            className="bgh-jb-copy-btn"
-            onClick={copyLink}
-            title={view ? 'Copy phone join link' : 'Copy invite link'}
-          >
+          {canSend() && (
+            <button type="button" className="bgh-jb-copy-btn is-send" onClick={sendLink}>
+              <Send size={16} /> <span>Send the link</span>
+            </button>
+          )}
+          <button type="button" className="bgh-jb-copy-btn" onClick={copyLink}>
             {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-            <span>{linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : view ? 'Copy Phone Link' : 'Copy Invite Link'}</span>
+            <span aria-live="polite">{linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'That did not work' : 'Copy the link'}</span>
           </button>
         </div>
 
         {needsLanHost && lanAddresses.length > 1 && (
           <label className="bgh-jb-iface-row">
-            <span>Wi-Fi IP:</span>
+            <span>Wi-Fi address:</span>
             <select
               value={selectedHost}
               onChange={(e) => setSelectedHost(e.target.value)}
-              aria-label="Choose LAN IP address for phones"
+              aria-label="Wi-Fi address for the phones"
             >
               {lanAddresses.map((addr) => (
                 <option key={addr} value={addr}>
@@ -140,8 +150,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
 
         {needsLanHost && lanAddresses.length === 0 && (
           <div className="bgh-jb-warn">
-            Opened via <code>localhost</code> — replace <code>localhost</code> with this computer’s
-            Wi-Fi IP if scanning from another device.
+            This page was opened as <code>localhost</code>, which only works on this computer. Other devices need its Wi-Fi address instead.
           </div>
         )}
       </div>

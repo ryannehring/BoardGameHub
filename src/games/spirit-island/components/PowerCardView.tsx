@@ -24,6 +24,8 @@ interface PowerCardViewProps {
   unaffordable?: boolean;
   handState?: PowerHandVisualState;
   actionLabel?: string;
+  /** Picked in a choice that still has to be confirmed. */
+  chosen?: boolean;
   onClick?: () => void;
   onZoom?: () => void;
   compact?: boolean;
@@ -31,7 +33,7 @@ interface PowerCardViewProps {
 
 export function PowerCardView({
   card, isPlayed, isResolved, canUseNow, usesSlowAsFast, isRepeat, thresholdMet,
-  disabled, unaffordable, handState, actionLabel, onClick, onZoom, compact = false,
+  disabled, unaffordable, handState, actionLabel, chosen, onClick, onZoom, compact = false,
 }: PowerCardViewProps) {
   const [failedArt, setFailedArt] = useState<string>();
   const rulesId = useId();
@@ -41,9 +43,7 @@ export function PowerCardView({
   const TargetIcon = card.target.targetType === 'land' ? Crosshair : UsersRound;
   const OriginIcon = card.target.fromTerrain && { jungle: Trees, mountain: Mountain, sands: Sun, wetlands: Waves }[card.target.fromTerrain];
   const actionable = Boolean(onClick && !disabled);
-  const actionText = actionLabel?.replace(/^click to /i, '');
-  const label = actionText && actionText[0].toUpperCase() + actionText.slice(1);
-  const ActionIcon = !actionable ? (isResolved ? Check : LockKeyhole)
+  const ActionIcon = chosen ? Check : !actionable ? (isResolved ? Check : LockKeyhole)
     : isRepeat ? Repeat2 : isPlayed && !canUseNow ? Undo2 : ArrowRight;
 
   const face = (
@@ -93,7 +93,7 @@ export function PowerCardView({
               {Object.entries(card.threshold.elements).map(([element, count]) => (
                 <ElementIcon key={element} element={element as ElementType} size={12} count={count} />
               ))}
-              {thresholdMet && 'Threshold met'}
+              {thresholdMet && 'You have these'}
             </span>
             {!compact && card.threshold.description}
           </span>
@@ -115,9 +115,10 @@ export function PowerCardView({
       data-speed={speed}
       data-deck={card.deck}
       data-card-id={card.id}
+      data-chosen={chosen || undefined}
     >
       {onZoom ? (
-        <button type="button" className="si-power-face" aria-label={`Inspect ${card.name}`} aria-describedby={rulesId} onClick={onZoom}>
+        <button type="button" className="si-power-face" aria-label={`Read ${card.name}`} aria-describedby={rulesId} onClick={onZoom}>
           {face}
         </button>
       ) : <div className="si-power-face">{face}</div>}
@@ -125,10 +126,10 @@ export function PowerCardView({
         {card.cost} Energy. {speed} Power. Elements {card.elements.join(', ')}. {card.target.targetDescription}.
         {' '}{card.description} {card.threshold?.description}
       </span>
-      {label && (
+      {actionLabel && (
         <button type="button" className="si-power-action" disabled={!actionable} onClick={onClick}
-          aria-label={`${label} · ${card.name}`} title={label}>
-          <ActionIcon size={13} aria-hidden="true" />{label}
+          aria-label={`${actionLabel} · ${card.name}`} aria-pressed={chosen}>
+          <ActionIcon size={13} aria-hidden="true" />{actionLabel}
         </button>
       )}
     </article>

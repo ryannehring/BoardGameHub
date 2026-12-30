@@ -1,594 +1,141 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Check,
-  Play,
-  Radio,
-  RotateCcw,
-  Shield,
-  Tv,
-  Users,
-  Wifi,
-} from 'lucide-react';
-import {
-  ActiveRoomSummary,
-  fetchActiveRooms,
-  sanitizeRoomCode,
-} from '../../../hub/lanSync';
-import { resolveGameSeed } from '../../../hub/random';
-import { SeedInputRow } from '../../../hub/SeedControls';
-import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { useState } from 'react';
+import { ArrowLeft, Pencil, Play } from 'lucide-react';
+import { savedPlayerName, savePlayerName } from '../../../hub/partyCoach';
+import { Segment } from '../../../hub/partyLobby';
+import { GuideButton } from '../../../hub/tableCoach';
+import { NameInput, WaysToPlay, type Way } from '../../../hub/waysToPlay';
+import { distinctNames, listNames } from '../../../hub/words';
+import { loadGameFromStorage } from '../engine/gameEngine';
+import { SPIRITS } from '../engine/spirits';
+import type { GameState, SetupPlayerConfig } from '../engine/types';
+import { SPIRIT_ISLAND_GUIDE } from '../guide';
+import { FIRST_GAME, SPIRIT_INTRO } from '../spiritIntro';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
-import { WorkshopButton } from './WorkshopButton';
+import { BoardPick, BOARDS, ChooseSpirit, SpiritPick } from './SpiritPick';
 import { SpiritPortrait } from './SpiritPortrait';
-import {
-  BoardId,
-  GameConfig,
-  SetupPlayerConfig,
-  SpiritId,
-} from '../engine/types';
+import { WorkshopButton } from './WorkshopButton';
 
-interface SetupScreenProps {
-  hasSavedGame: boolean;
-  errorMsg: string | null;
-  initialRoomCode: string | null;
-  onBackHome: () => void;
-  onCreateLanLobby: (
-    roomId: string,
-    hostName: string,
-    useBlightedIslandCard: boolean,
-    options: SpiritMatchOptions
-  ) => void;
-  onCreateTvLobby: (useBlightedIslandCard: boolean, options: SpiritMatchOptions) => void;
-  onJoinLanRoom: (roomId: string, playerName: string) => void;
-  onStartLocalGame: (config: GameConfig) => void;
-  onResumeGame: () => void;
+export interface SetupChoices {
+  way: Way;
+  name: string;
+  /** Everybody who can sit at this device. The first one is also who plays alone. */
+  people: SetupPlayerConfig[];
+  count: number;
+  options: SpiritMatchOptions;
+  blighted: boolean;
+  seed: string;
 }
 
-const DEFAULT_PLAYERS: SetupPlayerConfig[] = [
-  { name: 'Player 1', spiritId: 'lightning', boardId: 'A' },
-  { name: 'Player 2', spiritId: 'river', boardId: 'B' },
-  { name: 'Player 3', spiritId: 'earth', boardId: 'C' },
-  { name: 'Player 4', spiritId: 'shadows', boardId: 'D' },
-];
+export const firstChoices = (): SetupChoices => ({
+  way: 'friends', name: savedPlayerName(), count: 2, options: readMatchOptions(), blighted: true, seed: '',
+  people: FIRST_GAME.map((spiritId, i) => ({ name: '', spiritId, boardId: BOARDS[i] })),
+});
 
-const ALL_BOARDS: BoardId[] = ['A', 'B', 'C', 'D'];
-
-export const SetupScreen: React.FC<SetupScreenProps> = ({
-  hasSavedGame,
-  errorMsg,
-  initialRoomCode,
-  onBackHome,
-  onCreateLanLobby,
-  onCreateTvLobby,
-  onJoinLanRoom,
-  onStartLocalGame,
-  onResumeGame,
-}) => {
-  const [mode, setMode] = useState<'lan' | 'tv' | 'local'>('lan');
-  const [myName, setMyName] = useState<string>('Player 1');
-  const [roomCode, setRoomCode] = useState<string>(initialRoomCode || 'ISLAND');
-  const [lanBlighted, setLanBlighted] = useState<boolean>(true);
-  const [options, setOptions] = useState(() => readMatchOptions());
-  const updateOptions = (patch: Partial<SpiritMatchOptions>) => setOptions(previous => ({ ...previous, ...patch }));
-  const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-
-  // Local hot-seat state
-  const [playerCount, setPlayerCount] = useState<number>(2);
-  const [players, setPlayers] = useState<SetupPlayerConfig[]>(DEFAULT_PLAYERS);
-  const [localBlighted, setLocalBlighted] = useState<boolean>(true);
-  const [seedInput, setSeedInput] = useState<string>('');
-
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const list = await fetchActiveRooms('spirit-island');
-      if (alive) setActiveRooms(list);
-    };
-    load();
-    const timer = setInterval(load, 3500);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, []);
-
-  const activePlayers = players.slice(0, playerCount);
-
-  const updatePlayerSpirit = (index: number, spiritId: SpiritId) => {
-    setPlayers((prev) => {
-      const next = prev.map((p) => ({ ...p }));
-      const existingIdx = next.findIndex(
-        (p, i) => i !== index && p.spiritId === spiritId
-      );
-      if (existingIdx !== -1) {
-        next[existingIdx].spiritId = next[index].spiritId;
-      }
-      next[index].spiritId = spiritId;
-      return next;
-    });
+/** The same people, spirits and options as in this match, for the next one on this device. */
+export function choicesFrom(game: GameState, now: SetupChoices): SetupChoices {
+  const { players, boards } = game;
+  const alone = players.length === 1;
+  const spirits = FIRST_GAME.filter(id => !players.some(player => player.spiritId === id));
+  const spare = BOARDS.filter(id => !boards.includes(id));
+  const people = BOARDS.map((_, i): SetupPlayerConfig => {
+    const player = players[i];
+    if (!player) return { name: '', spiritId: spirits.shift()!, boardId: spare.shift()! };
+    return { name: player.name === `Player ${i + 1}` ? '' : player.name, spiritId: player.spiritId, boardId: boards[i] };
+  });
+  return {
+    ...now, people, options: readMatchOptions({ ...game }), blighted: Boolean(game.blightCardId),
+    ...(alone ? { way: 'alone', name: people[0].name } : { way: 'device', count: players.length }),
   };
+}
 
-  const updatePlayerBoard = (index: number, boardId: BoardId) => {
-    setPlayers((prev) => {
-      const next = prev.map((p) => ({ ...p }));
-      const existingIdx = next.findIndex(
-        (p, i) => i !== index && p.boardId === boardId
-      );
-      if (existingIdx !== -1) {
-        next[existingIdx].boardId = next[index].boardId;
-      }
-      next[index].boardId = boardId;
-      return next;
-    });
-  };
+/** Who sits at the table in a game without a room. */
+export function localPlayers({ way, name, people, count }: SetupChoices): SetupPlayerConfig[] {
+  const here = way === 'alone' ? [{ ...people[0], name }] : people.slice(0, count);
+  const names = distinctNames(here.map((player, i) => player.name.trim() || `Player ${i + 1}`));
+  return here.map((player, i) => ({ ...player, name: names[i] }));
+}
 
-  const updatePlayerName = (index: number, name: string) => {
-    setPlayers((prev) => {
-      const next = prev.map((p) => ({ ...p }));
-      next[index].name = name;
-      return next;
-    });
-  };
+interface SetupScreenProps {
+  choices: SetupChoices;
+  onChoose: (patch: Partial<SetupChoices>) => void;
+  error: string | null;
+  /** The match this device was in the middle of. */
+  unfinished: React.ReactNode;
+  onOpenRoom: () => Promise<unknown>;
+  onJoin: (code: string) => Promise<unknown>;
+  onTv: () => Promise<unknown>;
+  onStart: () => void;
+  onResume: (saved: GameState) => void;
+  onRules: () => void;
+  onBackHome: () => void;
+}
 
-  return (
-    <div
-      className="setup-screen si-preparation"
-      style={{ '--si-tabletop-bg': `url(${SPIRIT_ISLAND_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
-    >
-      <div className="setup-container">
-        <div style={{ marginBottom: 10 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            <ArrowLeft size={14} /> Back to Game Hub
-          </button>
+/** The first page: with whom, and on what? */
+export function SetupScreen({ choices, onChoose, error, unfinished, onOpenRoom, onJoin, onTv, onStart, onResume, onRules, onBackHome }: SetupScreenProps) {
+  const { way, name, people, count, options, blighted, seed } = choices;
+  const [picking, setPicking] = useState<number | null>(null);
+  const [saved] = useState(loadGameFromStorage);
+  const shown = way === 'alone' ? 1 : count;
+  const change = (index: number, patch: Partial<SetupPlayerConfig>) => onChoose({
+    people: people.map((player, i) => {
+      if (i === index) return { ...player, ...patch };
+      // Whoever has it now gets the other one for it.
+      if (patch.spiritId === player.spiritId) return { ...player, spiritId: people[index].spiritId };
+      return patch.boardId === player.boardId ? { ...player, boardId: people[index].boardId } : player;
+    }),
+  });
+  const picker = picking === null ? null : people[picking];
+
+  return <div className="setup-screen si-preparation" style={{ '--si-tabletop-bg': `url(${SPIRIT_ISLAND_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}>
+    <div className="setup-container si-first">
+      <header className="si-setup-hero tc-theme" data-theme="forest">
+        <div className="si-hero-art" aria-hidden="true"><SpiritPortrait id="eyes" /><SpiritPortrait id="river" /><SpiritPortrait id="lightning" /></div>
+        <div className="si-hero-title">
+          <h1>Spirit Island</h1>
+          <p>You are the spirits of an island. Together, drive the Invaders away.</p>
         </div>
-        <header className="si-setup-hero">
-          <div className="si-hero-art" aria-hidden="true">
-            <SpiritPortrait id="eyes" /><SpiritPortrait id="river" /><SpiritPortrait id="lightning" />
-          </div>
-          <div className="si-hero-title">
-            <h1>Spirit Island</h1>
-            <p>Defend the island together. Choose your spirits and decide who you’ll face.</p>
-            <WorkshopButton />
-          </div>
-        </header>
+        <GuideButton guide={SPIRIT_ISLAND_GUIDE} onRules={onRules} />
+      </header>
 
-        {/* Mode Switcher */}
-        <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
-          <button
-            type="button"
-            className={`btn ${mode === 'lan' ? 'btn-primary' : 'btn-ghost'}`}
-            aria-pressed={mode === 'lan'}
-            onClick={() => setMode('lan')}
-          >
-            <Wifi size={15} /> LAN Multiplayer (Separate Screens)
-          </button>
-          <button
-            type="button"
-            className={`btn ${mode === 'tv' ? 'btn-primary' : 'btn-ghost'}`}
-            aria-pressed={mode === 'tv'}
-            onClick={() => setMode('tv')}
-          >
-            <Tv size={15} /> TV + Phones (Shared Island)
-          </button>
-          <button
-            type="button"
-            className={`btn ${mode === 'local' ? 'btn-primary' : 'btn-ghost'}`}
-            aria-pressed={mode === 'local'}
-            onClick={() => setMode('local')}
-          >
-            <Users size={15} /> Solo / Local Hot-Seat (One Screen)
-          </button>
-        </div>
+      {error && <p className="si-first-error" role="alert">{error}</p>}
+      {unfinished ?? (saved && !saved.winner && <div className="tc-kept tc-theme" data-theme="forest">
+        <p><b>Your last game on this device is saved.</b> Turn {saved.turn}, {listNames(saved.players.map(player => SPIRITS[player.spiritId].name))}.</p>
+        <button type="button" onClick={() => onResume(saved)}>Go on with it</button>
+      </div>)}
 
-        {mode === 'tv' && (
-          <div className="dash-card-panel" style={{ maxWidth: 740, margin: '0 auto', padding: '18px 20px' }}>
-            <h2 className="font-display" style={{ margin: '0 0 6px', fontSize: 20, color: 'var(--gold-bright)' }}>
-              Put the island on this screen
-            </h2>
-            <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--text-secondary)' }}>
-              Open this page on the TV, or on a computer connected to it. Everyone scans a code and plays their Spirit
-              from their phone. When a choice needs a land, the map opens on that phone.
-            </p>
-            {errorMsg && <p role="alert" style={{ color: '#fecaca' }}>{errorMsg}</p>}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={lanBlighted} onChange={(e) => setLanBlighted(e.target.checked)} />
-              <Shield size={14} color="#f59e0b" /> Use Blighted Island Card
-            </label>
-            <MatchOptions value={options} onChange={updateOptions} />
-            <SeedInputRow value={seedInput} onChange={setSeedInput} />
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: 14, padding: '12px 24px', fontSize: 16, justifyContent: 'center' }}
-              onClick={() => onCreateTvLobby(lanBlighted, { ...options, seed: resolveGameSeed(seedInput) })}
-            >
-              <Tv size={17} /> Show the join code
+      <WaysToPlay
+        gameType="spirit-island" theme="forest" ways={['friends', 'tv', 'device', 'alone']} way={way} onWay={next => onChoose({ way: next })}
+        texts={{ tv: 'The island on a big screen', device: 'Up to four of you around it', alone: 'You against the Invaders' }}
+        name={name} onName={next => onChoose({ name: next })} onOpen={onOpenRoom} onJoin={onJoin} onTv={onTv}
+      >
+        <div className="wp-card">
+          {way === 'device' && <div className="si-first-count"><b>How many of you?</b>
+            <Segment value={count} options={[2, 3, 4].map(n => ({ id: n, label: String(n) }))} label="How many of you?" onChange={next => onChoose({ count: next })} /></div>}
+          {people.slice(0, shown).map((player, i) => <div key={i} className="si-first-player">
+            <NameInput label={way === 'alone' ? 'Your name' : `Player ${i + 1}`} value={way === 'alone' ? name : player.name}
+              onChange={next => { if (way === 'alone') { onChoose({ name: next }); savePlayerName(next); } else change(i, { name: next }); }} />
+            <button type="button" onClick={() => setPicking(i)} aria-label={`${SPIRITS[player.spiritId].name}. Choose another spirit`}>
+              <SpiritPortrait id={player.spiritId} />
+              <span><b>{SPIRITS[player.spiritId].name}</b><small>{SPIRIT_INTRO[player.spiritId]}</small></span>
+              <Pencil size={18} aria-hidden="true" />
             </button>
-          </div>
-        )}
-        {mode === 'tv' ? null : mode === 'lan' ? (
-          <div style={{ maxWidth: 740, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {errorMsg && (
-              <div role="alert" className="dash-card-panel" style={{ padding: '10px 14px', color: '#fecaca', borderColor: '#f87171' }}>
-                {errorMsg}
-              </div>
-            )}
-            {/* Active LAN Lobbies & Games */}
-            <div
-              className="dash-card-panel"
-              style={{
-                padding: '16px 18px',
-                borderColor:
-                  activeRooms.length > 0
-                    ? 'rgba(52, 211, 153, 0.55)'
-                    : 'var(--border-subtle)',
-                background:
-                  activeRooms.length > 0
-                    ? 'rgba(6, 78, 59, 0.22)'
-                    : 'rgba(15, 27, 42, 0.85)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 10,
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    color: activeRooms.length > 0 ? '#6ee7b7' : 'var(--gold)',
-                    letterSpacing: '0.06em',
-                  }}
-                >
-                  <Radio size={15} /> ACTIVE LAN LOBBIES &amp; GAMES
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Auto-refreshing
-                </span>
-              </div>
+          </div>)}
+          <button type="button" className="wp-go" onClick={onStart}><Play size={19} aria-hidden="true" /> Start the game</button>
+          <MatchOptions value={options} blighted={blighted} seed={seed} onChange={patch => onChoose({ options: { ...options, ...patch } })}
+            onBlighted={next => onChoose({ blighted: next })} onSeed={next => onChoose({ seed: next })} />
+        </div>
+      </WaysToPlay>
 
-              {activeRooms.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-                  No active LAN rooms yet. Create a lobby below and share your link so friends can join and choose their Spirit!
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {activeRooms.map((r) => (
-                    <div
-                      key={r.roomId}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        flexWrap: 'wrap',
-                        padding: '10px 14px',
-                        borderRadius: 9,
-                        background: 'rgba(9, 17, 26, 0.72)',
-                        border: '1px solid rgba(52, 211, 153, 0.32)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            fontWeight: 800,
-                            color: 'var(--gold-bright)',
-                            letterSpacing: '0.06em',
-                          }}
-                        >
-                          {r.roomId}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            padding: '2px 7px',
-                            borderRadius: 99,
-                            background:
-                              r.phase === 'lobby'
-                                ? 'rgba(56, 189, 248, 0.2)'
-                                : 'rgba(250, 204, 21, 0.2)',
-                            color: r.phase === 'lobby' ? '#7dd3fc' : '#fde047',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {r.phase === 'lobby'
-                            ? 'Character Select Open'
-                            : `In Progress (Turn ${r.turn})`}
-                        </span>
-                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {r.playersSummary.join(', ') || 'Waiting for players'}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="btn btn-success btn-sm"
-                        onClick={() => onJoinLanRoom(r.roomId, myName)}
-                      >
-                        <Wifi size={13} />{' '}
-                        {r.phase === 'lobby' ? 'Join Lobby' : 'Join Game'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Create a New LAN Lobby */}
-            <div className="dash-card-panel" style={{ padding: '18px 20px' }}>
-              <h2
-                className="font-display"
-                style={{ margin: '0 0 6px', fontSize: 18, color: 'var(--gold-bright)' }}
-              >
-                Create a LAN Character Select Lobby
-              </h2>
-              <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Each player joins from their own device, picks their own Spirit in the lobby, and only controls their chosen Spirit during the game.
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                    Your Display Name
-                  </label>
-                  <input
-                    className="setup-input"
-                    value={myName}
-                    onChange={(e) => setMyName(e.target.value)}
-                    placeholder="Enter your name"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                    Room Code
-                  </label>
-                  <input
-                    className="setup-input"
-                    style={{ textTransform: 'uppercase', fontWeight: 700 }}
-                    value={roomCode}
-                    onChange={(e) => setRoomCode(e.target.value)}
-                    placeholder="ISLAND"
-                  />
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                }}
-              >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    fontSize: 12.5,
-                    cursor: 'pointer',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={lanBlighted}
-                    onChange={(e) => setLanBlighted(e.target.checked)}
-                  />
-                  <Shield size={14} color="#f59e0b" />
-                  <span>Use Blighted Island Card</span>
-                </label>
-
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ padding: '10px 24px', fontSize: 14 }}
-                  onClick={() =>
-                    onCreateLanLobby(
-                      sanitizeRoomCode(roomCode),
-                      myName.trim() || 'Player 1',
-                      lanBlighted,
-                      { ...options, seed: resolveGameSeed(seedInput) }
-                    )
-                  }
-                >
-                  <Play size={15} /> Create Lobby ({sanitizeRoomCode(roomCode)})
-                </button>
-              </div>
-              <MatchOptions value={options} onChange={updateOptions} />
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Local Hot-Seat Options Bar */}
-            <div
-              className="dash-card-panel"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 14,
-                padding: '12px 18px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <Users size={16} color="#e8c170" />
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Spirits:</span>
-                {[1, 2, 3, 4].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={playerCount === n}
-                    className={`btn btn-sm ${
-                      playerCount === n ? 'btn-primary' : 'btn-ghost'
-                    }`}
-                    onClick={() => setPlayerCount(n)}
-                  >
-                    {n} {n === 1 ? 'Solo' : 'Players'}
-                  </button>
-                ))}
-              </div>
-
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  fontSize: 12.5,
-                  cursor: 'pointer',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={localBlighted}
-                  onChange={(e) => setLocalBlighted(e.target.checked)}
-                />
-                <Shield size={14} color="#f59e0b" />
-                <span>
-                  Blighted Island ({localBlighted ? `${playerCount * 2 + 1} -> Flips` : `${playerCount * 5}`})
-                </span>
-              </label>
-            </div>
-
-            <MatchOptions value={options} onChange={updateOptions} />
-            <div className="dash-card-panel" style={{ padding: '10px 18px', marginBottom: 14 }}>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
-            </div>
-            {/* Player & Spirit Grid */}
-            <div className="setup-grid">
-              {activePlayers.map((cfg, idx) => {
-                const spirit = SPIRITS[cfg.spiritId];
-                return (
-                  <div
-                    key={idx}
-                    className="setup-player-card"
-                    style={{ borderColor: `${spirit.color}66` }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <input
-                        className="setup-input"
-                        aria-label={`Player ${idx + 1} name`}
-                        value={cfg.name}
-                        onChange={(e) => updatePlayerName(idx, e.target.value)}
-                        placeholder={`Player ${idx + 1}`}
-                        style={{ fontWeight: 700 }}
-                      />
-                      <select
-                        className="setup-input"
-                        aria-label={`Player ${idx + 1} starting board`}
-                        style={{ width: 92, flexShrink: 0 }}
-                        value={cfg.boardId}
-                        onChange={(e) =>
-                          updatePlayerBoard(idx, e.target.value as BoardId)
-                        }
-                      >
-                        {ALL_BOARDS.map((b) => (
-                          <option key={b} value={b}>
-                            Board {b}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="si-spirit-roster" role="group" aria-label={`Choose a spirit for ${cfg.name || 'Player ' + (idx + 1)}`}>
-                      {SPIRIT_LIST.map((sp) => {
-                        const selected = cfg.spiritId === sp.id;
-                        return (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            aria-label={sp.name}
-                            aria-pressed={selected}
-                            className="si-roster-choice"
-                            onClick={() => updatePlayerSpirit(idx, sp.id)}
-                          >
-                            <span className="si-roster-image"><SpiritPortrait id={sp.id} />
-                              {selected && <Check size={15} aria-hidden="true" />}
-                            </span>
-                            <span>{sp.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="si-selected-spirit" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-                      <SpiritPortrait id={spirit.id} />
-                      <div>
-                      <div
-                        className="font-display"
-                        style={{ fontSize: 15, fontWeight: 700, color: spirit.color }}
-                      >
-                        {spirit.name}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
-                        {spirit.subtitle}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                        <strong style={{ color: 'var(--gold)' }}>
-                          {spirit.specialRuleName}:
-                        </strong>{' '}
-                        {spirit.specialRuleText}
-                      </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div
-              style={{
-                marginTop: 22,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ padding: '12px 32px', fontSize: 15 }}
-                onClick={() =>
-                  onStartLocalGame({
-                    players: activePlayers,
-                    useBlightedIslandCard: localBlighted,
-                    ...options,
-                    seed: resolveGameSeed(seedInput),
-                  })
-                }
-              >
-                <Play size={16} /> Begin Local Game
-              </button>
-
-              {hasSavedGame && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ padding: '12px 22px', fontSize: 14 }}
-                  onClick={onResumeGame}
-                >
-                  <RotateCcw size={15} /> Resume Local Save
-                </button>
-              )}
-            </div>
-          </>
-        )}
-      </div>
+      <footer className="si-first-foot">
+        <button type="button" className="btn btn-ghost" onClick={onBackHome}><ArrowLeft size={16} /> All games</button>
+        <WorkshopButton />
+      </footer>
     </div>
-  );
-};
+    {picking !== null && picker && <ChooseSpirit spirit={picker.spiritId} onDone={() => setPicking(null)}>
+      <SpiritPick value={picker.spiritId} onPick={spiritId => change(picking, { spiritId })}
+        taken={Object.fromEntries(people.slice(0, shown).flatMap((player, i) => (i === picking ? [] : [[player.spiritId, player.name.trim() || `Player ${i + 1}`]])))} />
+      <BoardPick value={picker.boardId} taken={{}} onPick={boardId => change(picking, { boardId })} />
+    </ChooseSpirit>}
+  </div>;
+}

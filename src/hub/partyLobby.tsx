@@ -35,6 +35,24 @@ export const withoutGhosts = (lobby: LobbyState, here: readonly string[] | null,
     || !(isMadeUp(m.name) || lobby.members.some((other) => other.meta?.was === m.clientId && isSamePerson(other.name, m.name)))),
 });
 
+/** With a big screen, whoever joined first starts the game from their phone: they leave a note with this name in the room, and the screen does it. */
+export const ASKS_TO_START = 'asksToStart';
+
+/** For the big screen: starts the game when the first player asks for it. An old note, from the match before, does not count. */
+export function useAskedToStart(members: readonly LobbyMember[], onStart: () => void) {
+  // Anybody's note: only the first phone has the button, and this screen may still count a visitor who has gone.
+  // Only when it was written, not by whom: a page that is opened again has a new ID, and its old note.
+  const notes = members.flatMap((m) => (m.meta?.[ASKS_TO_START] ? [String(m.meta[ASKS_TO_START])] : [])).join();
+  const seen = useRef(notes.split(','));
+  const start = useRef(onStart);
+  start.current = onStart;
+  useEffect(() => {
+    const fresh = notes.split(',').filter((note) => !seen.current.includes(note));
+    seen.current = [...seen.current, ...fresh];
+    if (fresh.some(Boolean)) start.current();
+  }, [notes]);
+}
+
 /** What the TV says about somebody in the waiting room. */
 export const statusOf = (m: LobbyMember, here: readonly string[] | null): string =>
   here && !here.includes(m.clientId) ? (m.ready ? 'Ready, phone asleep' : 'Phone asleep') : m.ready ? 'Ready' : 'Getting ready';
@@ -118,6 +136,8 @@ export interface PartyLobbyProps {
   gameName: string;
   roomId: string;
   lobby: LobbyState;
+  /** The devices somebody is looking at, or null while that is not known. */
+  here?: readonly string[] | null;
   clientId: string;
   error: string | null;
   minPlayers: number;
@@ -125,8 +145,8 @@ export interface PartyLobbyProps {
   blockedBy?: string | null;
   /** The device that starts the game has been gone for a while. */
   hostGone?: boolean;
-  /** Computer players in this room. */
-  bots?: number;
+  /** Computer players in this room, or null in games that have none. */
+  bots?: number | null;
   nameLength?: number;
   lookOf: (member: LobbyMember, index: number) => PartyLook;
   /** A second choice next to the name, such as an animal or a color. */
@@ -153,7 +173,7 @@ const DOUBLE_TAP_MS = 800;
 
 /** On a phone one thing at a time: first who you are, then how the game works. */
 export const PartyLobby: React.FC<PartyLobbyProps> = ({
-  gameType, gameName, roomId, lobby, clientId, error, minPlayers, blockedBy: rule, hostGone, bots = 0, nameLength = 14, lookOf, pick, howTo, practice, options,
+  gameType, gameName, roomId, lobby, here: awake = null, clientId, error, minPlayers, blockedBy: rule, hostGone, bots = 0, nameLength = 14, lookOf, pick, howTo, practice, options,
   onName, onReady, onKick, onStart, onAskStart, onJoin, onRules, onLeave,
 }) => {
   const noScreen = lobby.hostAsDisplay && hostGone ? 'The big screen is gone. Open the room there again, or on another screen' : null;
@@ -167,7 +187,7 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
   const [nudge, setNudge] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const isHost = !lobby.hostAsDisplay && lobby.hostClientId === clientId;
-  const here = lobby.members.length + bots;
+  const here = lobby.members.length + (bots ?? 0);
   const missing = minPlayers - here;
 
   // A phone that has played before brings its name along.
@@ -186,7 +206,9 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
   const join = useRef(onJoin);
   join.current = onJoin;
   const waiting = !me && !wasIn;
-  useEffect(() => { if (waiting) join.current?.(); }, [waiting]);
+  // Once more whenever somebody leaves, for the room may have been full.
+  const places = lobby.members.length;
+  useEffect(() => { if (waiting) join.current?.(); }, [waiting, places]);
 
   // The next button comes up right where the last one was. The second half of a double tap must not press it.
   const lastTap = useRef(0);
@@ -202,14 +224,16 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
   const both = !isPhone;
   const starts = isHost || Boolean(me?.ready && at === 0 && onAskStart && missing <= 0 && !blockedBy);
   const starter = lobby.hostAsDisplay ? lobby.members[0] : lobby.members.find((m) => m.clientId === lobby.hostClientId);
-  const slow = lobby.members.filter((m) => !m.ready && m.clientId !== clientId).map((m) => m.name);
+  const isAway = (m: LobbyMember) => Boolean(awake) && m.clientId !== clientId && !awake!.includes(m.clientId);
+  const away = lobby.members.filter(isAway).map((m) => m.name);
+  const slow = lobby.members.filter((m) => !m.ready && m.clientId !== clientId && !isAway(m)).map((m) => m.name);
   /** Whoever opened this room is away, so somebody else has their button. */
   const covered = isHost ? lobby.members.find((m) => m.clientId === lobby.standsInFor) : undefined;
   const hint = noScreen ? `${noScreen}.`
     : missing > 0 ? `The game needs ${missing} more ${missing === 1 ? 'player' : 'players'}.`
     : blockedBy ? `${blockedBy}.`
     : covered ? `${covered.name} is away, so you can start the game.`
-    : starts ? (slow.length ? `Still getting ready: ${listNames(slow)}` : 'Everyone is ready!')
+    : starts ? (slow.length ? `Still getting ready: ${listNames(slow)}` : away.length ? `${listNames(away)} ${away.length === 1 ? 'is' : 'are'} away right now.` : 'Everyone is ready!')
     : me?.ready ? `${starter?.name ?? 'The host'} starts the game when everybody is here.`
     : 'Tap it when you know how the game works.';
   const nameField = (
@@ -223,20 +247,20 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
       <h2>{missing > 0 ? `${here} here. ${missing} more to go` : `${here} here`}</h2>
       <ul>
         {lobby.members.map((m, i) => (
-          <li key={m.clientId} data-me={m.clientId === clientId || undefined}>
+          <li key={m.clientId} data-me={m.clientId === clientId || undefined} data-away={isAway(m) || undefined}>
             <LookDot look={lookOf(m, i)} />
-            <span>{m.clientId === clientId ? 'You' : m.name}</span>
+            <span>{m.clientId === clientId ? 'You' : m.name}{isAway(m) && <small> away</small>}</span>
             <s data-ready={m.ready || undefined}>{m.ready && <Check size={15} strokeWidth={3.5} aria-label="Ready" />}</s>
             {isHost && m.clientId !== clientId && <button type="button" onClick={() => onKick(m.clientId)} aria-label={`Remove ${m.name}`}><UserMinus size={16} /></button>}
           </li>
         ))}
-        {bots > 0 && <li><Bot size={18} aria-hidden="true" /> <span>{bots} computer {bots === 1 ? 'player' : 'players'}</span></li>}
+        {Boolean(bots) && <li><Bot size={18} aria-hidden="true" /> <span>{bots} computer {bots === 1 ? 'player' : 'players'}</span></li>}
       </ul>
     </section>
   );
   const invite = !lobby.hostAsDisplay && (
-    <JackboxJoinCard gameType={gameType} roomId={roomId} view={null} qrSize={150} title="Invite your friends"
-      subtitle="Scan the code or send the link. Phones, tablets and computers all work." />
+    <JackboxJoinCard gameType={gameType} gameName={gameName} roomId={roomId} view={null} compact={isPhone} qrSize={isPhone ? 116 : 150} title="Invite your friends"
+      subtitle={isPhone ? 'They scan this code, or you send them the link.' : 'They scan the code, or you send them the link. Phones, tablets and computers all work.'} />
   );
   const top = (
     <>
@@ -253,8 +277,8 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
       <div className="pl-root pl-lobby">
         {top}
         <section className="pl-claim">
-          <h2>{wasIn ? 'You are not in this game any more' : 'One moment…'}</h2>
-          {wasIn && <button type="button" className="pl-btn is-go" onClick={onJoin}>Join again</button>}
+          <h2>{wasIn ? 'You are not in this game any more' : error ? 'You are not in yet' : 'One moment…'}</h2>
+          {(wasIn || error) && <button type="button" className="pl-btn is-go" onClick={onJoin}>{wasIn ? 'Join again' : 'Try again'}</button>}
         </section>
       </div>
     );
@@ -268,7 +292,6 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
             {nameField}
             {pick}
             {both && people}
-            {both && isHost && options}
             {both && isHost && invite}
           </div>
         )}
@@ -279,14 +302,15 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
                 {me && <LookDot look={lookOf(me, at)} />}<b>{name}</b><span><Pencil size={15} aria-hidden="true" /> Change</span>
               </button>
             )}
+            {!both && isHost && <>{invite}{people}{options}</>}
             <section className="pl-learn">
               <h2>New here? This is how it works</h2>
               <HowToCards cards={howTo} />
               {practice}
             </section>
-            {!both && people}
-            {!both && isHost && options}
-            {(!both || !isHost) && invite}
+            {both && isHost && options}
+            {!both && !isHost && people}
+            {!isHost && invite}
           </div>
         )}
       </div>
@@ -295,7 +319,7 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
           <button type="button" className="pl-btn is-go" onClick={() => named(() => setStep('learn'))}>That’s me <ArrowRight size={20} /></button>
         ) : isHost ? (
           <button type="button" className="pl-btn is-go" disabled={missing > 0 || Boolean(blockedBy)} onClick={() => named(onStart)}>
-            {missing > 0 ? 'Invite friends or add computer players' : `Start with ${here} ${here === 1 ? 'player' : 'players'}`}
+            {missing > 0 ? (bots === null ? 'Invite your friends first' : 'Invite friends or add computer players') : `Start with ${here} ${here === 1 ? 'player' : 'players'}`}
           </button>
         ) : starts ? (
           <button type="button" className="pl-btn is-go" onClick={() => named(() => onAskStart?.())}>Everyone’s here: start the game</button>
@@ -312,15 +336,48 @@ export const PartyLobby: React.FC<PartyLobbyProps> = ({
 
 // ---- A phone that opens a running game ----
 
-export interface ClaimSeat { id: string; name: string; look: PartyLook; /** Somebody is playing this seat right now. */ taken: boolean }
+export interface ClaimSeat { id: string; name: string; look: PartyLook; /** Somebody is playing this seat right now. */ taken: boolean; /** The computer has it, and gives it to whoever comes late. */ computer?: boolean }
 
-export const SeatClaim: React.FC<{ seats: readonly ClaimSeat[]; onClaim: (id: string) => void }> = ({ seats, onClaim }) => {
-  const [asked, setAsked] = useState<ClaimSeat | null>(null);
+const TakeOver: React.FC<{ seat: ClaimSeat; onBack: () => void; onGo: (name: string) => void }> = ({ seat, onBack, onGo }) => {
+  const [name, setName] = useState(savedPlayerName);
+  const [nudge, setNudge] = useState(false);
+  const go = () => {
+    if (!name.trim()) return setNudge(true);
+    savePlayerName(name);
+    onGo(name.trim());
+  };
+  return (
+    <form className="pl-claim" aria-label={`Play for ${seat.name}`} onSubmit={(e) => { e.preventDefault(); go(); }}>
+      <h2>Play for {seat.name}?</h2>
+      <p>The computer has played this seat so far. You go on from there.</p>
+      <NameField label="What should we call you?" maxLength={14} nudge={nudge && !name.trim() ? 'Type your name first' : null} value={name} onChange={setName} />
+      <div>
+        <button type="button" className="pl-btn" onClick={onBack}>Go back</button>
+        <button type="submit" className="pl-btn is-go">Start playing</button>
+      </div>
+    </form>
+  );
+};
+
+export const SeatClaim: React.FC<{
+  seats: readonly ClaimSeat[];
+  onClaim: (id: string) => void;
+  /** For the seats of computer players. */
+  onTakeOver?: (id: string, name: string) => void;
+  /** Games without secrets on the table let anybody look on. */
+  onWatch?: () => void;
+  /** For somebody who has no seat and may not look on. */
+  later?: string;
+}> = ({ seats, onClaim, onTakeOver, onWatch, later = 'Stay on this page. After this game, the others can tap “Change who plays” to let you in.' }) => {
+  const [picked, setAsked] = useState<ClaimSeat | null>(null);
+  // As it is now: somebody else may have been quicker.
+  const asked = picked && seats.find((s) => s.id === picked.id && Boolean(s.computer) === Boolean(picked.computer));
+  if (asked?.computer) return <TakeOver seat={asked} onBack={() => setAsked(null)} onGo={(name) => onTakeOver?.(asked.id, name)} />;
   if (asked) {
     return (
       <section className="pl-claim" role="alertdialog" aria-label={`Are you ${asked.name}?`}>
         <h2>Are you {asked.name}?</h2>
-        <p>{asked.taken ? `${asked.name[0].toUpperCase()}${asked.name.slice(1)} is playing on another device right now. It stops there if you go on here.` : `Then you go on where ${asked.name} stopped, with the same secrets.`}</p>
+        <p>{asked.taken ? `${asked.name[0].toUpperCase()}${asked.name.slice(1)} is playing on another device right now. It stops there if you go on here.` : `Then you go on where ${asked.name} stopped.`}</p>
         <div>
           <button type="button" className="pl-btn" onClick={() => setAsked(null)}>No, go back</button>
           <button type="button" className="pl-btn is-go" onClick={() => onClaim(asked.id)}>Yes, that’s me</button>
@@ -328,20 +385,27 @@ export const SeatClaim: React.FC<{ seats: readonly ClaimSeat[]; onClaim: (id: st
       </section>
     );
   }
+  const list = (computer: boolean) => (
+    <ul>
+      {seats.filter((s) => Boolean(s.computer) === computer).map((s) => (
+        <li key={s.id}>
+          <button type="button" onClick={() => setAsked(s)}>
+            <LookDot look={s.look} /><b>{s.name}</b><small>{computer ? 'Computer player' : s.taken ? 'Playing now' : 'Free'}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+  const computers = Boolean(onTakeOver) && seats.some((s) => s.computer);
   return (
     <section className="pl-claim">
       <h2>The game is on. Who are you?</h2>
       <p>Tap your name to play from this device.</p>
-      <ul>
-        {seats.map((s) => (
-          <li key={s.id}>
-            <button type="button" onClick={() => setAsked(s)}>
-              <LookDot look={s.look} /><b>{s.name}</b><small>{s.taken ? 'Playing now' : 'Free'}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p>Not on the list? Stay on this page. After this game, the others can tap “Change who plays” to let you in.</p>
+      {list(false)}
+      {computers && <><p>New here? Take over from a computer player:</p>{list(true)}</>}
+      {onWatch
+        ? <><p>{computers ? 'Or look on, and join the next game.' : 'Not on the list? Look on, and join the next game.'}</p><button type="button" className="pl-btn" onClick={onWatch}>Just watch</button></>
+        : <p>{computers ? 'Or wait here.' : 'Not on the list?'} {later}</p>}
     </section>
   );
 };
@@ -372,7 +436,7 @@ export interface PartySetupProps {
 /** After this long, whoever waits to get into a room may do something else. */
 const LOOKING_MS = 7000;
 
-const Looking: React.FC<{ code: string; cover: string; gameName: string; onStop: () => void }> = ({ code, cover, gameName, onStop }) => {
+export const Looking: React.FC<{ code: string; cover: string; gameName: string; onStop: () => void }> = ({ code, cover, gameName, onStop }) => {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => setSlow(true), LOOKING_MS);

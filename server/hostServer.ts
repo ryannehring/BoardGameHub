@@ -181,7 +181,8 @@ export function createHostServer(options: HostOptions) {
     throw new Error('Set HOST_PASSCODE to a nonempty table passcode (up to 128 characters).');
   }
   const dist = realpathSync(options.dist ?? 'dist');
-  const index = readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const indexPath = path.join(dist, 'index.html');
+  readFileSync(indexPath, 'utf8');
   let origin = options.publicUrl ? httpsOrigin(options.publicUrl) : null;
   const publicMode = Boolean(origin || options.publicUrlFile);
   const auth = createLogin(options.passcode);
@@ -233,6 +234,7 @@ export function createHostServer(options: HostOptions) {
     }
     if (!read) return reply(res, 405, 'Method not allowed.');
     if (url.pathname === '/' || url.pathname === '/index.html') {
+      const index = await readFile(indexPath, 'utf8');
       const html = origin
         ? index.replace('<head>', `<head><meta name="bgh-public-url" content="${origin}">`)
         : index;

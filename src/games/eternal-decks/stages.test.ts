@@ -78,13 +78,13 @@ describe('Eternal Decks components', () => {
 });
 
 describe('Field Cards', () => {
-  it('keeps Lake and Swamp in colour order', () => {
+  it('keeps Lake and Swamp in color order', () => {
     const lake = scene(table('A'), [], 'lake', [num('a', 'red', 9)]);
     expect((['red', 'blue', 'green', 'yellow'] as Color[]).filter((suit) => canPlace(lake, num('x', suit, 1), 'top'))).toEqual(['blue']);
     lake.rows.top.rule = 'swamp';
     expect(allowed(lake, 'blue')).toEqual([1, 2, 3, 4, 5]);
   });
-  it('keeps Castle and Lost Forest to one colour, with purple free', () => {
+  it('keeps Castle and Lost Forest to one color, with purple free', () => {
     const state = scene(table('B'), [], 'castle', [num('a', 'red', 4)]);
     expect(allowed(state, 'red')).toEqual([5, 6, 7, 8, 9]);
     expect(allowed(state, 'blue')).toEqual([]);
@@ -158,7 +158,7 @@ describe('Stage C: Labyrinth', () => {
 describe('Stage D: Gate Keeper', () => {
   const battle = (mode: ModeId, hand: Card[], cards: Card[]) => scene(table('D', mode), [...hand, num('z', 'red', 9)], 'camp', cards);
 
-  it('covers a coloured Skull only with its colour and deals the number as damage', () => {
+  it('covers a colored Skull only with its color and deals the number as damage', () => {
     const state = battle('beginner', [num('r4', 'red', 4), num('b4', 'blue', 4)], [skull('s', 'red')]);
     expect(placeProblem(state, state.players[0]!.hand[1]!, 'top')).toMatch(/Red Skull/);
     const next = apply(state, { type: 'field', cardId: 'r4', row: 'top' });
@@ -169,7 +169,7 @@ describe('Stage D: Gate Keeper', () => {
     const key = apply(state, { type: 'field', cardId: 'r4', row: 'top' });
     expect([key.keys, key.hp]).toEqual([1, 20]);
   });
-  it('puts a White Skull on a coloured one, so any colour may hit', () => {
+  it('puts a White Skull on a colored one, so any color may hit', () => {
     let state = battle('beginner', [skull('w', 'white'), num('b4', 'blue', 4)], [skull('s', 'red')]);
     state = apply(state, { type: 'field', cardId: 'w', row: 'top', index: 0 });
     state.active = 0;
@@ -193,7 +193,7 @@ describe('Stage D: Gate Keeper', () => {
     expect(table('D', 'beginner', 2).gkDeck).toHaveLength(14);
     expect(table('D', 'beginner', 3).gkDeck).toHaveLength(16);
   });
-  it('D+: only the Key colour may land the hit, and the last Key needs an exact one', () => {
+  it('D+: only the Key color may land the hit, and the last Key needs an exact one', () => {
     const state = battle('advanced', [num('r4', 'red', 4)], [skull('s', 'red')]);
     state.hp = 12;
     expect([0, 1, 2, 3].map((seat) => isFinisher(state, seat))).toEqual([true, false, false, false]);
@@ -264,7 +264,7 @@ describe('Stage E: Silent', () => {
 });
 
 describe('Stage F: Dragon', () => {
-  it('starts each colour with its own D Eternal', () => {
+  it('starts each color with its own D Eternal', () => {
     const state = table('F');
     state.players.forEach((player) => {
       expect(player.personal).toEqual([{ eternal: COLOR_ETERNAL[player.color], jewel: false }]);
@@ -315,7 +315,7 @@ describe('Stage F: Dragon', () => {
 });
 
 describe('Seats, solo and old saves', () => {
-  it('deals two random second-colour cards under each two-player deck, and can swap the colours', () => {
+  it('deals two random second-color cards under each two-player deck, and can swap the colors', () => {
     const seconds = (swapSecond: boolean) =>
       createGame({ stage: 'A', seed: 9, swapSecond, players: [{ name: 'A', ai: false }, { name: 'B', ai: false }] }).players.map((p) => {
         const under = p.deck.slice(-2).map((card) => (card.kind === 'number' ? card.suit : card.kind));

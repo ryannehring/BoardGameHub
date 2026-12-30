@@ -17,34 +17,11 @@ import type {
 
 export const FACTIONS: FactionId[] = ['sharks', 'rangers', 'clearwater', 'octopus'];
 
-export const FACTION_META: Record<
-  FactionId,
-  { name: string; color: string; bg: string; motto: string }
-> = {
-  sharks: {
-    name: 'Sand Sharks',
-    color: '#f0be35',
-    bg: 'rgba(240, 190, 53, 0.16)',
-    motto: 'Bold coastal navigators & rapid reef surveyors',
-  },
-  rangers: {
-    name: 'Reef Rangers',
-    color: '#ef534a',
-    bg: 'rgba(239, 83, 74, 0.16)',
-    motto: 'Dedicated marine conservationists & habitat protectors',
-  },
-  clearwater: {
-    name: 'Clearwater',
-    color: '#d9e6f0',
-    bg: 'rgba(217, 230, 240, 0.16)',
-    motto: 'Precision oceanographers & deep-sea researchers',
-  },
-  octopus: {
-    name: 'Octopus Inc.',
-    color: '#b474e8',
-    bg: 'rgba(180, 116, 232, 0.16)',
-    motto: 'High-tech abyssal explorers & submersible engineers',
-  },
+export const FACTION_META: Record<FactionId, { name: string; color: string }> = {
+  sharks: { name: 'Sand Sharks', color: '#f0be35' },
+  rangers: { name: 'Reef Rangers', color: '#ef534a' },
+  clearwater: { name: 'Clearwater', color: '#d9e6f0' },
+  octopus: { name: 'Octopus Inc.', color: '#b474e8' },
 };
 
 /** Ocean column letters, up to the 7 columns of mission 5 */
@@ -52,41 +29,18 @@ export const COLUMN_LETTERS = 'ABCDEFG';
 
 export const ATTRIBUTES: AttributeId[] = ['reputation', 'inspiration', 'coordination', 'ingenuity'];
 
-export const ATTR_META: Record<
-  AttributeId,
-  { name: string; short: string; color: string; effect: string }
-> = {
-  reputation: {
-    name: 'Reputation',
-    short: 'REP',
-    color: '#d97642',
-    effect: 'Recruitment tier (1–5)',
-  },
-  inspiration: {
-    name: 'Inspiration',
-    short: 'INSP',
-    color: '#53a653',
-    effect: 'Effort discs per round (1–5)',
-  },
-  coordination: {
-    name: 'Coordination',
-    short: 'COORD',
-    color: '#dfb841',
-    effect: 'Reassign specialists per round (1–5)',
-  },
-  ingenuity: {
-    name: 'Ingenuity',
-    short: 'ING',
-    color: '#3494c9',
-    effect: 'Technology depth/range (1–5) + Vessels at 2 & 7',
-  },
+export const ATTR_META: Record<AttributeId, { name: string; color: string }> = {
+  reputation: { name: 'Reputation', color: '#e58a55' },
+  inspiration: { name: 'Inspiration', color: '#69bd69' },
+  coordination: { name: 'Coordination', color: '#e6c04c' },
+  ingenuity: { name: 'Ingenuity', color: '#56aee0' },
 };
 
-export const FIELD_META: Record<FieldSymbol, { name: string; color: string; glyph: string }> = {
-  blue: { name: 'Oceanography', color: '#6ea8c9', glyph: '▲' },
-  yellow: { name: 'Ecology', color: '#e3bf4f', glyph: '◔' },
-  brown: { name: 'Marine Tech', color: '#a87c5d', glyph: '⋈' },
-  green: { name: 'Conservation', color: '#8ba854', glyph: '◆' },
+export const FIELD_META: Record<FieldSymbol, { name: string; color: string }> = {
+  blue: { name: 'Oceanography', color: '#7fb8da' },
+  yellow: { name: 'Ecology', color: '#e3bf4f' },
+  brown: { name: 'Marine Tech', color: '#c79a7a' },
+  green: { name: 'Conservation', color: '#9cbc62' },
 };
 
 /** Official level brackets for spaces 0..12 on all 4 tracks */
@@ -106,11 +60,11 @@ export function attributeVp(value: number): number {
 }
 
 export const DEPTH_NAMES: Record<1 | 2 | 3 | 4 | 5, string> = {
-  1: 'Surface (0m)',
-  2: 'Epipelagic (0–200m)',
-  3: 'Mesopelagic (200–1000m)',
-  4: 'Bathypelagic (1000–4000m)',
-  5: 'Abyssopelagic (4000m+)',
+  1: 'Surface',
+  2: 'Sunlight',
+  3: 'Twilight',
+  4: 'Midnight',
+  5: 'Abyss',
 };
 
 const a = (attr: AttributeId, n = 1): Reward => ({ kind: 'attr', attr, n });
@@ -118,31 +72,6 @@ const res = (n: number): Reward => ({ kind: 'research', n });
 const imp = (n = 1): Reward => ({ kind: 'impact', n });
 const disc = (n = 1): Reward => ({ kind: 'disc', n });
 const promo = (): Reward => ({ kind: 'promote' });
-
-export function rewardText(r: Reward): string {
-  switch (r.kind) {
-    case 'attr':
-      return `+${r.n ?? 1} ${ATTR_META[r.attr].short}`;
-    case 'anyAttr':
-      return '+1 Any Track';
-    case 'lowestAttr':
-      return '+1 Lowest Track';
-    case 'research':
-      return `+${r.n} Research`;
-    case 'impact':
-      return `+${r.n ?? 1} Impact`;
-    case 'disc':
-      return `+${r.n ?? 1} Disc`;
-    case 'promote':
-      return 'Promote Specialist';
-    case 'discover':
-      return `Discover D${r.minDepth}–${r.maxDepth}`;
-    case 'freeAction':
-      return `Free ${r.action}${r.here ? ' here' : ''}`;
-    case 'field':
-      return `${FIELD_META[r.field].name} Field`;
-  }
-}
 
 /* ==================== SPECIALISTS (Team Leader + 21 Official Specialists) ==================== */
 
@@ -165,8 +94,8 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorName: 'Acoustics Engineer',
     juniorRewards: [a('coordination')],
     juniorActions: [{ options: ['sonar'] }],
-    seniorRewards: [imp()],
-    seniorActions: [{ options: ['travel'] }, { options: ['sonar'] }],
+    seniorRewards: [a('coordination')],
+    seniorActions: [{ options: ['travel', 'sonar'] }],
   },
   {
     id: 'reef-diver',
@@ -248,7 +177,7 @@ export const SPECIALISTS: SpecialistDef[] = [
     juniorRewards: [],
     juniorActions: [{ options: ['travel'] }, { options: ['dive'] }],
     seniorRewards: [a('reputation', 2)],
-    seniorActions: [{ options: ['dive'] }, { options: ['dive'] }],
+    seniorActions: [{ options: ['dive'] }, { options: ['conserve'] }],
   },
   // Tier 4 (2 of each)
   {
@@ -269,14 +198,14 @@ export const SPECIALISTS: SpecialistDef[] = [
     juniorRewards: [imp()],
     juniorActions: [{ options: ['dive'] }, { options: ['dive'] }],
     seniorRewards: [res(2)],
-    seniorActions: [{ options: ['dive'] }, { options: ['conserve'] }],
+    seniorActions: [{ options: ['travel'] }, { options: ['conserve'] }],
   },
   {
     id: 'oceanographer',
     tier: 4,
     juniorName: 'Oceanographer',
     seniorName: 'Environmental Ambassador',
-    juniorRewards: [{ kind: 'anyAttr' }],
+    juniorRewards: [a('reputation'), a('inspiration'), a('coordination'), a('ingenuity')],
     juniorActions: [{ options: ['sonar', 'journal'] }],
     seniorRewards: [imp(2)],
     seniorActions: [],
@@ -292,7 +221,7 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'biotechnologist',
-    seniorScoreText: '1 VP per depth where you have a Journal disc',
+    seniorScoreText: '1 point for each depth where you have a journal disc',
   },
   {
     id: 'ichthyologist',
@@ -304,19 +233,19 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'ichthyologist',
-    seniorScoreText: '1 VP per Conservation disc in your best zone',
+    seniorScoreText: '1 point for each conserve disc in the zone where you have most',
   },
   {
     id: 'adventurer',
     tier: 5,
     juniorName: 'Adventurer',
     seniorName: 'Renowned Adventurer',
-    juniorRewards: [a('inspiration', 2)],
+    juniorRewards: [a('inspiration', 3)],
     juniorActions: [{ options: ['sonar'] }, { options: ['sonar'] }],
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'adventurer',
-    seniorScoreText: '1 VP for every 3 zones where you have a disc or vessel',
+    seniorScoreText: '1 point for every 3 zones where you have a disc or a submarine',
   },
   {
     id: 'robotics-engineer',
@@ -328,7 +257,7 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'robotics-engineer',
-    seniorScoreText: '4 VP',
+    seniorScoreText: '4 points',
   },
   {
     id: 'fleet-coordinator',
@@ -340,7 +269,7 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'fleet-coordinator',
-    seniorScoreText: '1 VP per 2 completed links shared with opponents',
+    seniorScoreText: '1 point for every 2 links that you share with somebody else',
   },
   {
     id: 'mentor',
@@ -348,23 +277,23 @@ export const SPECIALISTS: SpecialistDef[] = [
     juniorName: 'Mentor',
     seniorName: 'Renowned Mentor',
     juniorRewards: [a('coordination', 2)],
-    juniorActions: [{ options: ['journal'] }, { options: [], promoteOnly: true }],
+    juniorActions: [{ options: ['journal'], orPromote: true }],
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'mentor',
-    seniorScoreText: '1 VP per other Senior Specialist you have',
+    seniorScoreText: '1 point for each other promoted crew member',
   },
   {
     id: 'dive-team-leader',
     tier: 5,
     juniorName: 'Dive Team Leader',
     seniorName: 'Renowned Dive Team Leader',
-    juniorRewards: [a('ingenuity', 2)],
+    juniorRewards: [a('ingenuity', 3)],
     juniorActions: [{ options: ['travel'] }, { options: ['dive'] }],
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'dive-team-leader',
-    seniorScoreText: '1 VP per 2 empty Dive sites in the ocean',
+    seniorScoreText: '1 point for every 2 dive places without a token',
   },
   {
     id: 'ocean-historian',
@@ -376,7 +305,7 @@ export const SPECIALISTS: SpecialistDef[] = [
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'ocean-historian',
-    seniorScoreText: '3 VP per complete set of all 4 Field symbols',
+    seniorScoreText: '3 points for each set of all 4 field symbols',
   },
   {
     id: 'biogeographer',
@@ -384,11 +313,11 @@ export const SPECIALISTS: SpecialistDef[] = [
     juniorName: 'Biogeographer',
     seniorName: 'Renowned Biogeographer',
     juniorRewards: [a('ingenuity')],
-    juniorActions: [{ options: ['travel'] }, { options: ['sonar'] }, { options: ['conserve'] }],
+    juniorActions: [{ options: ['travel'] }, { options: ['dive'] }, { options: ['conserve'] }],
     seniorRewards: [],
     seniorActions: [],
     seniorScoreKey: 'biogeographer',
-    seniorScoreText: '1 VP per zone where you have a Conservation disc',
+    seniorScoreText: '1 point for each zone where you have a conserve disc',
   },
 ];
 
@@ -399,30 +328,30 @@ export function specialistById(id: string): SpecialistDef {
 /* ==================== DIVE TOKENS (12 Official Types, 3 each = 36 total) ==================== */
 
 export const DIVE_TOKENS: DiveTokenDef[] = [
-  { id: 'dive-promote', name: 'Promotion Log', research: 3, effectLabel: 'Promote a Specialist', effect: promo() },
-  { id: 'dive-impact', name: 'Marine Breakthrough', research: 3, effectLabel: '+1 Impact', effect: imp() },
-  { id: 'dive-sonar', name: 'Echo Ping', research: 3, effectLabel: 'Free Sonar action', effect: { kind: 'freeAction', action: 'sonar' } },
-  { id: 'dive-any-attr', name: 'Research Specimen', research: 4, effectLabel: '+1 Any Attribute', effect: { kind: 'anyAttr' } },
-  { id: 'dive-dive', name: 'Deep Current', research: 3, effectLabel: 'Free Dive action', effect: { kind: 'freeAction', action: 'dive' } },
-  { id: 'dive-travel', name: 'Slipstream', research: 3, effectLabel: 'Free Travel action', effect: { kind: 'freeAction', action: 'travel' } },
-  { id: 'dive-journal', name: 'Field Notes', research: 3, effectLabel: 'Free Journal action', effect: { kind: 'freeAction', action: 'journal' } },
-  { id: 'dive-disc', name: 'Reserve Crew', research: 3, effectLabel: '+1 Staging Disc', effect: disc() },
-  { id: 'dive-4res', name: 'Rich Core Sample', research: 4, effectLabel: '+4 Research', effect: res(4) },
+  { id: 'dive-promote', name: 'Promotion Log', research: 4, effectLabel: 'Promote a crew member', effect: promo() },
+  { id: 'dive-impact', name: 'Marine Breakthrough', research: 3, effectLabel: '1 Impact marker', effect: imp() },
+  { id: 'dive-sonar', name: 'Echo Ping', research: 3, effectLabel: 'A free Sonar', effect: { kind: 'freeAction', action: 'sonar' } },
+  { id: 'dive-any-attr', name: 'Research Specimen', research: 4, effectLabel: '1 step on any track', effect: { kind: 'anyAttr' } },
+  { id: 'dive-dive', name: 'Deep Current', research: 3, effectLabel: 'A free Dive', effect: { kind: 'freeAction', action: 'dive' } },
+  { id: 'dive-travel', name: 'Slipstream', research: 3, effectLabel: 'A free Travel', effect: { kind: 'freeAction', action: 'travel' } },
+  { id: 'dive-journal', name: 'Field Notes', research: 3, effectLabel: 'A free Journal', effect: { kind: 'freeAction', action: 'journal' } },
+  { id: 'dive-disc', name: 'Reserve Crew', research: 3, effectLabel: '1 disc', effect: disc() },
+  { id: 'dive-4res', name: 'Rich Core Sample', research: 4, effectLabel: '4 research', effect: res(4) },
   {
     id: 'dive-conserve-disc',
     name: 'Habitat Grant',
     research: 3,
-    effectLabel: 'Conserve at -1 Research cost',
+    effectLabel: 'A free Conserve, 1 research cheaper',
     effect: { kind: 'freeAction', action: 'conserve', discount: 1 },
   },
   {
     id: 'dive-discard5',
     name: 'Intensive Analysis',
     research: 3,
-    effectLabel: 'Discard 1 Staging Disc for +5 Research',
+    effectLabel: 'Pay 1 disc and get 5 research',
     effect: { kind: 'discardDiscFor5Research' },
   },
-  { id: 'dive-lowest-attr', name: 'Balanced Training', research: 3, effectLabel: '+1 Lowest Attribute', effect: { kind: 'lowestAttr' } },
+  { id: 'dive-lowest-attr', name: 'Balanced Training', research: 3, effectLabel: '1 step on your lowest track', effect: { kind: 'lowestAttr' } },
 ];
 
 export function diveTokenById(id: string): DiveTokenDef {
@@ -564,7 +493,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { a: 'c2', b: 'c3', rewards: [a('inspiration', 2)] },
       { a: 'c3', b: 'c4', rewards: [a('coordination')] },
     ],
-    specialRule: 'When all 4 Conservation sites are filled, every player with a disc here may Promote a Specialist.',
+    specialRule: 'When all 4 conserve spaces are taken, everybody with a disc here may promote a crew member.',
   },
   {
     id: 'calm-seas',
@@ -680,7 +609,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Rich ancient dive site (4 tokens) with deep sonar relay.',
+    specialRule: 'Four Dive tokens lie here.',
   },
   {
     id: 'resupply-modules',
@@ -733,7 +662,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Deep cargo wreck holding extra Dive tokens.',
+    specialRule: 'More Dive tokens than anywhere else.',
   },
   {
     id: 'whale-calving',
@@ -817,7 +746,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { a: 'c1', b: 'j1', rewards: [a('reputation')] },
       { a: 'c2', b: 'j1', rewards: [a('coordination')] },
     ],
-    specialRule: 'High-value twilight conservation & journal triangle.',
+    specialRule: 'Conserve and journal spaces that are linked.',
   },
   {
     id: 'vortex',
@@ -849,7 +778,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     journalSites: [],
     links: [],
     leaveTechBonus: 1,
-    specialRule: 'Vortex currents boost outgoing Travel range & depth by +1.',
+    specialRule: 'From here you can sail 1 place farther and deeper.',
   },
   {
     id: 'thermal-vents',
@@ -866,7 +795,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { id: 'j2', field: 'blue' },
     ],
     links: [],
-    specialRule: 'Diving here grants +1 bonus Research.',
+    specialRule: 'A dive here also brings 1 research.',
   },
   {
     id: 'deepwater-shark',
@@ -880,7 +809,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Each Dive here also grants +1 Reputation!',
+    specialRule: 'A dive here also brings 1 Reputation.',
   },
   {
     id: 'rift-valley',
@@ -973,7 +902,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Rich 6-token dive site awarding +1 bonus Research per Dive.',
+    specialRule: 'Six Dive tokens lie here. A dive also brings 1 research.',
   },
   {
     id: 'continental-shelf',
@@ -1017,7 +946,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Each Dive at the Brine Pool also grants +1 Impact!',
+    specialRule: 'A dive here also brings 1 Impact marker.',
   },
   {
     id: 'sponge-gardens',
@@ -1056,7 +985,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { a: 'c1', b: 'c2', rewards: [imp()] },
       { a: 'c2', b: 'c3', rewards: [imp()] },
     ],
-    specialRule: 'Diving at the Seamount also advances your lowest attribute by +1.',
+    specialRule: 'A dive here also brings 1 step on your lowest track.',
   },
 
   // ----- DEPTH 5 (Abyssopelagic, 6 non-mission zones) -----
@@ -1118,7 +1047,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { id: 'j3', field: 'brown' },
     ],
     links: [],
-    specialRule: 'Diving here also grants a free Journal action!',
+    specialRule: 'A dive here also brings a free Journal.',
   },
   {
     id: 'abyssal-trench',
@@ -1142,7 +1071,7 @@ const LEGACY_ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
-    specialRule: 'Arriving grants a free Sonar action along the deep trench track.',
+    specialRule: 'Whoever arrives gets a free Sonar.',
   },
   {
     id: 'black-smoker',
@@ -1159,7 +1088,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { id: 'j2', field: 'blue' },
     ],
     links: [],
-    specialRule: 'Diving here grants a free Travel action away from the depths.',
+    specialRule: 'After a dive here you may sail on.',
   },
   {
     id: 'seafloor-restoration',
@@ -1185,7 +1114,7 @@ const LEGACY_ZONES: ZoneDef[] = [
       { a: 'c5', b: 'c6', rewards: [imp()] },
       { a: 'c3', b: 'c6', rewards: [imp()] },
     ],
-    specialRule: 'Arriving grants a free Conservation action!',
+    specialRule: 'Whoever arrives gets a free Conserve.',
   },
 ];
 
@@ -1244,7 +1173,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['brown'],
     youRewards: [a('ingenuity', 2), promo()],
     otherRewards: [a('ingenuity')],
-    summary: 'You: +2 ING, Promote · Others: +1 ING',
   },
   {
     id: 'anchor-1',
@@ -1255,7 +1183,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'brown'],
     youRewards: [promo()],
     otherRewards: [a('ingenuity')],
-    summary: '1 VP · You: Promote · Others: +1 ING',
   },
   {
     id: 'anchor-2',
@@ -1266,7 +1193,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['brown'],
     youRewards: [a('reputation', 2), promo()],
     otherRewards: [a('reputation')],
-    summary: 'You: +2 REP, Promote · Others: +1 REP',
   },
   {
     id: 'anchor-3',
@@ -1277,7 +1203,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['yellow', 'brown'],
     youRewards: [a('inspiration', 2), promo()],
     otherRewards: [disc()],
-    summary: 'You: +2 INSP, Promote · Others: +1 Disc',
   },
   {
     id: 'anchor-4',
@@ -1289,7 +1214,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     youRewards: [promo()],
     otherRewards: [],
     actionSlots: [{ options: ['conserve'], anySameDepth: true }],
-    summary: 'You: Promote · Action: Conserve at same depth',
   },
   {
     id: 'anchor-5',
@@ -1301,7 +1225,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     youRewards: [a('coordination'), promo()],
     otherRewards: [],
     actionSlots: [{ options: ['travel'], techBonus: 1 }],
-    summary: 'You: +1 COORD, Promote · Action: Travel (+1 Tech)',
   },
   {
     id: 'anchor-6',
@@ -1312,7 +1235,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['yellow'],
     youRewards: [a('coordination'), promo()],
     otherRewards: [],
-    summary: 'You: +1 COORD, Promote',
   },
   {
     id: 'anchor-7',
@@ -1323,7 +1245,6 @@ export const ANCHOR_JOURNALS: JournalDef[] = [
     fields: ['yellow'],
     youRewards: [a('reputation'), promo()],
     otherRewards: [],
-    summary: 'You: +1 REP, Promote',
   },
 ];
 
@@ -1337,7 +1258,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['yellow'],
     youRewards: [a('inspiration'), imp(), promo()],
     otherRewards: [],
-    summary: 'You: +1 INSP, +1 Impact, Promote',
   },
   {
     id: 'journal-1',
@@ -1352,7 +1272,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
       { options: ['conserve'], anySameDepth: true },
       { options: ['conserve'], anySameDepth: true },
     ],
-    summary: 'You: +2 REP, Promote · 2× Action: Conserve same depth',
   },
   {
     id: 'journal-2',
@@ -1363,7 +1282,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['yellow', 'brown'],
     youRewards: [a('coordination'), a('ingenuity'), promo()],
     otherRewards: [a('coordination')],
-    summary: 'You: +1 COORD, +1 ING, Promote · Others: +1 COORD',
   },
   {
     id: 'journal-3',
@@ -1371,11 +1289,10 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 3,
     vp: 0,
-    fields: ['yellow', 'brown', 'green'],
+    fields: ['brown', 'green'],
     youRewards: [a('reputation'), promo()],
     otherRewards: [res(2)],
     actionSlots: [{ options: [], promoteOnly: true }],
-    summary: 'You: +1 REP, Promote · Others: +2 Res · Action: Promote',
   },
   {
     id: 'journal-4',
@@ -1383,14 +1300,13 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 2,
     vp: 0,
-    fields: ['yellow', 'brown', 'green'],
+    fields: ['brown', 'green'],
     youRewards: [promo()],
     otherRewards: [a('inspiration')],
     actionSlots: [
       { options: ['travel'], techBonus: 1 },
       { options: ['travel'], techBonus: 1 },
     ],
-    summary: 'You: Promote · Others: +1 INSP · 2× Action: Travel (+1 Tech)',
   },
   {
     id: 'journal-5',
@@ -1398,11 +1314,10 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 3,
     vp: 0,
-    fields: ['yellow', 'brown', 'green'],
+    fields: ['brown', 'green'],
     youRewards: [a('inspiration', 2), promo()],
     otherRewards: [a('coordination')],
     actionSlots: [{ options: ['dive'], extraDive: true }],
-    summary: 'You: +2 INSP, Promote · Others: +1 COORD · Action: Double Dive',
   },
   {
     id: 'journal-6',
@@ -1410,14 +1325,13 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 3,
     vp: 0,
-    fields: ['yellow', 'brown', 'green'],
+    fields: ['brown', 'green'],
     youRewards: [imp(), promo()],
     otherRewards: [res(2)],
     actionSlots: [
       { options: ['conserve'], anySameDepth: true },
       { options: ['conserve'], anySameDepth: true },
     ],
-    summary: 'You: +1 Impact, Promote · Others: +2 Res · 2× Conserve same depth',
   },
   {
     id: 'journal-7',
@@ -1428,7 +1342,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'yellow'],
     youRewards: [a('ingenuity', 2)],
     otherRewards: [],
-    summary: '2 VP · You: +2 ING',
   },
   {
     id: 'journal-8',
@@ -1439,7 +1352,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'yellow'],
     youRewards: [a('coordination'), promo()],
     otherRewards: [],
-    summary: '2 VP · You: +1 COORD, Promote',
   },
   {
     id: 'journal-9',
@@ -1450,7 +1362,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'yellow'],
     youRewards: [a('reputation'), promo()],
     otherRewards: [],
-    summary: '2 VP · You: +1 REP, Promote',
   },
   {
     id: 'journal-10',
@@ -1462,7 +1373,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     youRewards: [a('coordination'), promo()],
     otherRewards: [],
     actionSlots: [{ options: ['dive'], extraDive: true }],
-    summary: 'You: +1 COORD, Promote · Action: Double Dive',
   },
   {
     id: 'journal-11',
@@ -1474,7 +1384,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     youRewards: [],
     otherRewards: [],
     actionSlots: [{ options: ['sonar'], sonarDiscover: [3, 5] }],
-    summary: '3 VP · Action: Discover D3–5 Zone',
   },
   {
     id: 'journal-12',
@@ -1489,7 +1398,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
       { options: [], promoteOnly: true },
       { options: [], promoteOnly: true },
     ],
-    summary: '2 VP · 2× Action: Promote Specialist',
   },
   {
     id: 'journal-13',
@@ -1497,10 +1405,9 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 4,
     vp: 2,
-    fields: ['blue', 'yellow', 'brown'],
+    fields: ['blue', 'brown'],
     youRewards: [a('reputation'), a('inspiration'), a('coordination')],
     otherRewards: [disc()],
-    summary: '2 VP · You: +1 REP/INSP/COORD · Others: +1 Disc',
   },
   {
     id: 'journal-14',
@@ -1511,7 +1418,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue'],
     youRewards: [],
     otherRewards: [],
-    summary: '4 VP',
   },
   {
     id: 'journal-15',
@@ -1522,7 +1428,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'brown'],
     youRewards: [],
     otherRewards: [a('ingenuity')],
-    summary: '3 VP · Others: +1 ING',
   },
   {
     id: 'journal-16',
@@ -1533,7 +1438,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue'],
     youRewards: [],
     otherRewards: [],
-    summary: '2 VP',
   },
   {
     id: 'journal-17',
@@ -1544,7 +1448,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['blue', 'yellow'],
     youRewards: [imp(2), a('ingenuity')],
     otherRewards: [],
-    summary: '2 VP · You: +2 Impact, +1 ING',
   },
   {
     id: 'journal-18',
@@ -1552,10 +1455,9 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 2,
     vp: 0,
-    fields: ['yellow', 'brown'],
+    fields: ['brown'],
     youRewards: [a('coordination', 2), promo()],
     otherRewards: [a('coordination')],
-    summary: 'You: +2 COORD, Promote · Others: +1 COORD',
   },
   {
     id: 'journal-19',
@@ -1563,10 +1465,9 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 2,
     vp: 0,
-    fields: ['yellow', 'brown'],
+    fields: ['brown'],
     youRewards: [a('inspiration', 2), promo()],
     otherRewards: [a('inspiration')],
-    summary: 'You: +2 INSP, Promote · Others: +1 INSP',
   },
   {
     id: 'journal-20',
@@ -1574,11 +1475,10 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     anchor: false,
     cost: 3,
     vp: 0,
-    fields: ['yellow', 'green'],
+    fields: ['green'],
     youRewards: [promo()],
     otherRewards: [],
     actionSlots: [{ options: ['sonar'], sonarDiscover: [3, 5] }],
-    summary: 'You: Promote · Action: Discover D3–5 Zone',
   },
   {
     id: 'journal-21',
@@ -1590,7 +1490,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     youRewards: [promo()],
     otherRewards: [],
     actionSlots: [{ options: ['travel'], techBonus: 1 }],
-    summary: 'You: Promote · Action: Travel (+1 Tech)',
   },
   {
     id: 'journal-22',
@@ -1601,7 +1500,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['yellow', 'brown'],
     youRewards: [a('reputation', 2), imp(), promo()],
     otherRewards: [{ kind: 'lowestAttr' }],
-    summary: 'You: +2 REP, +1 Impact, Promote · Others: +1 Lowest Track',
   },
   {
     id: 'journal-23',
@@ -1612,7 +1510,6 @@ export const REGULAR_JOURNALS: JournalDef[] = [
     fields: ['yellow'],
     youRewards: [a('ingenuity'), imp(), promo()],
     otherRewards: [],
-    summary: 'You: +1 ING, +1 Impact, Promote',
   },
 ];
 
@@ -1628,44 +1525,44 @@ export const BONUS_GOALS: BonusGoalDef[] = [
   {
     id: 'bonus-0',
     title: 'Scholarly',
-    description: 'Combined leftover Research across all players',
+    description: 'Research left over, on kept Dive tokens too',
     metric: 'leftover-research',
-    thresholds: { 1: 7, 2: 12, 3: 16, 4: 20 },
+    thresholds: { 1: 6, 2: 12, 3: 18, 4: 24 },
   },
   {
     id: 'bonus-1',
     title: 'Thorough',
-    description: 'Fully completed Ocean Zones (all sites filled)',
+    description: 'Zones with no free space and no Dive token left',
     metric: 'full-zones',
-    thresholds: { 1: 2, 2: 3, 3: 4, 4: 5 },
+    thresholds: { 1: 4, 2: 7, 3: 9, 4: 11 },
   },
   {
     id: 'bonus-2',
     title: 'Esteemed',
-    description: 'Combined Reputation + Inspiration track spaces',
+    description: 'Steps on the Reputation and Inspiration tracks',
     metric: 'rep-insp',
-    thresholds: { 1: 14, 2: 26, 3: 36, 4: 46 },
+    thresholds: { 1: 22, 2: 40, 3: 56, 4: 70 },
   },
   {
     id: 'bonus-3',
     title: 'Resourceful',
-    description: 'Combined Coordination + Ingenuity track spaces',
+    description: 'Steps on the Coordination and Ingenuity tracks',
     metric: 'coord-ing',
-    thresholds: { 1: 14, 2: 26, 3: 36, 4: 46 },
+    thresholds: { 1: 22, 2: 40, 3: 56, 4: 70 },
   },
   {
     id: 'bonus-4',
     title: 'Synergistic',
-    description: 'Zones containing at least one disc from every player',
+    description: 'Zones where every player has a disc or a submarine',
     metric: 'all-players-zones',
-    thresholds: { 1: 6, 2: 4, 3: 3, 4: 2 },
+    thresholds: { 1: 11, 2: 9, 3: 7, 4: 6 },
   },
   {
     id: 'bonus-5',
     title: 'Dedicated',
-    description: 'Total Senior Specialists across the team',
+    description: 'Crew members who are not promoted',
     metric: 'junior-specs',
-    thresholds: { 1: 3, 2: 6, 3: 9, 4: 11 },
+    thresholds: { 1: 5, 2: 9, 3: 13, 4: 16 },
   },
 ];
 
@@ -1673,32 +1570,32 @@ export const SETBACKS: SetbackDef[] = [
   {
     id: 'setback-0',
     title: 'Exhaustion',
-    description: 'Each player discards 1 Staging Disc to supply (if available).',
+    description: 'Everybody takes one disc back from a protected space. The space is free again.',
   },
   {
     id: 'setback-1',
     title: 'Tsunami',
-    description: 'All Vessels are pushed 1 column closer to Column A (if adjacent zone exists).',
+    description: 'All submarines are pushed two zones to the left, or as far as they can go.',
   },
   {
     id: 'setback-2',
     title: 'Volcanic Activity',
-    description: 'All Vessels rise 1 depth toward the surface (if zone exists above).',
+    description: 'All submarines rise two zones, or as far as they can go.',
   },
   {
     id: 'setback-3',
     title: 'Protected Waters',
-    description: 'Remove 1 Dive token from every Dive site currently in play.',
+    description: 'The depth-3 zone with the most discs is closed. Its discs go back, and a new zone takes its place.',
   },
   {
     id: 'setback-4',
     title: 'Government Intervention',
-    description: 'Each player loses 2 Research (minimum 0).',
+    description: 'Everybody gives up one of their discs at depth 1 or 2.',
   },
   {
     id: 'setback-5',
     title: 'Funding Shortage',
-    description: 'Each player reduces their lowest non-zero attribute by 1.',
+    description: 'Everybody lowers their lowest track by two, or turns a promoted specialist back.',
   },
 ];
 
@@ -1713,7 +1610,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
     id: 'mission-1',
     number: 1,
     name: 'Mission 1: The Call of the Ocean',
-    subtitle: 'Learn the ropes — Sonar, Journals, and Conservation all shine equally.',
+    subtitle: 'Right for a first evening: every kind of action counts.',
     columns: 5,
     startingZones: [
       { col: 1, depth: 1, zoneId: 'volcanic-island' },
@@ -1762,7 +1659,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm1-g1',
         title: 'Goal 1: Discover',
-        description: '1 VP per Sonar disc in the ocean (+5 / +3 leader bonus)',
+        description: '1 point for each of your sonar discs',
         metric: 'sonar-all',
         firstBonus: 5,
         secondBonus: 3,
@@ -1771,7 +1668,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm1-g2',
         title: 'Goal 2: Journal',
-        description: '1 VP per Journal disc in the ocean (+3 / +1 leader bonus)',
+        description: '1 point for each of your journal discs',
         metric: 'journal-all',
         firstBonus: 3,
         secondBonus: 1,
@@ -1780,7 +1677,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm1-g3',
         title: 'Goal 3: Conserve',
-        description: '1 VP per Conservation disc in the ocean (+7 / +4 leader bonus)',
+        description: '1 point for each of your conserve discs',
         metric: 'conserve-all',
         firstBonus: 7,
         secondBonus: 4,
@@ -1792,7 +1689,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
     id: 'mission-2',
     number: 2,
     name: 'Mission 2: Maps and Charts',
-    subtitle: 'Push east across the open ocean and chart the uncharted depths.',
+    subtitle: 'Explore the ocean to the east, and chart its depths.',
     columns: 5,
     startingZones: [
       { col: 0, depth: 1, zoneId: 'sea-star' },
@@ -1831,7 +1728,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm2-g1',
         title: 'Goal 1: Map the Ocean Currents',
-        description: '1 VP per Sonar disc in columns B & C (+4 / +2 leader)',
+        description: '1 point for each of your sonar discs in columns B and C',
         metric: 'sonar-bc',
         firstBonus: 4,
         secondBonus: 2,
@@ -1840,7 +1737,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm2-g2',
         title: 'Goal 2: Explore the Far Reaches',
-        description: '1 VP per disc or Vessel in columns D & E (+7 / +4 leader)',
+        description: '1 point for each of your discs and submarines in columns D and E',
         metric: 'presence-de',
         firstBonus: 7,
         secondBonus: 4,
@@ -1849,7 +1746,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm2-g3',
         title: 'Goal 3: Chart the Ocean Topography',
-        description: '1 VP per Zone at depths 2/3/4 where you have a disc (+2 / +1 leader)',
+        description: '1 point for each zone at depth 2, 3 or 4 where you have a disc',
         metric: 'zones-d234',
         firstBonus: 2,
         secondBonus: 1,
@@ -1861,7 +1758,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
     id: 'mission-3',
     number: 3,
     name: 'Mission 3: The Oceanic Journal',
-    subtitle: 'Race to publish Journals and dominate scientific fields.',
+    subtitle: 'Publish as many journals as you can.',
     columns: 5,
     startingZones: [
       { col: 2, depth: 1, zoneId: 'sea-star' },
@@ -1909,7 +1806,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm3-g1',
         title: 'Goal 1: Survey the Shallows',
-        description: '1 VP per Sonar disc at depths 1 & 2 (+6 / +3 leader)',
+        description: '1 point for each of your sonar discs at depth 1 or 2',
         metric: 'sonar-d12',
         firstBonus: 6,
         secondBonus: 3,
@@ -1918,7 +1815,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm3-g2',
         title: 'Goal 2: Journal the Depths',
-        description: '1 VP per Journal disc or Vessel at depths 3/4/5 (+4 / +2 leader)',
+        description: '1 point for each of your journal discs and submarines at depth 3, 4 or 5',
         metric: 'journal-vessel-d345',
         firstBonus: 4,
         secondBonus: 2,
@@ -1927,7 +1824,7 @@ const LEGACY_SCENARIOS: ScenarioDef[] = [
       {
         id: 'm3-g3',
         title: 'Goal 3: Dedicated Research',
-        description: '1 VP per Field symbol of your most-owned type (+2 VP per Field majority)',
+        description: '1 point for each field symbol of the kind you have most of. Whoever has the most of a kind gets 2 more',
         metric: 'best-field',
         firstBonus: 2,
         secondBonus: 0,

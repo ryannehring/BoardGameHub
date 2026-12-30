@@ -1,7 +1,12 @@
 import { nextStateRandom, shuffleArray } from '../../hub/random';
+import { distinctNames, personOf, type Person } from '../../hub/words';
 import {
+  aCard,
+  cardName,
   COLOR_ETERNAL,
   COLOR_NAME,
+  curseEnds,
+  curseShort,
   DRAGON_POOL,
   ETERNAL_BY_ID,
   ETERNALS,
@@ -20,7 +25,7 @@ import {
   RANDOM_SUITS,
   RIVER_RECIPES,
   ROW_IDS,
-  STAR_LABEL,
+  STAR_DONE,
   STAR_ORDER,
   stageById,
   stageTitle,
@@ -37,6 +42,7 @@ import type {
   Card,
   Color,
   CreateOptions,
+  End,
   EternalId,
   EternalState,
   Face,
@@ -45,6 +51,7 @@ import type {
   GameEvent,
   GkCard,
   KeyBonusId,
+  LogLine,
   Pending,
   Placed,
   PlacedCard,
@@ -68,9 +75,27 @@ export const MAX_HP = 20;
 
 /* ---------------------------------------------------------------- helpers */
 
-function pushLog(state: EternalState, line: string) {
-  state.log.unshift(line);
+function addLine(state: EternalState, line: Omit<LogLine, 'id' | 'turn'>) {
+  state.logSeq = (state.logSeq ?? 0) + 1;
+  state.log.unshift({ id: state.logSeq, turn: state.turn ?? 0, ...line });
   if (state.log.length > 40) state.log.length = 40;
+}
+
+/** Something about the table itself. */
+function pushLog(state: EternalState, text: string) {
+  addLine(state, { seat: null, text });
+}
+
+/** What a player did: "Rose plays Red 4 on Mountain." for the others, "You play Red 4 on Mountain." for Rose. */
+function tell(state: EternalState, say: (who: Person) => string, seat = state.active, to?: LogLine['to']) {
+  const { name, standIn } = state.players[seat]!;
+  addLine(state, {
+    seat,
+    text: say(personOf(name, false)),
+    you: say(standIn ? personOf('The computer', false) : personOf(name, true)),
+    ...(to && { to }),
+    ...(standIn && { standIn }),
+  });
 }
 
 function emit(state: EternalState, event: Omit<GameEvent, 'id'>) {
@@ -109,10 +134,6 @@ function activePlayer(state: EternalState): PlayerState {
   return player;
 }
 
-function playerVerb(name: string, thirdPerson: string, secondPerson: string): string {
-  return name === 'You' ? secondPerson : thirdPerson;
-}
-
 export function stageOf(state: EternalState): StageId {
   return state.stage ?? 'A';
 }
@@ -134,59 +155,6 @@ export function starsInPlay(state: EternalState): StarId[] {
   }
   if (stage === 'F') return ['jewels-3', 'jewels-6', 'nine', 'bottom-lap', 'river'];
   return ['jewels-3', 'jewels-6', 'nine', 'one-five-nine', 'bottom-lap'];
-}
-
-export function actorSeat(state: EternalState): number | null {
-  if (state.outcome) return null;
-  return state.active;
-}
-
-export function promptLine(state: EternalState): string {
-  if (state.outcome === 'win') {
-    return stageOf(state) === 'A' ? 'Four stars. The stage is clear.' : 'Four keys. The stage is clear.';
-  }
-  if (state.outcome === 'loss') return state.reason || 'The cycle stops.';
-  const pending = state.pending;
-  switch (pending?.kind) {
-    case 'revive':
-      return 'Choose who wakes.';
-    case 'camp':
-      return 'Lay the Camp card on a row.';
-    case 'swap':
-      return 'Choose the field card the Minotaur replaces.';
-    case 'witch':
-      return 'The Witch offers a Jewel. Not 1, 5, and 9.';
-    case 'second':
-      return pending.forced ? 'Festival Peak: play a second card.' : 'You may play a second card.';
-    case 'place':
-      return `Where does ${ETERNAL_BY_ID[pending.eternal].name} go?`;
-    case 'purple-star':
-      return 'Star Bonus: take a purple card.';
-    case 'river-bonus':
-      return 'River Bonus: take a card.';
-    case 'kappa':
-      return 'Kappa: choose the River Bonus card to discard.';
-    case 'medusa':
-      return 'Medusa: choose the card that returns to the River Bonus.';
-    case 'kraken':
-      return `Kraken: take ${pending.count} from the River.`;
-    case 'mummy':
-      return `Mummy: choose a deck to draw from (${pending.left} left).`;
-    case 'river-recipe':
-      return 'The River is full. Claim one set?';
-    case 'key-bonus':
-      return 'Choose a Key Bonus.';
-    case 'gk-card':
-      return pending.dragon ? 'Choose a card for the Dragon deck.' : 'Star Bonus: choose a Gate Keeper card.';
-    case 'gk-disc':
-      return 'Choose a colour for the Gate Keeper disc.';
-    case 'gk-jewel':
-      return 'Choose the Eternal that gets the Jewel.';
-    case 'task':
-      return `Choose a task for ${state.players[pending.seat]?.name ?? 'this player'}.`;
-    default:
-      return 'Play a card, make a Jewel, or pass a card.';
-  }
 }
 
 /* ---------------------------------------------------------------- Eternals in play */
@@ -266,7 +234,7 @@ function rightOf(card: Card, face: Face | undefined): Color | null {
   return face === 'b' ? a : b;
 }
 
-/** Colours a placed card may stand for in a colour rule; null means any. */
+/** Colors a placed card may stand for in a color rule; null means any. */
 function ruleColors(placed: Placed): Color[] | null {
   if (placed.kind === 'mark' || isWild(placed)) return null;
   const top = placed.card;
@@ -278,19 +246,20 @@ function ruleColors(placed: Placed): Color[] | null {
   return a === b ? [a] : [a, b];
 }
 
-/** Lake and Swamp: is there a starting colour that fits every card so far? */
+/** Lake and Swamp: is there a starting color that fits every card so far? */
 function lakeFits(cells: (Color[] | null)[]): boolean {
   return LAKE_ORDER.some((_, start) =>
     cells.every((cell, i) => !cell || cell.includes('purple') || cell.includes(LAKE_ORDER[(start + i) % 4]!))
   );
 }
 
-/** Castle and Lost Forest: one colour must fit every card so far. */
+/** Castle and Lost Forest: one color must fit every card so far. */
 function oneColorFits(cells: (Color[] | null)[]): boolean {
   return LAKE_ORDER.some((color) => cells.every((cell) => !cell || cell.includes('purple') || cell.includes(color)));
 }
 
 const touchExempt = (rule: FieldRule) => rule === 'castle' || rule === 'lost-forest';
+const sideBySide = (what: string) => `${what} next to ${what.toLowerCase()}`;
 
 /**
  * Why this card cannot enter the row for this seat, or null if it can.
@@ -305,8 +274,8 @@ export function placeProblem(
   index?: number
 ): string | null {
   const row = state.rows[rowId];
-  if (!row || row.closed) return 'Row closed';
-  if (card.kind === 'ability' || card.kind === 'special') return 'Ability card: use it instead';
+  if (!row || row.closed) return 'Finished';
+  if (card.kind === 'ability' || card.kind === 'special') return 'Not for the lanes';
   const need = rowNeed(state, rowId);
   const open = row.cards.findIndex((placed) => isOpenSkull(placed));
 
@@ -314,26 +283,25 @@ export function placeProblem(
     const at = index ?? row.cards.findIndex((p) => isOpenSkull(p) && p.card.kind === 'skull' && p.card.suit !== 'white');
     const target = row.cards[at];
     if (!isOpenSkull(target) || target.card.kind !== 'skull' || target.card.suit === 'white') {
-      return 'Goes on a coloured Skull';
+      return 'Goes on a colored Skull';
     }
     return null;
   }
 
   const covering = open >= 0 && card.kind !== 'skull';
   const pos = covering ? open : row.cards.length;
-  if (pos >= need) return 'Row full';
+  if (pos >= need) return 'Full';
 
   if (card.kind === 'rare') {
     return activeCurses(state, seat).some((slot) => ETERNAL_BY_ID[slot.eternal].curseRare)
-      ? 'Curse: Witch blocks Rares'
+      ? 'Witch: no Rares'
       : null;
   }
 
   for (const slot of activeCurses(state, seat)) {
     const eternal = ETERNAL_BY_ID[slot.eternal];
-    if (card.kind === 'number' && eternal.curseNumbers.includes(card.n)) return `Curse: ${eternal.name} (no ${card.n})`;
-    if (eternal.curseSuits.includes(card.suit as Suit)) {
-      return `Curse: ${eternal.name} (${suitLabel(card.suit as Suit)})`;
+    if ((card.kind === 'number' && eternal.curseNumbers.includes(card.n)) || eternal.curseSuits.includes(card.suit as Suit)) {
+      return `${eternal.name}: ${curseShort(eternal).toLowerCase()}`;
     }
   }
 
@@ -345,23 +313,23 @@ export function placeProblem(
   const base = covering ? (row.cards[pos] as PlacedCard).card : null;
   const onColor = base?.kind === 'skull' && base.suit !== 'white' ? base.suit : null;
 
-  if (onColor && !suitColors(card.suit as Suit).includes(onColor)) return `Must match the ${COLOR_NAME[onColor]} Skull`;
+  if (onColor && !suitColors(card.suit as Suit).includes(onColor)) return `The ${COLOR_NAME[onColor]} Skull needs ${COLOR_NAME[onColor].toLowerCase()}`;
 
-  // Same colours may not touch. Already settled for a card on a coloured Skull.
+  // Same colors may not touch. Already settled for a card on a colored Skull.
   if (!onColor && !touchExempt(rule)) {
     const pairOk = hasPower(state, 'two-colors', seat);
     if (prev?.kind === 'card' && prev.right && prev.right === myLeft) {
       const before = row.cards[pos - 2];
       const third = prev.left === myLeft && before?.kind === 'card' && before.right === myLeft;
-      if (!pairOk || third) return `Touch rule: same ${COLOR_NAME[myLeft]}`;
+      if (!pairOk || third) return sideBySide(COLOR_NAME[myLeft]);
     }
     const next = covering ? row.cards[pos + 1] : undefined;
     if (next?.kind === 'card' && next.left && next.left === myRight && !pairOk) {
-      return `Touch rule: same ${COLOR_NAME[myRight]}`;
+      return sideBySide(COLOR_NAME[myRight]);
     }
   }
 
-  // Colour order and single-colour rows.
+  // Color order and single-color rows.
   const swampy = rule === 'lake' || (rule === 'swamp' && !!state.rules);
   if (swampy || touchExempt(rule)) {
     const cells = row.cards.slice(0, pos).map(ruleColors);
@@ -371,8 +339,8 @@ export function placeProblem(
       cells.push(a === b ? [a] : [a, b]);
     }
     for (const placed of row.cards.slice(pos + 1)) cells.push(ruleColors(placed));
-    if (swampy && !lakeFits(cells)) return `${name}: wrong colour order`;
-    if (touchExempt(rule) && !oneColorFits(cells)) return `${name}: one colour only`;
+    if (swampy && !lakeFits(cells)) return `${name}: not this color now`;
+    if (touchExempt(rule) && !oneColorFits(cells)) return `${name}: one color only`;
   }
 
   if (card.kind !== 'number') return null;
@@ -392,7 +360,7 @@ export function placeProblem(
   const center = rule === 'labyrinth' && !!state.rules && need % 2 === 0 && pos === need / 2;
   if (prevN === n && rule !== 'fog' && !center) {
     const third = placedNumber(row.cards[pos - 2]) === n;
-    if (!hasPower(state, 'two-numbers', seat) || third) return `Touch rule: same ${n}`;
+    if (!hasPower(state, 'two-numbers', seat) || third) return sideBySide(`${n}`);
   }
 
   // The last known number, looking back past Rares.
@@ -417,11 +385,11 @@ export function placeProblem(
       if (!state.rules) {
         if (prevN != null && Math.abs(n - prevN) > 2) return `Desert: 1 or 2 from ${prevN}`;
       } else if (anchor != null && (Math.abs(n - anchor) > gap || (n - anchor - gap) % 2 !== 0)) {
-        return gap === 1 ? `Desert: 1 away from ${anchor}` : `Desert: cannot follow ${anchor} and a Rare`;
+        return gap === 1 ? `Desert: 1 more or less than ${anchor}` : `Desert: cannot follow ${anchor} and a Rare`;
       }
       break;
     case 'forest':
-      if (state.rules && prevN != null && Math.abs(n - prevN) === 1) return `Forest: ${n} is next to ${prevN}`;
+      if (state.rules && prevN != null && Math.abs(n - prevN) === 1) return `Forest: ${n} is 1 away from ${prevN}`;
       break;
     case 'lost-forest':
       if (prevN != null && Math.abs(n - prevN) <= 2) return `Lost Forest: 3 or more from ${prevN}`;
@@ -602,7 +570,7 @@ export function canSoloDraw(state: EternalState, seat: number): boolean {
 /** Why playing a card is not possible at all this turn (Festival Peak in Stage B+). */
 export function twoCardProblem(state: EternalState): string | null {
   if (state.pending || !mustPlayTwo(state)) return null;
-  return activePlayer(state).hand.length < 2 ? 'Festival Peak: you need two cards to play' : null;
+  return activePlayer(state).hand.length < 2 ? 'Festival: you need two cards' : null;
 }
 
 export function hasAction(state: EternalState, seat = state.active): boolean {
@@ -621,18 +589,20 @@ export function hasAction(state: EternalState, seat = state.active): boolean {
 
 /* ---------------------------------------------------------------- winning, stars and keys */
 
-function win(state: EternalState, reason: string) {
+function win(state: EternalState, kind: End['kind'], reason: string) {
   if (state.outcome) return;
   state.outcome = 'win';
+  state.end = { kind };
   state.reason = reason;
   state.pending = null;
   state.todo = [];
   pushLog(state, reason);
 }
 
-function lose(state: EternalState, reason: string) {
+function lose(state: EternalState, end: End, reason: string) {
   if (state.outcome) return;
   state.outcome = 'loss';
+  state.end = end;
   state.reason = reason;
   state.pending = null;
   state.todo = [];
@@ -647,17 +617,17 @@ function addKey(state: EternalState, text: string) {
   state.keys = (state.keys ?? 0) + 1;
   pushLog(state, `Key ${state.keys} of 4: ${text}`);
   emit(state, { kind: 'key', title: `Key ${state.keys} of 4`, text: text[0]!.toUpperCase() + text.slice(1), seat: state.active });
-  if (state.keys >= 4) win(state, 'Four Keys.');
+  if (state.keys >= 4) win(state, 'keys', 'All four Keys are home.');
 }
 
 function grantStar(state: EternalState, id: StarId) {
   if (state.outcome || state.stars.includes(id) || !starsInPlay(state).includes(id)) return;
   state.stars.push(id);
-  pushLog(state, `A star lights: ${STAR_LABEL[id]}.`);
-  emit(state, { kind: 'star', title: `Star ${state.stars.length}`, text: STAR_LABEL[id], seat: state.active });
+  pushLog(state, `Star ${state.stars.length} is lit: ${STAR_DONE[id][0]!.toLowerCase()}${STAR_DONE[id].slice(1)}.`);
+  emit(state, { kind: 'star', title: `Star ${state.stars.length} is lit`, text: `${STAR_DONE[id]}.`, seat: state.active, star: id });
   const stage = stageOf(state);
   if (stage === 'A') {
-    if (state.stars.length >= 4) win(state, 'Four stars.');
+    if (state.stars.length >= 4) win(state, 'stars', 'Four Stars are lit.');
     return;
   }
   if (stage === 'E') {
@@ -686,7 +656,7 @@ function runStarBonus(state: EternalState) {
     if ((state.whiteSkulls ?? 0) > 0) {
       state.whiteSkulls! -= 1;
       player.hand.push({ id: nextId(state, 'white-skull'), kind: 'skull', suit: 'white' });
-      pushLog(state, `${player.name} ${playerVerb(player.name, 'takes', 'take')} a White Skull.`);
+      tell(state, (p) => `${p.name} take${p.s} a White Skull.`);
     }
   } else if (stage === 'F') {
     const options = (state.gkHand ?? []).map((_, index) => index);
@@ -704,11 +674,11 @@ function revealHands(state: EternalState, why: string) {
     return;
   }
   state.reveal = true;
-  pushLog(state, `${why}: all hands are shown.`);
+  pushLog(state, `${why}: all hands are open.`);
   emit(state, {
     kind: 'hands',
-    title: 'Hands shown',
-    text: why,
+    title: 'All hands are open',
+    text: 'Talk it over, then hide them again.',
     seat: state.active,
     hands: state.players.map((player) => ({ name: player.name, cards: player.hand.map((card) => ({ ...card })) })),
   });
@@ -725,17 +695,17 @@ function silentStar(state: EternalState) {
   if (isPlus(state)) {
     if (count === 2 || count === 3) {
       state.hearts = 3;
-      pushLog(state, 'All Hearts return.');
+      pushLog(state, 'All three Hearts are back.');
     } else if (count === 4) {
       revealHands(state, 'The 4th Star');
-      if (!keysHome(state)) lose(state, 'The 4th Star came before all Keys were home.');
-      else if (state.players.every(showsOwnColor)) win(state, 'Everyone holds a 1 to 5 of their own colour.');
-      else lose(state, 'Someone holds no 1 to 5 of their own colour.');
+      if (!keysHome(state)) lose(state, { kind: 'star-too-early' }, 'The 4th Star was lit before all Keys were home.');
+      else if (state.players.every(showsOwnColor)) win(state, 'colors', 'Everybody holds a 1 to 5 of their own color.');
+      else lose(state, { kind: 'color-missing' }, 'At the 4th Star everybody had to hold a 1 to 5 of their own color, and somebody did not.');
     }
     return;
   }
-  if (count === 1) pushLog(state, 'Signal discs may now be used.');
-  if (count === 2) pushLog(state, 'All tasks are now open.');
+  if (count === 1) pushLog(state, 'From now on you can use your discs.');
+  if (count === 2) pushLog(state, 'From now on all tasks lie open.');
   if (count >= 3) revealHands(state, `Star ${count}`);
   if (count === 3 || count === 4) {
     state.players.forEach((player, seat) => {
@@ -781,11 +751,11 @@ function finishTask(state: EternalState, seat: number, task: TaskId) {
   state.tasksDone = [...(state.tasksDone ?? []), { task, seat }];
   state.keySteps = { ...steps, [color]: (steps[color] ?? 0) + 1 };
   state.keys = PLAYER_COLORS.filter((item) => (state.keySteps![item] ?? 0) >= 2).length;
-  const text = `${TASK_LABEL[task]}. The ${COLOR_NAME[color]} Key moves.`;
-  pushLog(state, `${player.name} ${playerVerb(player.name, 'completes', 'complete')} a task: ${text}`);
-  emit(state, { kind: 'task', title: `${player.name}: task done`, text, seat, task });
+  const text = `${TASK_LABEL[task]}. The ${COLOR_NAME[color]} Key moves on.`;
+  tell(state, (p) => `${p.name} ${p.has} done a task: ${text}`, seat);
+  emit(state, { kind: 'task', title: 'A task is done', text, seat, task });
   if (keysHome(state) && !isPlus(state)) {
-    win(state, 'All four Keys are home.');
+    win(state, 'keys', 'All four Keys are home.');
     return;
   }
   const seats = state.players.length;
@@ -808,12 +778,12 @@ function drawTask(state: EternalState, seat: number) {
     return;
   }
   state.players[seat]!.tasks!.push(deck.shift()!);
-  pushLog(state, `${state.players[seat]!.name} ${playerVerb(state.players[seat]!.name, 'draws', 'draw')} a new task.`);
+  tell(state, (p) => `${p.name} draw${p.s} a new task.`, seat);
 }
 
 /* ---------------------------------------------------------------- columns and puzzles */
 
-/** Colours a field space counts as; 'any' for Rare, Minotaur and Camp; null when it does not count. */
+/** Colors a field space counts as; 'any' for Rare, Minotaur and Camp; null when it does not count. */
 function cellColors(state: EternalState, rowId: RowId, col: number): Color[] | 'any' | null {
   const placed = state.rows[rowId].cards[col];
   if (!placed) return null;
@@ -868,12 +838,12 @@ function checkPuzzle(state: EternalState, rowId: RowId, col: number) {
   if (done == null) return;
   emit(state, {
     kind: 'puzzle',
-    title: `Level ${level + 1} puzzle complete`,
-    text: isPlus(state) ? 'Both patterns stand on the field.' : 'The pattern stands on the field.',
+    title: `Pattern ${level + 1} is finished`,
+    text: isPlus(state) ? 'Both patterns stand on the lanes.' : 'It stands on the lanes.',
     seat: state.active,
     puzzle: done,
   });
-  addKey(state, `the level ${level + 1} puzzle is complete.`);
+  addKey(state, `pattern ${level + 1} is finished.`);
 }
 
 function checkColumn(state: EternalState, col: number) {
@@ -907,14 +877,14 @@ function strike(state: EternalState, damage: number) {
   const player = activePlayer(state);
   const stop = keyStops(state)[state.keys ?? 0]!;
   const after = (state.hp ?? MAX_HP) - damage;
-  pushLog(state, `${player.name} ${playerVerb(player.name, 'deals', 'deal')} ${damage} damage to the Gate Keeper.`);
+  tell(state, (p) => `${p.name} hit${p.s} the Gate Keeper for ${damage}.`);
   if (after > stop) {
     state.hp = after;
     return;
   }
   if (!isPlus(state)) {
     state.hp = MAX_HP;
-    addKey(state, `${player.name} ${playerVerb(player.name, 'deals', 'deal')} ${damage} damage.`);
+    addKey(state, `a hit of ${damage} on the Gate Keeper.`);
     return;
   }
   const over = stop - after;
@@ -923,7 +893,7 @@ function strike(state: EternalState, damage: number) {
     state.hp = stop + 1;
     pushLog(
       state,
-      last && over > 0 ? 'The last Key needs an exact hit. One damage is left.' : `Only ${COLOR_NAME[PLAYER_COLORS[state.keys ?? 0]!]} can land this Key. One damage is left.`
+      last && over > 0 ? 'The last Key needs an exact hit. 1 is left.' : `Only ${COLOR_NAME[PLAYER_COLORS[state.keys ?? 0]!]} can win this Key. 1 is left.`
     );
     return;
   }
@@ -931,22 +901,22 @@ function strike(state: EternalState, damage: number) {
     const card = player.deck.shift();
     if (card) state.discard.push(card);
   }
-  if (over) pushLog(state, `${over} too much: ${player.name} ${playerVerb(player.name, 'discards', 'discard')} from the deck.`);
+  if (over) tell(state, (p) => `${over} too much: ${p.low} lose${p.s} as many cards from ${p.me ? 'your' : 'the'} deck.`);
   state.hp = MAX_HP;
-  addKey(state, `${player.name} ${playerVerb(player.name, 'deals', 'deal')} ${damage} damage.`);
+  addKey(state, `a hit of ${damage} on the Gate Keeper.`);
   if (!state.outcome) gkAttack(state);
 }
 
 function gkAttack(state: EternalState) {
   const roll = 1 + Math.floor(nextStateRandom(state) * 4);
   const text = [
-    'every player discards the top card of their deck.',
-    'two field cards are discarded.',
-    'a River Bonus card is discarded.',
-    'the leftmost Jewel goes back to the box.',
+    'everybody loses the top card of their deck.',
+    'the last two cards on the lanes are gone.',
+    'one of the bonus cards of the River is gone.',
+    'the first Jewel is gone, and that curse is back.',
   ][roll - 1]!;
-  pushLog(state, `The Gate Keeper attacks (${roll}): ${text}`);
-  emit(state, { kind: 'attack', title: `Gate Keeper attack: ${roll}`, text: text[0]!.toUpperCase() + text.slice(1), seat: null });
+  pushLog(state, `The Gate Keeper hits back: ${text}`);
+  emit(state, { kind: 'attack', title: 'The Gate Keeper hits back', text: text[0]!.toUpperCase() + text.slice(1), seat: null });
   if (roll === 1) yeti(state);
   else if (roll === 2) cyclops(state, null);
   else if (roll === 3) kappa(state);
@@ -959,7 +929,7 @@ function gkAttack(state: EternalState) {
 function gkTurn(state: EternalState) {
   const card = state.gkDeck?.shift();
   if (!card) {
-    lose(state, 'The Gate Keeper draws the Game Over card.');
+    lose(state, { kind: 'game-over-card' }, 'The Gate Keeper drew the Game Over card before you were done.');
     return;
   }
   const say = (text: string, row: RowId | null = null) => {
@@ -971,10 +941,11 @@ function gkTurn(state: EternalState) {
     const row = ROW_IDS.find((id) => placeProblem(state, skull, id) === null);
     if (!row) {
       state.discard.push(skull);
-      say('It fits no row and is discarded.');
+      say('It fits no lane and is gone.');
       return;
     }
     state.rows[row].cards.push({ kind: 'card', card: skull, left: card.suit, right: card.suit, wild: false });
+    state.last = { seat: null, at: row, ids: [skull.id] };
     say(`It lands on ${FIELD_NAME[state.rows[row].rule]}.`, row);
     return;
   }
@@ -1036,6 +1007,11 @@ export function bonusOptions(state: EternalState): (number | 'rare')[] {
   return [...(state.purplePile ?? []), ...(state.rarePile > 0 ? (['rare'] as const) : [])];
 }
 
+/** How often the River may still fill up. */
+export function bonusLeft(state: EternalState): number {
+  return state.rarePile + (state.purplePile?.length ?? 0);
+}
+
 function removeBonus(state: EternalState, value: number | 'rare'): Card {
   if (value === 'rare') {
     if (state.rarePile <= 0) throw new Error('No River Rare is left.');
@@ -1058,7 +1034,7 @@ function golem(state: EternalState, area: Revival[], me: Revival) {
   if (!victim) return;
   victim.jewel = false;
   me.jewel = true;
-  pushLog(state, `Golem steals the Jewel of ${ETERNAL_BY_ID[victim.eternal].name}.`);
+  pushLog(state, `The Golem steals the Jewel of ${ETERNAL_BY_ID[victim.eternal].name}. That curse is back.`);
   checkJewelStars(state);
   if (area === state.revival && area.indexOf(me) >= 6) runTasks(state, (task) => task === 'late-jewel');
 }
@@ -1089,12 +1065,15 @@ function offerJewel(state: EternalState, recipe: RecipeId, cards: Card[] | null,
   if (!cards && recipe === 'one-five-nine') throw new Error('The Witch cannot make 1, 5, and 9.');
   if (cards && !recipeWorks(recipe, cards)) throw new Error('Those cards do not make that Jewel.');
   if (!jewelTargets(state, recipe).includes(target)) throw new Error('Choose an Eternal that still bears a curse.');
-  const name = ETERNAL_BY_ID[revivedSlots(state).find((item) => item.ref === target)!.slot.eternal].name;
-  const player = activePlayer(state);
-  const text = `${player.name} ${playerVerb(player.name, 'sets', 'set')} a Jewel on ${name}.`;
-  pushLog(state, text);
-  emit(state, { kind: 'jewel', title: 'Jewel made', text, seat: state.active, eternal: revivedSlots(state).find((item) => item.ref === target)!.slot.eternal });
-  if (cards) state.river.push(...cards);
+  const { eternal } = revivedSlots(state).find((item) => item.ref === target)!.slot;
+  const sealed = ETERNAL_BY_ID[eternal];
+  const ends = curseEnds(sealed);
+  tell(state, (p) => `${p.name} seal${p.s} ${sealed.name} with a Jewel: ${ends}.`);
+  emit(state, { kind: 'jewel', title: `${sealed.name} is sealed`, text: sealed.power ? `${ends[0]!.toUpperCase()}${ends.slice(1)}.` : `From now on, ${ends}.`, seat: state.active, eternal });
+  if (cards) {
+    state.river.push(...cards);
+    state.last = { seat: state.active, at: 'river', ids: cards.map((card) => card.id) };
+  }
   setJewel(state, recipe, target);
 }
 
@@ -1151,8 +1130,8 @@ function claimRiver(state: EternalState, recipe: RiverRecipeId, target: number |
     if (target == null || !jewelTargets(state, 'any3').includes(target)) throw new Error('Choose an Eternal without a Jewel.');
   }
   state.riverRecipes = state.riverRecipes!.filter((id) => id !== recipe);
-  pushLog(state, `River set: ${info.name}.`);
-  emit(state, { kind: 'river', title: `River set: ${info.name}`, text: info.rule, seat: state.active });
+  tell(state, (p) => `${p.name} use${p.s} a River set: ${info.name}.`);
+  emit(state, { kind: 'river', title: 'A set from the River', text: `${info.rule}.`, seat: state.active });
   if (info.gives === 'jewel') setJewel(state, null, target!);
   else if (info.gives === 'key') dragonKey(state, 'river', 'five 5s and 7s in the River.');
   else if (info.gives === 'star') grantStar(state, 'river');
@@ -1169,7 +1148,7 @@ function runKeyBonus(state: EternalState) {
 
 function takeKeyBonus(state: EternalState, bonus: KeyBonusId) {
   state.keyBonuses = state.keyBonuses!.filter((id) => id !== bonus);
-  pushLog(state, `Key Bonus: ${KEY_BONUSES[bonus].name}.`);
+  tell(state, (p) => `${p.name} take${p.s} a bonus for the Key: ${KEY_BONUSES[bonus].name}.`);
   if (bonus === 'rare') state.river.unshift({ id: 'key-rare', kind: 'rare', idNum: 0 });
   else if (bonus === 'hearts') activePlayer(state).hand.push({ id: nextId(state, 'hearts'), kind: 'special', power: 'hearts' });
   else if (bonus === 'river-rare') state.rarePile += 1;
@@ -1198,11 +1177,11 @@ function hatchDragon(state: EternalState, pick: GkCard | null) {
   prepareRandomDecks(state, egg.eternals);
   state.sleeping.bot = egg.eternals;
   state.rows.bot = { rule: egg.fields[0]!, base: egg.fields[0]!, stack: egg.fields.slice(1), cards: [], lap: 0, closed: false };
-  pushLog(state, 'The Dragon wakes. Four new Eternals sleep in the bottom row.');
+  pushLog(state, 'The Dragon wakes. Four new Eternals sleep in the bottom lane.');
   emit(state, {
     kind: 'dragon',
     title: 'The Dragon wakes',
-    text: 'It covers the Game Over card. Its deck goes under yours, and four Eternals emerge.',
+    text: 'A full River can no longer lose the match. Four new Eternals sleep in the bottom lane.',
     seat: state.active,
   });
 }
@@ -1222,7 +1201,7 @@ function clearRow(state: EternalState, rowId: RowId) {
   const next = row.stack?.shift();
   if (next) {
     row.base = next;
-    pushLog(state, `The row turns to ${FIELD_NAME[next]}.`);
+    pushLog(state, `The lane has a new rule: ${FIELD_NAME[next]}.`);
   }
   row.rule = row.base ?? row.rule;
 }
@@ -1239,7 +1218,7 @@ function campRows(state: EternalState): RowId[] {
 function offerCamp(state: EternalState) {
   const options = campRows(state);
   if (options.length) state.pending = { kind: 'camp', options };
-  else pushLog(state, 'The Camp card has nowhere to land.');
+  else pushLog(state, 'There is no lane left for the Camp card.');
 }
 
 /** Resolve one full row. Returns true when something was resolved. */
@@ -1249,7 +1228,7 @@ function resolveRow(state: EternalState): boolean {
   const row = state.rows[rowId];
   if (state.sleeping[rowId].length) {
     state.pending = { kind: 'revive', row: rowId, options: [...state.sleeping[rowId]] };
-    pushLog(state, `${FIELD_NAME[row.rule]} is full. Choose which Eternal wakes.`);
+    pushLog(state, `${FIELD_NAME[row.rule]} is full, and an Eternal wakes.`);
     return true;
   }
   if (state.egg && rowId === 'bot') {
@@ -1259,11 +1238,11 @@ function resolveRow(state: EternalState): boolean {
   }
   row.lap += 1;
   row.closed = true;
-  pushLog(state, `${FIELD_NAME[row.rule]} closes.`);
+  pushLog(state, `${FIELD_NAME[row.rule]} is finished.`);
   if (rowId === 'top') offerCamp(state);
   else if (rowId === 'mid') {
     state.hearts = 3;
-    pushLog(state, 'All Hearts return.');
+    pushLog(state, 'All three Hearts are back.');
   } else grantStar(state, 'bottom-lap');
   return true;
 }
@@ -1293,8 +1272,7 @@ function wake(state: EternalState, rowId: RowId, eternalId: EternalId, own: bool
   if (state.rules && row.lap >= 4) row.closed = true;
   else clearRow(state, rowId);
 
-  const text = `${player.name} ${playerVerb(player.name, 'wakes', 'wake')} ${eternal.name}. ${eternal.curse}.`;
-  pushLog(state, text);
+  tell(state, (p) => `${p.name} wake${p.s} ${eternal.name} and get${p.s} its ${cards.length} cards. ${eternal.curse}.`);
   emit(state, { kind: 'wake', title: `${eternal.name} wakes`, text: `${eternal.curse}.`, seat: state.active, eternal: eternalId });
 
   const me: Revival = { eternal: eternalId, jewel: false };
@@ -1334,29 +1312,26 @@ function resolveRiver(state: EternalState) {
 
 function clearRiver(state: EternalState) {
   if (state.river.length < 5) return;
-  const keep = state.river.filter((card) => card.id === 'key-rare');
-  state.discard.push(...state.river.filter((card) => card.id !== 'key-rare'));
-  state.river = keep;
+  const gone = state.river.filter((card) => card.id !== 'key-rare');
+  state.discard.push(...gone);
+  state.river = state.river.filter((card) => card.id === 'key-rare');
   const options = bonusOptions(state);
+  const bonus = options.length === 1 ? options[0] : undefined;
+  if (bonus !== undefined) gainBonus(state, bonus);
+  emit(state, { kind: 'flood', title: 'The River is full', text: 'Its cards wash away.', seat: state.active, cards: gone, bonus, left: bonusLeft(state) });
   if (!options.length) {
-    if (state.dragon) pushLog(state, 'The River clears. The Dragon covers the Game Over card.');
-    else lose(state, 'The River runs out of bonus cards.');
+    if (state.dragon) pushLog(state, 'The River is full and washes away. The Dragon keeps you in the match.');
+    else lose(state, { kind: 'river' }, 'The River filled up once more, and no Rare was left.');
     return;
   }
-  if (options.length > 1) {
-    state.pending = { kind: 'river-bonus', options };
-    return;
-  }
-  gainBonus(state, options[0]!);
+  if (bonus === undefined) state.pending = { kind: 'river-bonus', options };
 }
 
 function gainBonus(state: EternalState, value: number | 'rare') {
   const player = activePlayer(state);
   player.hand.push(removeBonus(state, value));
-  pushLog(
-    state,
-    `${player.name} ${playerVerb(player.name, 'takes', 'take')} ${value === 'rare' ? 'a River Rare' : `the purple ${value}`} from the River Bonus.`
-  );
+  const left = bonusLeft(state);
+  tell(state, (p) => `The River is full and washes away. ${p.name} take${p.s} ${value === 'rare' ? 'a Wild Rare' : `the purple ${value}`}, and ${left} ${left === 1 ? 'is' : 'are'} left.`);
 }
 
 /* ---------------------------------------------------------------- turn flow */
@@ -1375,6 +1350,7 @@ function endTurn(state: EternalState) {
   }
   state.reveal = false;
   state.active = (state.active + 1) % state.players.length;
+  state.turn = (state.turn ?? 0) + 1;
   const next: Todo[] = [{ t: 'begin' }];
   if (state.gkDeck) {
     state.gkTurns = (state.gkTurns ?? 0) + 1;
@@ -1385,7 +1361,10 @@ function endTurn(state: EternalState) {
 }
 
 function beginTurn(state: EternalState) {
-  if (!hasAction(state)) lose(state, `${activePlayer(state).name} cannot act.`);
+  if (hasAction(state)) return;
+  const { name, hand } = activePlayer(state);
+  if (hand.length) lose(state, { kind: 'stuck', seat: state.active }, `${name} could do nothing with the cards in hand.`);
+  else lose(state, { kind: 'empty', seat: state.active }, `${name} had no card left at the start of their turn.`);
 }
 
 /** Resolve everything that is waiting until a player must choose. */
@@ -1397,7 +1376,7 @@ function settle(state: EternalState) {
         if (activePlayer(state).hand.some((card) => playableSecond(state, card))) {
           state.pending = { kind: 'second', forced: mustPlayTwo(state) };
         } else if (mustPlayTwo(state)) {
-          lose(state, `${activePlayer(state).name} cannot play a second card for the Festival.`);
+          lose(state, { kind: 'festival', seat: state.active }, `The Festival asked ${activePlayer(state).name} for a second card, and none fitted.`);
         }
         break;
       case 'rows':
@@ -1446,13 +1425,6 @@ function playableSecond(state: EternalState, card: Card): boolean {
 
 /* ---------------------------------------------------------------- playing cards */
 
-const cardName = (card: Card, face: Face = 'a'): string => {
-  if (card.kind === 'rare') return 'a Rare';
-  if (card.kind === 'skull') return `a ${card.suit === 'white' ? 'White' : COLOR_NAME[card.suit]} Skull`;
-  if (card.kind === 'number') return `${COLOR_NAME[leftOf(card, face) ?? 'red']} ${card.n}`;
-  return 'a card';
-};
-
 function playField(state: EternalState, cardId: string, rowId: RowId, face?: Face, index?: number) {
   const player = activePlayer(state);
   const card = player.hand.find((item) => item.id === cardId);
@@ -1462,7 +1434,7 @@ function playField(state: EternalState, cardId: string, rowId: RowId, face?: Fac
   const faces = white ? [] : legalFaces(state, card, rowId);
   const chosen = white ? 'a' : face && faces.includes(face) ? face : faces[0];
   const problem = white ? placeProblem(state, card, rowId, 'a', state.active, index) : null;
-  if (!chosen || problem) throw new Error(problem ?? placeProblem(state, card, rowId) ?? 'That card cannot enter this row.');
+  if (!chosen || problem) throw new Error(problem ?? placeProblem(state, card, rowId) ?? 'That card does not fit this lane.');
   takeCard(player, cardId);
   const placed: PlacedCard = {
     kind: 'card',
@@ -1479,10 +1451,8 @@ function playField(state: EternalState, cardId: string, rowId: RowId, face?: Fac
   const below = row.cards[pos];
   if (below?.kind === 'card') placed.under = [...(below.under ?? []), below.card];
   row.cards[pos] = placed;
-  pushLog(
-    state,
-    `${player.name} ${playerVerb(player.name, 'plays', 'play')} ${cardName(card, chosen)} ${below ? 'onto a Skull' : `on ${FIELD_NAME[row.rule]}`}.`
-  );
+  state.last = { seat: state.active, at: rowId, ids: [card.id] };
+  tell(state, (p) => `${p.name} play${p.s} ${aCard(card)} on ${below ? 'a Skull' : FIELD_NAME[row.rule]}.`);
   if (card.kind === 'number') {
     if (below) strike(state, card.n);
     if (state.outcome) return;
@@ -1502,18 +1472,21 @@ function playRiver(state: EternalState, cardId: string) {
   const problem = riverProblem(state, held);
   if (problem) throw new Error(problem);
   state.river.push(takeCard(player, cardId));
-  pushLog(state, `${player.name} ${playerVerb(player.name, 'plays', 'play')} a card to the river.`);
+  state.last = { seat: state.active, at: 'river', ids: [cardId] };
+  tell(state, (p) => `${p.name} put${p.s} ${aCard(held)} into the River.`);
 }
 
 function landCamp(state: EternalState, rowId: RowId) {
   const row = state.rows[rowId];
-  pushLog(state, `Camp covers the rest of ${FIELD_NAME[row.rule]}.`);
+  tell(state, (p) => `${p.name} lay${p.s} the Camp card on ${FIELD_NAME[row.rule]}: any number fits there now.`);
   row.rule = 'camp';
   const openAt = row.cards.findIndex((item) => isOpenSkull(item));
   const pos = openAt >= 0 ? openAt : row.cards.length;
   const below = row.cards[pos];
   if (below?.kind === 'card') state.discard.push(...slotCards(below));
-  row.cards[pos] = { kind: 'mark' };
+  const id = nextId(state, 'camp');
+  row.cards[pos] = { kind: 'mark', id };
+  state.last = { seat: state.active, at: rowId, ids: [id] };
   landed(state, rowId, pos);
 }
 
@@ -1533,13 +1506,13 @@ function useAbility(state: EternalState, cardId: string) {
     state.discard.push(card);
     if (card.power === 'hearts') {
       state.hearts = 3;
-      pushLog(state, 'All Hearts return.');
+      tell(state, (p) => `${p.name} bring${p.s} all three Hearts back.`);
     } else if (card.power === 'shuffle') {
       dealHands(state, (state.active + 1) % state.players.length);
-      pushLog(state, 'All hands are shuffled and dealt again.');
+      tell(state, (p) => `${p.name} shuffle${p.s} all hands and deal${p.s} them again.`);
     } else if (state.recipes.includes('triple') && jewelTargets(state, 'triple').length) {
       state.pending = { kind: 'gk-jewel' };
-    } else pushLog(state, 'That Jewel is already made. Nothing happens.');
+    } else tell(state, (p) => `${p.name} play${p.s} the Jewel card, but nothing happens.`);
     return;
   }
   if (!card || card.kind !== 'ability') throw new Error('Choose an ability card.');
@@ -1550,28 +1523,29 @@ function useAbility(state: EternalState, cardId: string) {
     state.pending = { kind: 'swap', cardId: card.id };
     return;
   }
-  if (kind === 'jewel' && witchOffers(state).length) {
+  if (kind === 'jewel' && witchOffers(state).length + witchRiverOffers(state).length) {
     state.pending = { kind: 'witch' };
     return;
   }
   takeCard(player, card.id);
   if (kind === 'stage' && stageOf(state) === 'A') {
     state.stageCards += 1;
-    pushLog(state, `${player.name} ${playerVerb(player.name, 'adds', 'add')} a stage card (${state.stageCards}/3).`);
+    tell(state, (p) => `${p.name} play${p.s} a Star card (${state.stageCards} of 3).`);
     if (state.stageCards >= 3) grantStar(state, 'abilities');
     return;
   }
   state.discard.push(card);
+  tell(state, (p) => `${p.name} use${p.s} the ${cardName(card)}.`);
   if (kind === 'stage') {
     if (stageOf(state) !== 'E') starBonus(state);
     else if (isPlus(state)) {
       state.hearts = Math.min(3, state.hearts + 1);
-      pushLog(state, 'A heart returns.');
+      pushLog(state, 'One Heart is back.');
     } else revealHands(state, ETERNAL_BY_ID[card.eternal].name);
   } else if (kind === 'reveal') revealHands(state, 'Ghost');
   else if (kind === 'heart') {
     state.hearts = Math.min(3, state.hearts + 1);
-    pushLog(state, 'A heart returns.');
+    pushLog(state, 'One Heart is back.');
   } else if (kind === 'rare-back') {
     const options: (number | 'rare')[] = state.discard.some((item) => item.kind === 'rare') ? ['rare'] : [];
     if (isPro(state)) {
@@ -1581,14 +1555,50 @@ function useAbility(state: EternalState, cardId: string) {
     }
     if (options.length > 1) state.pending = { kind: 'medusa', options };
     else if (options.length) returnBonus(state, options[0]!);
-    else pushLog(state, 'Medusa finds no Rare in the discard pile.');
+    else pushLog(state, isPro(state) ? 'No Rare or purple card was used up yet, so nothing comes back.' : 'No Rare was used up yet, so nothing comes back.');
   } else if (kind === 'take') {
     const count = Math.min(2, state.river.filter((item) => item.id !== 'key-rare').length);
     if (count) state.pending = { kind: 'kraken', count };
-    else pushLog(state, 'The River is empty. The Kraken finds nothing.');
+    else pushLog(state, 'The River is empty, so there is nothing to take.');
   } else if (kind === 'draw') {
     if (state.players.some((item) => item.deck.length)) state.pending = { kind: 'mummy', left: 3 };
-  } else pushLog(state, `The ${ETERNAL_BY_ID[card.eternal].name} finds nothing to do.`);
+  } else pushLog(state, 'It finds nothing to do.');
+}
+
+/** Why this card would do nothing right now, or null. */
+export function abilityIdle(state: EternalState, card: Card): string | null {
+  const heartsFull = state.hearts >= 3 ? 'All three Hearts are still there.' : null;
+  if (card.kind === 'special') {
+    if (card.power === 'hearts') return heartsFull;
+    if (card.power === 'shuffle' || (state.recipes.includes('triple') && jewelTargets(state, 'triple').length)) return null;
+    return 'This Jewel is made already, or no Eternal needs one.';
+  }
+  if (card.kind !== 'ability') return null;
+  const stage = stageOf(state);
+  switch (ETERNAL_BY_ID[card.eternal].ability) {
+    case 'swap':
+      return swapSpots(state).length ? null : 'There is no card on the lanes yet.';
+    case 'jewel':
+      return witchOffers(state).length + witchRiverOffers(state).length ? null : 'No Eternal needs a Jewel now.';
+    case 'heart':
+      return heartsFull;
+    case 'rare-back': {
+      const back = state.discard.some((item) => item.kind === 'rare' || (isPro(state) && item.kind === 'number' && item.suit === 'purple'));
+      return back ? null : isPro(state) ? 'No Rare or purple card has been used up yet.' : 'No Rare has been used up yet.';
+    }
+    case 'take':
+      return state.river.some((item) => item.id !== 'key-rare') ? null : 'The River is empty.';
+    case 'draw':
+      return state.players.some((item) => item.deck.length) ? null : 'All decks are empty.';
+    case 'stage':
+      if (stage === 'E' && isPlus(state)) return heartsFull;
+      if ((stage === 'B' || stage === 'C') && !state.purpleStars?.length) return 'No purple card is left.';
+      if (stage === 'D' && !state.whiteSkulls) return 'No White Skull is left.';
+      if (stage === 'F' && !state.gkHand?.length) return 'The Gate Keeper has no card left.';
+      return null;
+    default:
+      return null;
+  }
 }
 
 function returnBonus(state: EternalState, value: number | 'rare') {
@@ -1599,7 +1609,7 @@ function returnBonus(state: EternalState, value: number | 'rare') {
   state.discard.splice(index, 1);
   if (value === 'rare') state.rarePile += 1;
   else state.purplePile = [...(state.purplePile ?? []), value];
-  pushLog(state, `${value === 'rare' ? 'A Rare' : `The purple ${value}`} returns to the River Bonus.`);
+  pushLog(state, `${value === 'rare' ? 'A Rare' : `The purple ${value}`} is back beside the River.`);
 }
 
 /** Recipes the Witch may still make. */
@@ -1629,7 +1639,7 @@ function pickValue(state: EternalState, value: number | string) {
     case 'purple-star':
       state.purpleStars = state.purpleStars!.filter((n) => n !== value);
       player.hand.push(makeNumber(state, 'star', 'purple', value as number));
-      pushLog(state, `${player.name} ${playerVerb(player.name, 'takes', 'take')} the purple ${value}.`);
+      tell(state, (p) => `${p.name} take${p.s} the purple ${value}.`);
       break;
     case 'river-bonus':
       gainBonus(state, value as number | 'rare');
@@ -1645,7 +1655,7 @@ function pickValue(state: EternalState, value: number | string) {
       break;
     case 'gk-card': {
       const [card] = state.gkHand!.splice(value as number, 1);
-      pushLog(state, `${player.name} ${playerVerb(player.name, 'takes', 'take')} ${gkLabel(card!)} from the Gate Keeper.`);
+      tell(state, (p) => `${p.name} take${p.s} a card of the Gate Keeper: ${gkLabel(card!)}.`);
       if (pending.dragon) hatchDragon(state, card!);
       else player.hand.push(gkCardForHand(state, card!));
       break;
@@ -1657,7 +1667,7 @@ function pickValue(state: EternalState, value: number | string) {
       const deck = state.taskDeck!;
       deck.splice(deck.indexOf(value as TaskId), 1);
       state.players[pending.seat]!.tasks!.push(value as TaskId);
-      pushLog(state, `${state.players[pending.seat]!.name} ${playerVerb(state.players[pending.seat]!.name, 'takes', 'take')} a new task.`);
+      tell(state, (p) => `${p.name} take${p.s} a new task.`, pending.seat);
       break;
     }
     default:
@@ -1675,7 +1685,7 @@ function reduce(state: EternalState, action: Action) {
     const golemSeat = state.players[action.seat]!;
     golemSeat.draws! -= 1;
     golemSeat.hand.push(golemSeat.deck.shift()!);
-    pushLog(state, `${golemSeat.name} spends a disc to draw a card.`);
+    pushLog(state, `${golemSeat.name} uses a disc and draws a card.`);
     return;
   }
 
@@ -1683,7 +1693,7 @@ function reduce(state: EternalState, action: Action) {
   switch (action.type) {
     case 'revive': {
       const pending = expect(state, 'revive');
-      if (!pending.options.includes(action.eternal)) throw new Error('That Eternal is not waiting in this row.');
+      if (!pending.options.includes(action.eternal)) throw new Error('That Eternal does not sleep in this lane.');
       state.pending = null;
       if (personalRoom(state, state.active)) {
         state.pending = { kind: 'place', row: pending.row, eternal: action.eternal };
@@ -1698,7 +1708,7 @@ function reduce(state: EternalState, action: Action) {
     }
     case 'camp': {
       const pending = expect(state, 'camp');
-      if (!pending.options.includes(action.row)) throw new Error('The Camp card cannot land there.');
+      if (!pending.options.includes(action.row)) throw new Error('The Camp card cannot go there.');
       state.pending = null;
       landCamp(state, action.row);
       return;
@@ -1707,7 +1717,7 @@ function reduce(state: EternalState, action: Action) {
       const pending = expect(state, 'swap');
       const slot = state.rows[action.row].cards[action.index];
       if (slot?.kind !== 'card' || (!state.rules && state.rows[action.row].closed)) {
-        throw new Error('Choose a card on the field.');
+        throw new Error('Choose a card on a lane.');
       }
       state.pending = null;
       const minotaur = takeCard(player, pending.cardId);
@@ -1720,7 +1730,8 @@ function reduce(state: EternalState, action: Action) {
         wild: true,
         ...(slot.under?.length ? { under: slot.under } : {}),
       };
-      pushLog(state, `${player.name} ${playerVerb(player.name, 'swaps', 'swap')} the Minotaur with ${cardName(slot.card)}.`);
+      state.last = { seat: state.active, at: action.row, ids: [minotaur.id] };
+      tell(state, (p) => `${p.name} take${p.s} ${aCard(slot.card)} from ${FIELD_NAME[state.rows[action.row].rule]} and leave${p.s} the Minotaur there.`);
       landed(state, action.row, action.index);
       return;
     }
@@ -1767,7 +1778,7 @@ function reduce(state: EternalState, action: Action) {
       state.pending = null;
       state.river = state.river.filter((card) => !ids.has(card.id));
       player.hand.push(...taken);
-      pushLog(state, `${player.name} ${playerVerb(player.name, 'takes', 'take')} ${taken.length === 1 ? '1 card' : `${taken.length} cards`} from the River.`);
+      tell(state, (p) => `${p.name} take${p.s} ${taken.map(aCard).join(' and ')} out of the River.`);
       return;
     }
     case 'pick': {
@@ -1778,7 +1789,7 @@ function reduce(state: EternalState, action: Action) {
         player.hand.push(card);
         const left = state.pending.left - 1;
         state.pending = left > 0 && state.players.some((item) => item.deck.length) ? { kind: 'mummy', left } : null;
-        pushLog(state, `${player.name} ${playerVerb(player.name, 'draws', 'draw')} from the deck of ${from!.name}.`);
+        tell(state, (p) => `${p.name} draw${p.s} a card from ${from === player ? (p.me ? 'your own deck' : 'their own deck') : `${personOf(from!.name, false).whose} deck`}.`);
         return;
       }
       pickValue(state, action.value);
@@ -1786,7 +1797,7 @@ function reduce(state: EternalState, action: Action) {
     }
     case 'pass': {
       const pending = expect(state, 'second');
-      if (pending.forced) throw new Error('Festival Peak: you must play a second card.');
+      if (pending.forced) throw new Error('Festival: you must play a second card.');
       state.pending = null;
       return;
     }
@@ -1805,7 +1816,10 @@ function reduce(state: EternalState, action: Action) {
   if (action.type === 'disc') {
     const problem = discProblem(state, action.slot);
     if (problem) throw new Error(problem);
+    if (player.discs[action.slot] === action.at) return;
     player.discs[action.slot] = action.at;
+    const where = action.at === null ? null : action.at === 'river' ? 'the River' : FIELD_NAME[state.rows[action.at].rule];
+    tell(state, (p) => (where ? `${p.name} point${p.s} at ${where}.` : `${p.name} take${p.s} a disc back.`));
     return;
   }
   if (action.type === 'field' || action.type === 'river') {
@@ -1819,11 +1833,18 @@ function reduce(state: EternalState, action: Action) {
   }
   state.todo = [...AFTER];
   if (action.type === 'give') {
-    if (!canGive(state)) throw new Error('No heart is left to spend.');
-    if (action.to === state.active || !state.players[action.to]) throw new Error('Pass the card to someone else.');
-    state.players[action.to]!.hand.push(takeCard(player, action.cardId));
+    if (!canGive(state)) throw new Error('No Heart is left.');
+    const to = state.players[action.to];
+    if (action.to === state.active || !to) throw new Error('Pass the card to somebody else.');
+    const card = takeCard(player, action.cardId);
+    to.hand.push(card);
     state.hearts -= 1;
-    pushLog(state, `${player.name} ${playerVerb(player.name, 'passes', 'pass')} a card to ${state.players[action.to]!.name}.`);
+    tell(
+      state,
+      (p) => (p.me ? `You pass ${aCard(card)} to ${to.name} (1 Heart).` : `${p.name} passes a card to ${to.name} (1 Heart).`),
+      state.active,
+      { seat: action.to, text: `${player.standIn ? `${player.name} (computer)` : player.name} gave you ${aCard(card)} (1 Heart).` }
+    );
     return;
   }
   if (action.type === 'jewel') {
@@ -1841,16 +1862,44 @@ function reduce(state: EternalState, action: Action) {
 
 /** Why a signal disc cannot be used (Stage E), or null. */
 export function discProblem(state: EternalState, slot: 0 | 1): string | null {
-  if (state.solo) return 'Solo: discs are spent to draw cards';
+  if (state.solo) return 'With Golems, a disc draws a card';
   if (stageOf(state) !== 'E') return null;
-  if (state.stars.length < 1) return 'Silent: discs need the 1st Star';
-  if (isPlus(state) && slot === 1) return 'Stage E+: only one disc each';
+  if (state.stars.length < 1) return 'After the 1st Star';
+  if (isPlus(state) && slot === 1) return 'Only one disc each';
   return null;
 }
 
+/** Who plays a seat has nothing to do with whose turn it is, and an open choice stays open. */
+function changeSeat(state: EternalState, action: Extract<Action, { type: 'stand-in' | 'take-over' }>) {
+  const player = state.players[action.seat];
+  if (!player || state.solo) throw new Error('Nobody sits there.');
+  if (action.type === 'take-over') {
+    if (!player.ai) return;
+    const before = player.name;
+    player.name = distinctNames([...state.players.filter((p) => p !== player).map((p) => p.name), action.name.trim() || before]).pop()!;
+    player.ai = false;
+    delete player.standIn;
+    addLine(state, { seat: action.seat, text: `${player.name} plays for ${before} now.`, you: `You play for ${before} now.` });
+    return;
+  }
+  if (action.on ? player.ai : !player.standIn) return;
+  player.ai = action.on;
+  if (action.on) player.standIn = true;
+  else delete player.standIn;
+  addLine(state, {
+    seat: action.seat,
+    text: action.on ? `${player.name} is away. The computer plays on.` : `${player.name} is back.`,
+    you: action.on ? 'You were away. The computer played on.' : 'You are back.',
+  });
+}
+
 export function apply(state: EternalState, action: Action): EternalState {
-  if (state.outcome) throw new Error('The stage is already over.');
+  if (state.outcome) throw new Error('The match is already over.');
   const next = structuredClone(state);
+  if (action.type === 'stand-in' || action.type === 'take-over') {
+    changeSeat(next, action);
+    return next;
+  }
   // A save from before the waiting steps were stored: finish its open choice, then the turn.
   if (next.pending && !next.todo?.length) next.todo = [...AFTER];
   reduce(next, action);
@@ -2015,6 +2064,7 @@ export function createGame(options: CreateOptions): EternalState {
     reveal: false,
     nid: 0,
     log: [],
+    turn: 0,
     outcome: null,
     reason: '',
     ordered: !!options.ordered,
@@ -2061,8 +2111,8 @@ export function createGame(options: CreateOptions): EternalState {
   state.players.forEach((player, seat) => {
     player.hand = player.deck.splice(0, solo && stage !== 'F' && seat > 0 ? 2 : 3);
   });
-  state.log = [stage ? `${stageTitle(stage, state.mode)}. ${stageById(stage).goal}` : `${preset.name}. Earn 4 of 6 Stars together!`];
-  if (!hasAction(state, 0)) lose(state, 'No opening card.');
+  pushLog(state, stage ? `${stageTitle(stage, state.mode)}. ${stageById(stage).goal}` : `${preset.name}. Light 4 of the 6 Stars.`);
+  beginTurn(state);
   return state;
 }
 
@@ -2160,6 +2210,35 @@ export function legalActions(state: EternalState): Action[] {
   return out;
 }
 
+/** Losing like this follows from what everybody can see, so a warning gives nothing away. */
+const FORESEEN: End['kind'][] = ['empty', 'river', 'festival', 'star-too-early', 'game-over-card'];
+
+/** Does this move lose the match at once, however the choices it opens are answered? */
+export function foreseeLoss(state: EternalState, action: Action): End | null {
+  const start = { ...state, log: [], events: [] };
+  // The next card of the Gate Keeper is a secret.
+  if (start.gkDeck?.length) start.gkDeck = [{ kind: 'nothing' }, ...start.gkDeck.slice(1)];
+  let looks = 200;
+  const walk = (from: EternalState, step: Action): End | null => {
+    looks -= 1;
+    if (looks < 0) return null;
+    const next = apply(from, step);
+    if (next.outcome) return next.outcome === 'loss' && next.end && FORESEEN.includes(next.end.kind) ? next.end : null;
+    if (!next.pending) return null;
+    let end: End | null = null;
+    for (const answer of legalActions(next)) {
+      end = walk(next, answer);
+      if (!end) return null;
+    }
+    return end;
+  };
+  try {
+    return walk(start, action);
+  } catch {
+    return null;
+  }
+}
+
 /** How many of the 45 plain cards could go next in this row. */
 function rowRoom(state: EternalState, rowId: RowId): number {
   let count = 0;
@@ -2236,7 +2315,7 @@ function evaluate(state: EternalState, seat: number): number {
   const mine = state.players[seat]!;
   for (const card of mine.hand) value += card.kind === 'rare' ? 16 : card.kind === 'skull' ? -6 : 0;
 
-  const lives = bonusOptions(state).length ? (state.purplePile?.length ?? 0) + state.rarePile : 0;
+  const lives = bonusLeft(state);
   value += lives * 35 + state.hearts * 14;
   if (lives === 0 && !state.dragon) value -= [0, 5, 20, 60, 160][Math.min(4, state.river.length)]!;
   else value += state.river.length * 4;
@@ -2267,7 +2346,7 @@ function evaluate(state: EternalState, seat: number): number {
 function quickScore(state: EternalState, action: Action): number {
   const player = activePlayer(state);
   const left = player.hand.length + player.deck.length;
-  const lives = bonusOptions(state).length > 0 || !!state.dragon;
+  const lives = bonusLeft(state) > 0 || !!state.dragon;
   switch (action.type) {
     case 'field': {
       const row = state.rows[action.row];
@@ -2301,7 +2380,10 @@ function quickScore(state: EternalState, action: Action): number {
     }
     case 'give': {
       const to = state.players[action.to]!;
-      return to.hand.length + to.deck.length === 0 && left > 1 ? 60 : -20;
+      const saves = to.hand.length + to.deck.length === 0;
+      // Whoever gives the last card away needs one back, for another Heart. That only helps when the next turn would lose.
+      if (left <= 1) return saves && action.to === (state.active + 1) % state.players.length ? 40 : -90;
+      return saves ? 60 : -20;
     }
     case 'ability':
       return 24;
@@ -2365,7 +2447,8 @@ export interface AiOptions {
   rollouts?: number;
 }
 
-function chooseAi(state: EternalState, options: AiOptions = {}): Action {
+function chooseAi(table: EternalState, options: AiOptions = {}): Action {
+  const state = { ...table, log: [], events: [] };
   const seat = state.active;
   const rollouts = options.rollouts ?? 6;
   const ranked: { action: Action; next: EternalState; score: number }[] = [];
@@ -2414,5 +2497,17 @@ function chooseAi(state: EternalState, options: AiOptions = {}): Action {
 
 export function takeAiTurn(state: EternalState, options?: AiOptions): EternalState {
   if (state.outcome) return state;
-  return apply(state, chooseAi(state, options));
+  try {
+    return apply(state, chooseAi(state, options));
+  } catch (problem) {
+    // Thinking went wrong somewhere. Any move is better than a table that stands still.
+    for (const action of legalActions(state)) {
+      try {
+        return apply(state, action);
+      } catch {
+        // Try the next one.
+      }
+    }
+    throw problem;
+  }
 }

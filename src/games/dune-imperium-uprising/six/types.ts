@@ -35,6 +35,10 @@ export type BattleIcon = 'crysknife' | 'mouse' | 'ornithopter' | 'wild';
 export type AllyLeaderId = 'staban' | 'amber' | 'gurney' | 'margot' | 'irulan' | 'feyd' | 'jessica';
 export type LeaderId = AllyLeaderId | 'muaddib' | 'shaddam';
 
+/** Where a player's points came from. "before" is what a match had before the list was kept. */
+export type PointKind = 'before' | 'start' | 'influence' | 'alliance' | 'pair' | 'fight' | 'spice' | 'card';
+export type Points = Partial<Record<PointKind, number>>;
+
 /** What a card, space or reward needs before it works. */
 export interface Cond {
   inf?: [FactionIcon, number];
@@ -206,7 +210,10 @@ export interface SixPlayer {
   leader: LeaderId;
   name: string;
   human: boolean;
+  /** The computer plays for this person until they are back. */
+  standIn?: boolean;
   vp: number;
+  points?: Points;
   solari: number;
   spice: number;
   water: number;
@@ -325,6 +332,8 @@ export interface LogEntry {
   round: number;
   seat: Seat | null;
   text: string;
+  /** Entries of the same move carry the same number, so they can be told in one sentence. */
+  step?: number;
 }
 
 export interface CombatResult {
@@ -332,6 +341,8 @@ export interface CombatResult {
   round: number;
   conflict: string;
   ranks: { seat: Seat; strength: number; troops: number; worms: number; swords: number; place: 0 | 1 | 2 | 3 }[];
+  /** The winner already had a card with the same picture. */
+  pair?: boolean;
 }
 
 export interface FinalScore {
@@ -347,6 +358,8 @@ export interface SixState {
   seed: number;
   rng: number;
   nextId: number;
+  /** Moves made so far. */
+  step?: number;
   round: number;
   phase: 'setup' | 'turns' | 'combat' | 'endgame' | 'over';
   first: Seat;
@@ -386,7 +399,13 @@ export type SixAction =
   | { type: 'send'; seat: Seat; uid: string; space: SpaceId; token: AgentToken; ally?: Seat; recall?: PostId }
   | { type: 'reveal'; seat: Seat; ally?: Seat }
   | { type: 'intrigue'; seat: Seat; uid: string; ally?: Seat }
-  | { type: 'choose'; seat: Seat; id: string };
+  | { type: 'choose'; seat: Seat; id: string }
+  | SeatChange;
+
+/** Who plays a seat. Allowed at any time, also in the middle of somebody's turn. */
+export type SeatChange =
+  | { type: 'stand-in'; seat: Seat; on: boolean }
+  | { type: 'take-over'; seat: Seat; name: string };
 
 export interface SeatSetup {
   name: string;
